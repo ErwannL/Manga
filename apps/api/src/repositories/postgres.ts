@@ -4,6 +4,7 @@ import { PostgresSeriesMemoryStore, type Queryable } from '@manga/series-memory'
 import { poolOptions } from '../db/connection.js';
 import { EmailTakenError } from '../errors.js';
 import type {
+  ApiKeyRecord,
   BillingAccountRecord,
   ChapterEntry,
   ChapterPageRecord,
@@ -48,6 +49,28 @@ const toUser = (r: UserRow): UserRecord => ({
   termsAcceptedAt: r.terms_accepted_at,
   termsVersion: r.terms_version,
   createdAt: r.created_at,
+});
+
+interface ApiKeyRow {
+  id: string;
+  user_id: string;
+  name: string;
+  key_prefix: string;
+  key_hash: string;
+  created_at: Date;
+  last_used_at: Date | null;
+  revoked_at: Date | null;
+}
+
+const toApiKey = (r: ApiKeyRow): ApiKeyRecord => ({
+  id: r.id,
+  userId: r.user_id,
+  name: r.name,
+  prefix: r.key_prefix,
+  keyHash: r.key_hash,
+  createdAt: r.created_at,
+  lastUsedAt: r.last_used_at,
+  revokedAt: r.revoked_at,
 });
 
 interface BillingRow {
@@ -203,6 +226,56 @@ export function createPostgresStore(connectionString: string): Store {
   pool.on('error', (err) => console.error('pg: erreur sur une connexion inactive :', err.message));
 
   return {
+    apiKeys: {
+      async create(input, maxActive) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          // Verrou du compte : sérialise les créations concurrentes (plafond de clés actives).
+          await client.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [input.userId]);
+          const { rows: counted } = await client.query<{ n: string }>(
+            'SELECT count(*) AS n FROM api_keys WHERE user_id = $1 AND revoked_at IS NULL',
+            [input.userId],
+          );
+          if (Number(counted[0]?.n ?? 0) >= maxActive) {
+            await client.query('ROLLBACK');
+            return null;
+          }
+          const { rows } = await client.query<ApiKeyRow>(
+            `INSERT INTO api_keys (user_id, name, key_prefix, key_hash, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+            [input.userId, input.name, input.prefix, input.keyHash, input.now],
+          );
+          await client.query('COMMIT');
+          const row = rows[0];
+          if (!row) throw new Error('insert api key returned no row');
+          return toApiKey(row);
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw err;
+        } finally {
+          client.release();
+        }
+      },
+      async findByPrefix(prefix) {
+        const { rows } = await pool.query<ApiKeyRow>('SELECT * FROM api_keys WHERE key_prefix = $1', [prefix]);
+        return rows[0] ? toApiKey(rows[0]) : undefined;
+      },
+      async listForUser(userId) {
+        const { rows } = await pool.query<ApiKeyRow>('SELECT * FROM api_keys WHERE user_id = $1 ORDER BY created_at, id', [userId]);
+        return rows.map(toApiKey);
+      },
+      async revoke(userId, id, now) {
+        const res = await pool.query('UPDATE api_keys SET revoked_at = $3 WHERE id = $2 AND user_id = $1 AND revoked_at IS NULL', [
+          userId,
+          id,
+          now,
+        ]);
+        return (res.rowCount ?? 0) > 0;
+      },
+      async touch(id, now) {
+        await pool.query('UPDATE api_keys SET last_used_at = $2 WHERE id = $1', [id, now]);
+      },
+    },
     users: {
       async create(input) {
         try {

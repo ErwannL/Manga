@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SeriesMemoryService } from '@manga/series-memory';
 import type { Lang, Page, PipelineResult, TranslatedPage } from '@manga/pipeline';
 import { MAX_IMAGE_BASE64_LENGTH, translatePageRequestSchema } from '@manga/shared';
@@ -58,14 +58,21 @@ export function toResponseBubbles(
   return { bubbles, bubbleIds, entries };
 }
 
-export function registerPageRoutes(app: FastifyInstance): void {
+export interface PageRouteOptions {
+  /** Authentification (session pour l'extension, clé d'API pour /v1). */
+  auth: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+  /** Limite par IP ; absente pour /v1 (limite par clé d'API appliquée par `auth`). */
+  rateLimit?: { max: number; timeWindow: number };
+}
+
+export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions): void {
   app.post(
     '/pages/translate',
     {
-      preHandler: app.requireAuth,
+      preHandler: opts.auth,
       // base64 (≈ 8 Mo décodés) + enveloppe JSON
       bodyLimit: MAX_IMAGE_BASE64_LENGTH + 4096,
-      config: { rateLimit: { max: 60, timeWindow: 60_000 } },
+      ...(opts.rateLimit ? { config: { rateLimit: opts.rateLimit } } : {}),
     },
     async (request, reply) => {
       const user = request.user;

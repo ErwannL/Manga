@@ -39,6 +39,8 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 | `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_ANNUAL` / `STRIPE_PRICE_CREDITS_<PACK>` | absents | identifiants de prix (`price_…`) ; un par pack de `CREDIT_PACKS` (`STRIPE_PRICE_CREDITS_PACK_50`, `_PACK_200`, `_PACK_1000`) |
 | `SITE_URL` | absente | URL publique du site (retours Checkout et portail) ; obligatoire avec `STRIPE_SECRET_KEY` |
 | `BILLING_RATE_LIMIT_MAX` | `20` | requêtes par minute sur `/billing/checkout`, `/portal`, `/status` (pas sur le webhook) |
+| `API_KEY_RATE_LIMIT_MAX` / `API_KEY_RATE_LIMIT_WINDOW_SECONDS` | `60` / `60` | limite de débit **par clé d'API** sur `/v1` (en-têtes `X-RateLimit-*`, 429 + `Retry-After`) |
+| `V1_CORS_ORIGINS` | vide | origines navigateur autorisées sur `/v1` (sans cookies) ; aucune par défaut (API serveur à serveur) |
 | `SITE_ORIGINS` | vide | origines du site vitrine autorisées en CORS **avec credentials** : `https://<hôte>` (ou `http://localhost:<port>` en dev), sans chemin |
 | `EXTENSION_ORIGINS` | vide | origines CORS autorisées, séparées par des virgules : `chrome-extension://<id de 32 lettres>` (aucune par défaut) |
 
@@ -70,13 +72,24 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
   Corps validés par les schémas zod de `@manga/series-memory` (sans `id` ni `seriesId`, attribués côté serveur) ; un terme de glossaire est unique par série (POST du même terme = mise à jour, PUT en doublon = 409). Plafonds : 100 séries par utilisateur, 2000 entrées par type et par série.
 - `GET /me/export` et `DELETE /me` couvrent aussi les séries (personnages, glossaire, expressions), les pages traduites des chapitres et le workflow (adhésions, historique dont l'utilisateur est l'auteur).
 
-Base de données : `npm run migrate` applique d'abord `migrateSeriesMemory` (tables `sm_*` de `@manga/series-memory`) puis `apps/api/migrations/*.sql` (dont `002` : `series_owners`, `chapter_pages` ; `003` : `series_members`, `work_pages`, `work_page_history` ; `004` : `billing_accounts`, `billing_events`).
+Base de données : `npm run migrate` applique d'abord `migrateSeriesMemory` (tables `sm_*` de `@manga/series-memory`) puis `apps/api/migrations/*.sql` (dont `002` : `series_owners`, `chapter_pages` ; `003` : `series_members`, `work_pages`, `work_page_history` ; `004` : `billing_accounts`, `billing_events` ; `005` : `api_keys`).
 
 **CORS / site vitrine** : `EXTENSION_ORIGINS` et `SITE_ORIGINS` sont autorisées avec `credentials: true` ; le site appelle l'API en `fetch(..., { credentials: 'include' })`. Le cookie de session reste `sameSite=strict` : le site et l'API doivent donc partager le même domaine enregistrable (ex. `www.exemple.com` et `api.exemple.com`).
 
 Plans : `free`, `monthly`, `annual` (+ packs de crédits), voir `packages/shared/src/plans.ts`.
 Les volumes sont provisoires. Sessions : jeton opaque stocké haché (SHA-256), cookie httpOnly, sameSite strict, signé.
 Mots de passe : argon2id (`@node-rs/argon2`).
+
+## API éditeurs et studios (`/v1`)
+
+API publique versionnée, serveur à serveur, authentifiée par **clé d'API par client** (`Authorization: Bearer mk_…` ou `X-Api-Key`) :
+
+- Clés : `POST/GET /me/api-keys`, `DELETE /me/api-keys/:id` (session requise ; 10 clés actives max ; la clé n'est affichée qu'une fois, seule son empreinte SHA-256 est stockée ; incluses, sans secret, dans `GET /me/export` et supprimées avec le compte).
+- `POST /v1/pages/translate`, `GET /v1/usage`, `/v1/series` (+ `characters`, `glossary`, `expressions`) : mêmes services que l'extension ; la clé agit comme son propriétaire (quota, crédits, journal des coûts, contrôle d'accès aux séries).
+- Limite de débit par clé, aucune origine CORS par défaut, clés masquées dans les journaux.
+- Spécification OpenAPI 3.1 : `apps/api/openapi/v1.yaml`, servie en `GET /v1/openapi.json` et `/v1/openapi.yaml`.
+
+Guide complet (auth, quotas, erreurs, exemples curl et Node, sécurité, contenus légaux, pas d'hébergement de pages) : [docs/api-editeurs.md](docs/api-editeurs.md).
 
 ## Paiement (Stripe, mode test)
 

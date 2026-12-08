@@ -59,6 +59,15 @@ const envSchema = z
       )
       .optional(),
     BILLING_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
+    /** Rate limiting de l'API publique /v1 : par clé d'API (et non par IP). */
+    API_KEY_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
+    API_KEY_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+    /** Origines navigateur autorisées sur /v1 (serveur à serveur : aucune par défaut). */
+    V1_CORS_ORIGINS: z
+      .string()
+      .default('')
+      .transform((v) => v.split(',').map((o) => o.trim()).filter((o) => o !== ''))
+      .pipe(z.array(z.string().regex(/^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/localhost(:\d{1,5})?)$/, 'origine attendue : https://<hôte>'))),
     EXTENSION_ORIGINS: z
       .string()
       .default('')
@@ -124,6 +133,11 @@ export interface AppConfig {
   siteOrigins: string[];
   stripe: StripeConfig | undefined;
   billingRateLimitMax: number;
+  /** Requêtes autorisées par clé d'API et par fenêtre sur /v1. */
+  apiKeyRateLimitMax: number;
+  apiKeyRateLimitWindowSeconds: number;
+  /** Origines CORS de /v1 ; vide = aucune origine navigateur (usage serveur à serveur). */
+  v1CorsOrigins: string[];
 }
 
 /** Valide l'environnement ; lève une erreur lisible si invalide. Pas de secret par défaut. */
@@ -173,5 +187,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
           }
         : undefined,
     billingRateLimitMax: e.BILLING_RATE_LIMIT_MAX,
+    apiKeyRateLimitMax: e.API_KEY_RATE_LIMIT_MAX,
+    apiKeyRateLimitWindowSeconds: e.API_KEY_RATE_LIMIT_WINDOW_SECONDS,
+    v1CorsOrigins: e.V1_CORS_ORIGINS,
   };
 }

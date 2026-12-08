@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { CharacterSchema, GlossaryEntrySchema, RecurringExpressionSchema, SeriesSchema, termKey } from '@manga/series-memory';
 import { AppError } from '../errors.js';
@@ -19,10 +19,17 @@ const expressionBody = RecurringExpressionSchema.omit({ id: true, seriesId: true
 const idParam = z.string().uuid();
 const itemParams = z.object({ id: idParam, itemId: idParam });
 
-export function registerSeriesRoutes(app: FastifyInstance): void {
+export interface SeriesRouteOptions {
+  /** Authentification (session pour l'extension, clé d'API pour /v1). */
+  auth: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+  /** Limite par IP ; absente pour /v1 (limite par clé d'API appliquée par `auth`). */
+  rateLimit?: { max: number; timeWindow: number };
+}
+
+export function registerSeriesRoutes(app: FastifyInstance, routeOpts: SeriesRouteOptions): void {
   const opts = {
-    preHandler: app.requireAuth,
-    config: { rateLimit: { max: app.appConfig.seriesRateLimitMax, timeWindow: 60_000 } },
+    preHandler: routeOpts.auth,
+    ...(routeOpts.rateLimit ? { config: { rateLimit: routeOpts.rateLimit } } : {}),
   };
   const memory = app.store.seriesMemory;
   const notFound = (): AppError => new AppError(404, 'NOT_FOUND', 'Ressource introuvable');

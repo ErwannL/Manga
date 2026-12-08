@@ -3,6 +3,7 @@ import { deleteAccountInputSchema } from '@manga/shared';
 import { SESSION_COOKIE, toUserPublic } from '../app.js';
 import { AppError } from '../errors.js';
 import { toHistoryDto } from './workflow.js';
+import { toApiKeyDto } from './api-keys.js';
 
 /** Séries de l'utilisateur avec personnages, glossaire et expressions. */
 async function exportSeries(app: FastifyInstance, userId: string): Promise<unknown[]> {
@@ -23,6 +24,16 @@ async function exportSeries(app: FastifyInstance, userId: string): Promise<unkno
 }
 
 const RECENT_LOGS = 50;
+
+/** Quota, coût total et derniers appels journalisés d'un utilisateur (partagé avec GET /v1/usage). */
+export async function usageOf(app: FastifyInstance, userId: string) {
+  const [quota, logs, totalCostMicroEur] = await Promise.all([
+    app.services.quota.status(userId),
+    app.store.costs.listForUser(userId, RECENT_LOGS),
+    app.store.costs.totalMicroEur(userId),
+  ]);
+  return { quota, totalCostMicroEur, costLogs: logs };
+}
 const EXPORT_LOGS = 10_000;
 
 export function registerMeRoutes(app: FastifyInstance): void {
@@ -41,25 +52,21 @@ export function registerMeRoutes(app: FastifyInstance): void {
   app.get('/me/usage', guard, async (request) => {
     const user = request.user;
     if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
-    const [quota, logs, totalCostMicroEur] = await Promise.all([
-      app.services.quota.status(user.id),
-      app.store.costs.listForUser(user.id, RECENT_LOGS),
-      app.store.costs.totalMicroEur(user.id),
-    ]);
-    return { quota, totalCostMicroEur, costLogs: logs };
+    return await usageOf(app, user.id);
   });
 
   // RGPD : export portable de toutes les données du compte.
   app.get('/me/export', { ...guard, config: { rateLimit } }, async (request) => {
     const user = request.user;
     if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
-    const [quota, costLogs, series, chapterPages, memberships, authoredHistory] = await Promise.all([
+    const [quota, costLogs, series, chapterPages, memberships, authoredHistory, apiKeys] = await Promise.all([
       app.services.quota.status(user.id),
       app.store.costs.listForUser(user.id, EXPORT_LOGS),
       exportSeries(app, user.id),
       app.store.chapterPages.listForUser(user.id),
       app.store.seriesMembers.listForUser(user.id),
       app.store.workflow.listHistoryByAuthor(user.id),
+      app.services.apiKeys.list(user.id),
     ]);
     return {
       exportedAt: new Date().toISOString(),
@@ -75,6 +82,8 @@ export function registerMeRoutes(app: FastifyInstance): void {
       // Workflow : adhésions aux séries des autres et historique dont l'utilisateur est l'auteur.
       memberships: memberships.map((m) => ({ seriesId: m.seriesId, role: m.role, createdAt: m.createdAt.toISOString() })),
       history: authoredHistory.map(toHistoryDto),
+      // Métadonnées des clés d'API (jamais le secret, qui n'est pas conservé).
+      apiKeys: apiKeys.map(toApiKeyDto),
     };
   });
 

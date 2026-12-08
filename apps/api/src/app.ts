@@ -13,6 +13,7 @@ import type { Store, UserRecord } from './repositories/types.js';
 import { AiCostService } from './services/costs.js';
 import { AuthService } from './services/auth.js';
 import { QuotaService } from './services/quota.js';
+import { ApiKeyService, KeyRateLimiter } from './services/api-keys.js';
 import { SeriesAccess } from './services/access.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { BillingService } from './services/billing.js';
@@ -22,6 +23,8 @@ import { registerBillingRoutes } from './routes/billing.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerPageRoutes } from './routes/pages.js';
+import { registerApiKeyRoutes } from './routes/api-keys.js';
+import { registerV1Routes } from './routes/v1.js';
 import { registerSeriesRoutes } from './routes/series.js';
 import { registerWorkflowRoutes } from './routes/workflow.js';
 
@@ -35,6 +38,7 @@ export interface Services {
   costs: AiCostService;
   access: SeriesAccess;
   billing: BillingService;
+  apiKeys: ApiKeyService;
 }
 
 declare module 'fastify' {
@@ -49,6 +53,8 @@ declare module 'fastify' {
     /** Fabrique du pipeline de traduction (injectable en test). */
     createPipeline: PipelineFactory;
     requireAuth: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    /** Authentification par clé d'API (API publique /v1) ; la requête agit comme le propriétaire de la clé. */
+    requireApiKey: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
   }
 }
 
@@ -60,7 +66,25 @@ export interface BuildAppOptions {
   pipelineFactory?: PipelineFactory;
   /** Remplace le prestataire de paiement (tests : `FakePaymentProvider`). Ignoré sans `config.stripe`. */
   paymentProvider?: PaymentProvider;
+  /** Flux de destination des journaux (tests : capture). Active le logger avec redaction des secrets. */
+  logStream?: { write(chunk: string): void };
+  /** Observe chaque route enregistrée, `/v1` comprise (test de couverture de la documentation OpenAPI). */
+  onRoute?: (route: { method: string; url: string }) => void;
 }
+
+/** Jamais de secret dans les journaux : clés d'API, jetons Bearer et cookies sont masqués. */
+export const LOG_REDACTION = {
+  paths: [
+    'req.headers.authorization',
+    'req.headers["x-api-key"]',
+    'req.headers.cookie',
+    'headers.authorization',
+    'headers["x-api-key"]',
+    'headers.cookie',
+    'res.headers["set-cookie"]',
+  ],
+  censor: '[Redacted]',
+};
 
 export const toUserPublic = (u: UserRecord): UserPublic => ({
   id: u.id,
@@ -73,15 +97,41 @@ export const toUserPublic = (u: UserRecord): UserPublic => ({
 export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> {
   const { config, store } = opts;
   const clock = opts.clock ?? (() => new Date());
-  const app = Fastify({ logger: config.nodeEnv === 'development', trustProxy: config.trustProxy });
+  const app = Fastify({
+    logger: opts.logStream
+      ? { level: 'info', stream: opts.logStream, redact: LOG_REDACTION }
+      : config.nodeEnv === 'development'
+        ? { redact: LOG_REDACTION }
+        : false,
+    trustProxy: config.trustProxy,
+  });
+
+  const observe = opts.onRoute;
+  if (observe) {
+    app.addHook('onRoute', (r) => {
+      for (const method of [r.method].flat()) observe({ method, url: r.url });
+    });
+  }
 
   await app.register(cookie, { secret: config.sessionSecret });
-  await app.register(cors, {
+  const appCors = {
     origin: [...config.extensionOrigins, ...config.siteOrigins],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type'],
     maxAge: 600,
+  };
+  // API publique /v1 : serveur à serveur, donc aucune origine navigateur par défaut (V1_CORS_ORIGINS, sans cookies).
+  const v1Cors = {
+    origin: config.v1CorsOrigins.length > 0 ? config.v1CorsOrigins : false,
+    credentials: false,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Api-Key'],
+    exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset', 'Retry-After'],
+    maxAge: 600,
+  };
+  await app.register(cors, {
+    delegator: (req, callback) => callback(null, /^\/v1(\/|\?|$)/.test(req.url) ? v1Cors : appCors),
   });
   await app.register(rateLimit, { global: false });
 
@@ -93,6 +143,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     quota: new QuotaService(store, clock),
     costs: new AiCostService(store, clock),
     access: new SeriesAccess(store),
+    apiKeys: new ApiKeyService(store, config.nodeEnv === 'production' ? 'live' : 'test', clock),
     billing: new BillingService(
       store,
       config.stripe,
@@ -123,6 +174,26 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     request.sessionToken = token;
   });
 
+  const keyLimiter = new KeyRateLimiter(config.apiKeyRateLimitMax, config.apiKeyRateLimitWindowSeconds * 1000, clock);
+  app.decorate('requireApiKey', async (request: FastifyRequest, reply: FastifyReply) => {
+    const bearer = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1];
+    const header = request.headers['x-api-key'];
+    const presented = bearer ?? (typeof header === 'string' ? header : undefined);
+    if (!presented) throw new AppError(401, 'INVALID_API_KEY', "Clé d'API requise (Authorization: Bearer mk_… ou X-Api-Key)");
+    const found = await app.services.apiKeys.authenticate(presented);
+    // Message générique : ne révèle pas si la clé existe, est révoquée ou mal formée, et ne la répète jamais.
+    if (!found) throw new AppError(401, 'INVALID_API_KEY', "Clé d'API invalide ou révoquée");
+    const limit = keyLimiter.hit(found.apiKey.id);
+    void reply.header('X-RateLimit-Limit', limit.limit);
+    void reply.header('X-RateLimit-Remaining', limit.remaining);
+    void reply.header('X-RateLimit-Reset', limit.resetSeconds);
+    if (!limit.allowed) {
+      void reply.header('Retry-After', limit.resetSeconds);
+      throw new AppError(429, 'RATE_LIMITED', "Trop de requêtes pour cette clé d'API, réessayez plus tard");
+    }
+    request.user = found.user;
+  });
+
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ZodError) {
       return reply.status(400).send({ error: 'VALIDATION_ERROR', message: 'Entrée invalide', issues: error.issues });
@@ -144,8 +215,10 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   registerHealthRoutes(app);
   registerAuthRoutes(app);
   registerMeRoutes(app);
-  registerPageRoutes(app);
-  registerSeriesRoutes(app);
+  registerApiKeyRoutes(app);
+  registerPageRoutes(app, { auth: app.requireAuth, rateLimit: { max: 60, timeWindow: 60_000 } });
+  registerSeriesRoutes(app, { auth: app.requireAuth, rateLimit: { max: config.seriesRateLimitMax, timeWindow: 60_000 } });
+  registerV1Routes(app);
   registerWorkflowRoutes(app);
   registerBillingRoutes(app);
 

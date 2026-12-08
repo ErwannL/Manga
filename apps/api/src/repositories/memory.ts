@@ -3,6 +3,8 @@ import type { AiCostLog } from '@manga/shared';
 import { InMemorySeriesMemoryStore } from '@manga/series-memory';
 import { EmailTakenError } from '../errors.js';
 import type {
+  ApiKeyRecord,
+  ApiKeyRepository,
   BillingAccountRecord,
   BillingRepository,
   ChapterEntry,
@@ -53,7 +55,41 @@ export class MemoryStore implements Store {
   private readonly billingAccounts = new Map<string, BillingAccountRecord>();
   private readonly billingEvents = new Set<string>();
   private eventSeq = 0;
+  private keys: ApiKeyRecord[] = [];
   readonly seriesMemory = new InMemorySeriesMemoryStore();
+
+  readonly apiKeys: ApiKeyRepository = {
+    create: (input, maxActive) => {
+      if (this.keys.filter((k) => k.userId === input.userId && !k.revokedAt).length >= maxActive) return Promise.resolve(null);
+      const rec: ApiKeyRecord = {
+        id: randomUUID(),
+        userId: input.userId,
+        name: input.name,
+        prefix: input.prefix,
+        keyHash: input.keyHash,
+        createdAt: input.now,
+        lastUsedAt: null,
+        revokedAt: null,
+      };
+      this.keys.push(rec);
+      return Promise.resolve({ ...rec });
+    },
+    findByPrefix: (prefix) => {
+      const k = this.keys.find((x) => x.prefix === prefix);
+      return Promise.resolve(k ? { ...k } : undefined);
+    },
+    listForUser: (userId) => Promise.resolve(this.keys.filter((k) => k.userId === userId).map((k) => ({ ...k }))),
+    revoke: (userId, id, now) => {
+      const k = this.keys.find((x) => x.id === id && x.userId === userId && !x.revokedAt);
+      if (k) k.revokedAt = now;
+      return Promise.resolve(k !== undefined);
+    },
+    touch: (id, now) => {
+      const k = this.keys.find((x) => x.id === id);
+      if (k) k.lastUsedAt = now;
+      return Promise.resolve();
+    },
+  };
 
   readonly users: UserRepository = {
     create: (input: NewUser) => {
@@ -93,6 +129,7 @@ export class MemoryStore implements Store {
         this.members = this.members.filter((m) => m.seriesId !== seriesId);
       }
       this.usersById.delete(id);
+      this.keys = this.keys.filter((k) => k.userId !== id);
       this.billingAccounts.delete(id);
       for (const [hash, s] of this.sessionsByHash) if (s.userId === id) this.sessionsByHash.delete(hash);
       for (const key of this.usage.keys()) if (key.startsWith(`${id}|`)) this.usage.delete(key);

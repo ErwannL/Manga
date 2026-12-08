@@ -236,7 +236,35 @@ export interface BillingRepository {
   releaseEvent(eventId: string): Promise<void>;
 }
 
+/** Clé d'API d'un client (le secret n'est jamais stocké : seulement son empreinte). */
+export interface ApiKeyRecord {
+  id: string;
+  userId: string;
+  name: string;
+  /** `mk_live_<id public>` / `mk_test_<id public>` : identifie la clé (affichable, non secret). */
+  prefix: string;
+  /** SHA-256 hexadécimal de la clé complète. */
+  keyHash: string;
+  createdAt: Date;
+  lastUsedAt: Date | null;
+  revokedAt: Date | null;
+}
+
+export type NewApiKey = Pick<ApiKeyRecord, 'userId' | 'name' | 'prefix' | 'keyHash'> & { now: Date };
+
+export interface ApiKeyRepository {
+  /** Crée la clé ; renvoie null si le compte a déjà `maxActive` clés actives (contrôle atomique). */
+  create(input: NewApiKey, maxActive: number): Promise<ApiKeyRecord | null>;
+  findByPrefix(prefix: string): Promise<ApiKeyRecord | undefined>;
+  /** Plus anciennes d'abord, révoquées comprises. */
+  listForUser(userId: string): Promise<ApiKeyRecord[]>;
+  /** Révoque la clé du compte ; faux si elle n'existe pas pour ce compte (ou déjà révoquée). */
+  revoke(userId: string, id: string, now: Date): Promise<boolean>;
+  touch(id: string, now: Date): Promise<void>;
+}
+
 export interface Store {
+  apiKeys: ApiKeyRepository;
   users: UserRepository;
   sessions: SessionRepository;
   quotas: QuotaRepository;
