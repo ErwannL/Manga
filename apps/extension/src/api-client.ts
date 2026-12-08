@@ -118,8 +118,17 @@ export class ApiClient {
     }
   }
 
-  async saveWorkPage(seriesId: string, chapterId: string, pageIndex: number, bubbles: WorkBubble[]): Promise<WorkPage> {
-    return (await this.request('PUT', this.pagePath(seriesId, chapterId, pageIndex), pageResponseSchema, { bubbles })).page;
+  async saveWorkPage(
+    seriesId: string,
+    chapterId: string,
+    pageIndex: number,
+    bubbles: WorkBubble[],
+    version?: number,
+  ): Promise<WorkPage> {
+    return (await this.request('PUT', this.pagePath(seriesId, chapterId, pageIndex), pageResponseSchema, {
+      bubbles,
+      ...(version !== undefined ? { version } : {}),
+    })).page;
   }
 
   async transitionWorkPage(

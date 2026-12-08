@@ -14,7 +14,15 @@ const call = async (app: App, cookie: string | undefined, method: 'GET' | 'POST'
   return { status: res.statusCode, body: (res.body ? res.json() : undefined) as Json };
 };
 
-const bubbles = (...texts: string[]) => texts.map((t, i) => ({ sourceText: `原文${i}`, translatedText: t }));
+const bubbles = (...texts: string[]) => makeBubbles(...texts);
+
+/** PUT d'une page avec la version courante (lue juste avant), comme le fait un client à jour. */
+async function save(s: Setup, cookie: string, bubbles: ReturnType<typeof makeBubbles>, extra: Record<string, unknown> = {}) {
+  const cur = await call(s.app, cookie, 'GET', s.page);
+  const version = cur.status === 200 ? (cur.body.page.version as number) : undefined;
+  return call(s.app, cookie, 'PUT', s.page, { bubbles, ...(version !== undefined ? { version } : {}), ...extra });
+}
+const makeBubbles = (...texts: string[]) => texts.map((t, i) => ({ sourceText: `原文${i}`, translatedText: t }));
 
 interface Setup {
   app: App;
@@ -167,30 +175,30 @@ describe('workflow traducteur -> correcteur', () => {
     const s = await setup();
 
     // 1. Le traducteur crée la traduction (brouillon).
-    const created = await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('Bonjour', 'Salut') });
+    const created = await save(s, s.translator, bubbles('Bonjour', 'Salut'));
     expect(created.status).toBe(201);
     expect(created.body.page.status).toBe('draft');
     // Le correcteur ne crée rien, ne modifie pas un brouillon, ne peut pas soumettre.
     expect((await call(s.app, s.proofreader, 'PUT', `${s.base}/chapters/ch1/pages/9`, { bubbles: [] })).status).toBe(403);
-    expect((await call(s.app, s.proofreader, 'PUT', s.page, { bubbles: bubbles('x', 'y') })).status).toBe(409);
+    expect((await save(s, s.proofreader, bubbles('x', 'y'))).status).toBe(409);
     expect((await call(s.app, s.proofreader, 'POST', `${s.page}/submit`)).status).toBe(403);
     // Pas d'approbation ni de demande de changement depuis un brouillon (403 pour le traducteur, 409 pour le correcteur).
     expect((await call(s.app, s.translator, 'POST', `${s.page}/approve`)).status).toBe(403);
     expect((await call(s.app, s.proofreader, 'POST', `${s.page}/approve`)).status).toBe(409);
 
     // 2. Le traducteur affine puis soumet.
-    expect((await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('Bonjour !', 'Salut') })).status).toBe(200);
+    expect((await save(s, s.translator, bubbles('Bonjour !', 'Salut'))).status).toBe(200);
     const submitted = await call(s.app, s.translator, 'POST', `${s.page}/submit`, { comment: 'Prête pour relecture' });
     expect(submitted.body.page.status).toBe('in_review');
     // En relecture, le traducteur ne modifie plus (409) ni ne se ré-soumet (409).
-    expect((await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('x', 'y') })).status).toBe(409);
+    expect((await save(s, s.translator, bubbles('x', 'y'))).status).toBe(409);
     expect((await call(s.app, s.translator, 'POST', `${s.page}/submit`)).status).toBe(409);
     // Le traducteur ne peut ni approuver ni demander de changements.
     expect((await call(s.app, s.translator, 'POST', `${s.page}/approve`)).status).toBe(403);
     expect((await call(s.app, s.translator, 'POST', `${s.page}/request-changes`, { comment: 'non' })).status).toBe(403);
 
     // 3. Le correcteur corrige le texte, commente, demande des changements (commentaire obligatoire).
-    const fix = await call(s.app, s.proofreader, 'PUT', s.page, { bubbles: bubbles('Bonjour !', 'Salut, toi') });
+    const fix = await save(s, s.proofreader, bubbles('Bonjour !', 'Salut, toi'));
     expect(fix.status).toBe(200);
     expect(fix.body.page.bubbles[1].translatedText).toBe('Salut, toi');
     expect((await call(s.app, s.proofreader, 'POST', `${s.page}/comments`, { text: 'Registre trop familier ?', bubbleIndex: 1 })).status).toBe(201);
@@ -199,18 +207,18 @@ describe('workflow traducteur -> correcteur', () => {
     const requested = await call(s.app, s.proofreader, 'POST', `${s.page}/request-changes`, { comment: 'Revoir la bulle 2' });
     expect(requested.body.page.status).toBe('changes_requested');
     // Le correcteur ne peut plus éditer, ni approuver une page à corriger.
-    expect((await call(s.app, s.proofreader, 'PUT', s.page, { bubbles: bubbles('x', 'y') })).status).toBe(409);
+    expect((await save(s, s.proofreader, bubbles('x', 'y'))).status).toBe(409);
     expect((await call(s.app, s.proofreader, 'POST', `${s.page}/approve`)).status).toBe(409);
 
     // 4. Le traducteur corrige et resoumet.
-    expect((await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('Bonjour !', 'Salut à toi') })).status).toBe(200);
+    expect((await save(s, s.translator, bubbles('Bonjour !', 'Salut à toi'))).status).toBe(200);
     expect((await call(s.app, s.translator, 'POST', `${s.page}/submit`)).body.page.status).toBe('in_review');
 
     // 5. Le correcteur approuve ; la page est ensuite verrouillée.
     const approved = await call(s.app, s.proofreader, 'POST', `${s.page}/approve`, { comment: 'Parfait' });
     expect(approved.body.page.status).toBe('approved');
-    expect((await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('x', 'y') })).status).toBe(409);
-    expect((await call(s.app, s.owner, 'PUT', s.page, { bubbles: bubbles('x', 'y') })).status).toBe(409);
+    expect((await save(s, s.translator, bubbles('x', 'y'))).status).toBe(409);
+    expect((await save(s, s.owner, bubbles('x', 'y'))).status).toBe(409);
     expect((await call(s.app, s.translator, 'POST', `${s.page}/submit`)).status).toBe(409);
     expect((await call(s.app, s.proofreader, 'POST', `${s.page}/approve`)).status).toBe(409);
     // Les commentaires restent possibles.
@@ -259,9 +267,9 @@ describe('workflow traducteur -> correcteur', () => {
 
   it('le propriétaire a tous les droits : crée, modifie en relecture, demande des changements, approuve', async () => {
     const s = await setup();
-    expect((await call(s.app, s.owner, 'PUT', s.page, { bubbles: bubbles('A') })).status).toBe(201);
+    expect((await save(s, s.owner, bubbles('A'))).status).toBe(201);
     expect((await call(s.app, s.owner, 'POST', `${s.page}/submit`)).body.page.status).toBe('in_review');
-    expect((await call(s.app, s.owner, 'PUT', s.page, { bubbles: bubbles('B') })).status).toBe(200);
+    expect((await save(s, s.owner, bubbles('B'))).status).toBe(200);
     expect((await call(s.app, s.owner, 'POST', `${s.page}/request-changes`, { comment: 'encore' })).body.page.status).toBe('changes_requested');
     expect((await call(s.app, s.owner, 'POST', `${s.page}/submit`)).status).toBe(200);
     expect((await call(s.app, s.owner, 'POST', `${s.page}/approve`)).body.page.status).toBe('approved');
@@ -269,21 +277,48 @@ describe('workflow traducteur -> correcteur', () => {
     expect(hist.every((e) => e.authorRole === 'owner')).toBe(true);
   });
 
+  it('concurrence optimiste : version requise, version périmée = 409 STALE_PAGE, un seul de deux PUT parallèles réussit', async () => {
+    const s = await setup();
+    const created = await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('A', 'B') });
+    expect(created.body.page.version).toBe(1);
+    const v1 = created.body.page.version as number;
+    expect((await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('A2', 'B') })).status).toBe(400); // version manquante
+    // Deux écritures parallèles lues à la même version : une seule passe.
+    const [r1, r2] = await Promise.all([
+      call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('X', 'B'), version: v1 }),
+      call(s.app, s.owner, 'PUT', s.page, { bubbles: bubbles('Y', 'B'), version: v1 }),
+    ]);
+    expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+    const loser = r1.status === 409 ? r1 : r2;
+    const winner = r1.status === 200 ? r1 : r2;
+    expect(loser.body.error).toBe('STALE_PAGE');
+    expect(winner.body.page.version).toBe(2);
+    // L'historique ne contient que l'écriture gagnante, calculée sur l'état réel.
+    const hist = (await call(s.app, s.owner, 'GET', `${s.page}/history`)).body.history as Json[];
+    const edits = hist.filter((e) => e.type === 'bubble_edit' && e.bubbleIndex === 0);
+    expect(edits.map((e) => [e.before, e.after])).toEqual([[null, 'A'], ['A', winner.body.page.bubbles[0].translatedText]]);
+    // Version périmée : refus ; une transition incrémente aussi la version.
+    expect((await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('Z', 'B'), version: v1 })).body.error).toBe('STALE_PAGE');
+    const submitted = await call(s.app, s.translator, 'POST', `${s.page}/submit`);
+    expect(submitted.body.page.version).toBe(3);
+    expect((await call(s.app, s.proofreader, 'PUT', s.page, { bubbles: bubbles('Z', 'B'), version: 2 })).body.error).toBe('STALE_PAGE');
+  });
+
   it('valide les entrées : texte d’origine immuable, bulle inexistante, paramètres, rate limiting', async () => {
     const s = await setup();
-    await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('A', 'B') });
-    expect((await call(s.app, s.translator, 'PUT', s.page, { bubbles: [{ sourceText: 'autre', translatedText: 'A' }, { sourceText: '原文1', translatedText: 'B' }] })).status).toBe(400);
-    expect((await call(s.app, s.translator, 'PUT', s.page, { bubbles: [{ sourceText: '原文0', translatedText: 'A', extra: 1 }] })).status).toBe(400);
+    await save(s, s.translator, bubbles('A', 'B'));
+    expect((await save(s, s.translator, [{ sourceText: 'autre', translatedText: 'A' }, { sourceText: '原文1', translatedText: 'B' }])).status).toBe(400);
+    expect((await save(s, s.translator, [{ sourceText: '原文0', translatedText: 'A', extra: 1 } as never])).status).toBe(400);
     expect((await call(s.app, s.translator, 'PUT', s.page, {})).status).toBe(400);
-    expect((await call(s.app, s.translator, 'PUT', s.page, { bubbles: [{ sourceText: '', translatedText: 'x'.repeat(2001) }] })).status).toBe(400);
+    expect((await save(s, s.translator, [{ sourceText: '', translatedText: 'x'.repeat(2001) }])).status).toBe(400);
     expect((await call(s.app, s.proofreader, 'POST', `${s.page}/comments`, { text: 'x', bubbleIndex: 5 })).status).toBe(400);
     expect((await call(s.app, s.proofreader, 'POST', `${s.page}/comments`, { text: '' })).status).toBe(400);
     expect((await call(s.app, s.translator, 'GET', `${s.base}/chapters/ch1/pages/abc`)).status).toBe(404);
     expect((await call(s.app, s.translator, 'GET', `${s.base}/chapters/ch1/pages/3`)).status).toBe(404);
     expect((await call(s.app, s.translator, 'POST', `${s.base}/chapters/ch1/pages/3/submit`)).status).toBe(404);
     // Suppression d'une bulle : historisée avec après = null. Sans changement : aucun événement.
-    await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('A') });
-    await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('A') });
+    await save(s, s.translator, bubbles('A'));
+    await save(s, s.translator, bubbles('A'));
     const hist = (await call(s.app, s.owner, 'GET', `${s.page}/history`)).body.history as Json[];
     expect(hist.at(-1)).toMatchObject({ type: 'bubble_edit', bubbleIndex: 1, before: 'B', after: null });
     expect(hist).toHaveLength(4);
@@ -303,7 +338,7 @@ describe('workflow traducteur -> correcteur', () => {
 describe('RGPD et workflow', () => {
   it('l’export contient les adhésions et l’historique de l’auteur', async () => {
     const s = await setup();
-    await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('A') });
+    await save(s, s.translator, bubbles('A'));
     await call(s.app, s.translator, 'POST', `${s.page}/submit`);
     await call(s.app, s.proofreader, 'POST', `${s.page}/comments`, { text: 'ok' });
     const exp = (await call(s.app, s.translator, 'GET', '/me/export')).body;
@@ -318,7 +353,7 @@ describe('RGPD et workflow', () => {
 
   it('la suppression du compte retire les adhésions et anonymise l’historique des autres', async () => {
     const s = await setup();
-    await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('A') });
+    await save(s, s.translator, bubbles('A'));
     await call(s.app, s.translator, 'POST', `${s.page}/submit`, { comment: 'go' });
     await call(s.app, s.proofreader, 'POST', `${s.page}/approve`);
 
@@ -342,7 +377,7 @@ describe('RGPD et workflow', () => {
 
   it('la suppression du propriétaire supprime ses séries avec membres, pages et historique', async () => {
     const s = await setup();
-    await call(s.app, s.translator, 'PUT', s.page, { bubbles: bubbles('A') });
+    await save(s, s.translator, bubbles('A'));
     expect((await call(s.app, s.owner, 'DELETE', '/me', { password: PASSWORD })).status).toBe(204);
     expect((await call(s.app, s.translator, 'GET', s.base)).status).toBe(404);
     expect(await s.app.store.workflow.listHistory({ seriesId: s.seriesId }, 100)).toEqual([]);

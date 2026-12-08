@@ -51,7 +51,22 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
     stateEl.textContent = text;
     stateEl.classList.toggle('error', error);
   };
-  const fail = (e: unknown): void => say(e instanceof ApiError ? e.message : 'Erreur inattendue', true);
+  let refreshAfterConflict: () => Promise<void> = () => Promise.resolve();
+  const fail = (e: unknown): void => {
+    if (e instanceof ApiError && e.code === 'STALE_PAGE') {
+      // Quelqu'un a modifié la page entre-temps : on met à jour statut, version et historique, sans écraser le texte local.
+      void refreshAfterConflict()
+        .catch(() => undefined)
+        .then(() =>
+          say(
+            "La page a été modifiée par quelqu'un d'autre depuis votre dernier chargement. Cliquez sur « Charger le texte du serveur », vérifiez, puis réessayez.",
+            true,
+          ),
+        );
+      return;
+    }
+    say(e instanceof ApiError ? e.message : 'Erreur inattendue', true);
+  };
 
   let link: WorkflowLink | undefined;
   let role: SeriesRole | undefined;
@@ -96,6 +111,12 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
     }
   };
 
+  refreshAfterConflict = async (): Promise<void> => {
+    if (!link) return;
+    page = await client.getWorkPage(link.seriesId, link.chapterId, link.pageIndex);
+    await render();
+  };
+
   const refresh = async (next: WorkflowLink): Promise<void> => {
     link = next;
     role = await client.seriesRole(next.seriesId);
@@ -126,7 +147,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
     'click',
     guarded(async () => {
       if (!link) return;
-      page = await client.saveWorkPage(link.seriesId, link.chapterId, link.pageIndex, host.getBubbles());
+      page = await client.saveWorkPage(link.seriesId, link.chapterId, link.pageIndex, host.getBubbles(), page?.version);
       await render();
       say(`Traduction enregistrée · ${stateEl.textContent ?? ''}`);
     }),
@@ -159,7 +180,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
         // Le texte affiché dans l'éditeur doit être celui qui est soumis ou approuvé : on l'enregistre d'abord
         // quand le rôle peut le modifier.
         if (action === 'submit' && workflowView(role ?? 'translator', page).canSave) {
-          page = await client.saveWorkPage(link.seriesId, link.chapterId, link.pageIndex, host.getBubbles());
+          page = await client.saveWorkPage(link.seriesId, link.chapterId, link.pageIndex, host.getBubbles(), page?.version);
         }
         page = await client.transitionWorkPage(link.seriesId, link.chapterId, link.pageIndex, action, comment || undefined);
         commentEl.value = '';

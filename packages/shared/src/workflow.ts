@@ -45,7 +45,12 @@ export type WorkBubble = z.infer<typeof workBubbleSchema>;
 
 /** Création ou modification d'une page : la liste complète des bulles, dans l'ordre de lecture. */
 export const savePageInputSchema = z
-  .object({ bubbles: z.array(workBubbleSchema).max(MAX_BUBBLES_PER_PAGE), comment: commentSchema.optional() })
+  .object({
+    bubbles: z.array(workBubbleSchema).max(MAX_BUBBLES_PER_PAGE),
+    comment: commentSchema.optional(),
+    /** Version lue (obligatoire pour modifier une page existante) : contrôle de concurrence optimiste, sinon 409 STALE_PAGE. */
+    version: z.number().int().min(1).optional(),
+  })
   .strict();
 export type SavePageInput = z.infer<typeof savePageInputSchema>;
 
@@ -63,6 +68,7 @@ export const workPageSchema = z.object({
   chapterId: z.string(),
   pageIndex: z.number().int().nonnegative(),
   status: pageStatusSchema,
+  version: z.number().int().min(1),
   bubbles: z.array(workBubbleSchema),
   createdAt: z.string(),
   updatedAt: z.string(),

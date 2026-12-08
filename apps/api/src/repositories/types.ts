@@ -25,7 +25,10 @@ export interface UserRepository {
   create(input: NewUser): Promise<UserRecord>;
   findByEmail(email: string): Promise<UserRecord | undefined>;
   findById(id: string): Promise<UserRecord | undefined>;
-  /** Supprime l'utilisateur et toutes ses données (sessions, quotas, journal de coûts). */
+  /**
+   * Supprime l'utilisateur et toutes ses données (sessions, quotas, journal de coûts) ainsi que les séries
+   * qu'il possède (mémoire, membres, pages, historique), de façon atomique.
+   */
   delete(id: string): Promise<void>;
   addCredits(id: string, pages: number): Promise<void>;
 }
@@ -126,6 +129,8 @@ export interface WorkPageRecord {
   chapterId: string;
   pageIndex: number;
   status: PageStatus;
+  /** Incrémentée à chaque écriture (contrôle de concurrence optimiste). */
+  version: number;
   bubbles: WorkBubble[];
   createdBy: string | null;
   createdAt: Date;
@@ -164,6 +169,8 @@ export interface PageChange {
   pageIndex: number;
   /** Statut attendu avant l'écriture ; null = la page ne doit pas encore exister. */
   expectedStatus: PageStatus | null;
+  /** Version attendue de la page existante (ignorée à la création) ; si elle diffère : conflit. */
+  expectedVersion?: number;
   status: PageStatus;
   bubbles: WorkBubble[];
   /** Auteur de la création (ignoré pour une page existante). */
@@ -184,7 +191,7 @@ export interface WorkflowRepository {
   listPages(seriesId: string, chapterId: string): Promise<WorkPageRecord[]>;
   /**
    * Écrit la page ET ses événements d'historique de façon atomique, uniquement si le statut courant
-   * est `expectedStatus` (contrôle de concurrence). Renvoie null sinon (conflit).
+   * est `expectedStatus` et la version `expectedVersion` si fournie (contrôle optimiste de concurrence). Renvoie null sinon (conflit).
    */
   commit(change: PageChange): Promise<WorkPageRecord | null>;
   /** Ajoute un événement sans toucher à la page (commentaire). */

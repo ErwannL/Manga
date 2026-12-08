@@ -20,6 +20,7 @@ CREATE TABLE work_pages (
   chapter_id text NOT NULL,
   page_index integer NOT NULL CHECK (page_index >= 0),
   status text NOT NULL CHECK (status IN ('draft', 'in_review', 'changes_requested', 'approved')),
+  version integer NOT NULL DEFAULT 1,
   bubbles jsonb NOT NULL,
   created_by uuid REFERENCES users (id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),

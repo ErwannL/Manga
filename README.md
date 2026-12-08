@@ -89,6 +89,8 @@ Une série est partagée par son **propriétaire** avec d'autres comptes, invit�
 
 Statuts d'une page de travail : `draft` → `in_review` → `changes_requested` (→ `in_review` après correction) ou `approved` (verrouillée). Une transition invalide est refusée en **409**, un rôle sans droit en **403**. Les écritures sont atomiques (page + événements d'historique dans une transaction, contrôle du statut attendu).
 
+**Concurrence** : chaque page porte un numéro de `version` (incrémenté à chaque écriture, transitions comprises). `PUT .../pages/:pageIndex` doit renvoyer la `version` lue (400 `VERSION_REQUIRED` sinon, absente seulement à la création) ; si la page a changé entre-temps, 409 `STALE_PAGE` et rien n'est écrit ni historisé. `DELETE /me` est atomique côté Postgres (séries possédées et compte dans une seule transaction).
+
 Routes (toutes authentifiées et rate limitées, `:id` = série) :
 
 - Membres : `GET /series/:id/members` (emails visibles du seul propriétaire), `POST /series/:id/members` `{ email, role }` (propriétaire ; 404 `USER_NOT_FOUND` si l'email n'a pas de compte, 20 requêtes/min ; ré-inviter change le rôle), `DELETE /series/:id/members/:userId`. `GET /series` et `GET /series/:id` renvoient aussi `role`.

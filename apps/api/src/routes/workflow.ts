@@ -43,6 +43,7 @@ export const toWorkPageDto = (p: WorkPageRecord): WorkPage => ({
   chapterId: p.chapterId,
   pageIndex: p.pageIndex,
   status: p.status,
+  version: p.version,
   bubbles: p.bubbles,
   createdAt: p.createdAt.toISOString(),
   updatedAt: p.updatedAt.toISOString(),
@@ -67,7 +68,9 @@ export const toHistoryDto = (e: HistoryRecord): HistoryEvent => ({
   comment: e.comment,
 });
 
-const conflict = (message: string): AppError => new AppError(409, 'CONFLICT', message);
+const stale = (): AppError =>
+  new AppError(409, 'STALE_PAGE', 'La page a été modifiée entre-temps : rechargez-la avant de réessayer');
+const conflict =(message: string): AppError => new AppError(409, 'CONFLICT', message);
 
 /** Événements « avant/après » entre deux listes de bulles (texte traduit uniquement). */
 function diffBubbles(before: WorkBubble[], after: WorkBubble[], author: { id: string; role: SeriesRole }): NewHistoryEvent[] {
@@ -201,6 +204,11 @@ export function registerWorkflowRoutes(app: FastifyInstance): void {
       return reply.status(201).send({ role, page: toWorkPageDto(created) });
     }
 
+    // Concurrence optimiste : le client renvoie la version lue ; une page modifiée entre-temps est refusée (STALE_PAGE).
+    if (input.version === undefined) {
+      throw new AppError(400, 'VERSION_REQUIRED', 'La version de la page lue est requise pour la modifier');
+    }
+    if (input.version !== page.version) throw stale();
     if (!canEditBubbles(role, page.status)) {
       throw conflict(`Le texte ne peut pas être modifié par votre rôle quand la page est « ${page.status} »`);
     }
@@ -220,9 +228,10 @@ export function registerWorkflowRoutes(app: FastifyInstance): void {
       });
     }
     const updated = await store.workflow.commit({
-      seriesId, chapterId, pageIndex, expectedStatus: page.status, status: page.status, bubbles: input.bubbles, authorId: userId, events, now,
+      seriesId, chapterId, pageIndex, expectedStatus: page.status, expectedVersion: input.version, status: page.status,
+      bubbles: input.bubbles, authorId: userId, events, now,
     });
-    if (!updated) throw conflict('La page a été modifiée entre-temps, rechargez-la');
+    if (!updated) throw stale();
     return { role, page: toWorkPageDto(updated) };
   });
 
@@ -238,7 +247,7 @@ export function registerWorkflowRoutes(app: FastifyInstance): void {
       const to = nextStatus(action, page.status);
       if (!to) throw conflict(`Transition impossible depuis le statut « ${page.status} »`);
       const updated = await store.workflow.commit({
-        seriesId, chapterId, pageIndex, expectedStatus: page.status, status: to, bubbles: page.bubbles, authorId: userId,
+        seriesId, chapterId, pageIndex, expectedStatus: page.status, expectedVersion: page.version, status: to, bubbles: page.bubbles, authorId: userId,
         events: [
           {
             type: 'transition', authorId: userId, authorRole: role, bubbleIndex: null, before: null, after: null,
@@ -247,7 +256,7 @@ export function registerWorkflowRoutes(app: FastifyInstance): void {
         ],
         now: new Date(),
       });
-      if (!updated) throw conflict('La page a été modifiée entre-temps, rechargez-la');
+      if (!updated) throw stale();
       return { role, page: toWorkPageDto(updated) };
     });
   };

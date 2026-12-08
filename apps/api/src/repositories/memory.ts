@@ -79,7 +79,15 @@ export class MemoryStore implements Store {
       const u = this.usersById.get(id);
       return Promise.resolve(u ? { ...u } : undefined);
     },
-    delete: (id) => {
+    delete: async (id) => {
+      // Séries possédées : mémoire, membres, pages et historique partent avec le compte.
+      for (const [seriesId, owner] of [...this.owners]) {
+        if (owner !== id) continue;
+        await this.seriesMemory.deleteSeries(seriesId);
+        this.workPages = this.workPages.filter((p) => p.seriesId !== seriesId);
+        this.events = this.events.filter((e) => e.seriesId !== seriesId);
+        this.members = this.members.filter((m) => m.seriesId !== seriesId);
+      }
       this.usersById.delete(id);
       for (const [hash, s] of this.sessionsByHash) if (s.userId === id) this.sessionsByHash.delete(hash);
       for (const key of this.usage.keys()) if (key.startsWith(`${id}|`)) this.usage.delete(key);
@@ -93,7 +101,6 @@ export class MemoryStore implements Store {
       for (const m of this.members) if (m.invitedBy === id) m.invitedBy = null;
       for (const e of this.events) if (e.authorId === id) e.authorId = null;
       for (const p of this.workPages) if (p.createdBy === id) p.createdBy = null;
-      return Promise.resolve();
     },
     addCredits: (id, pages) => {
       const u = this.usersById.get(id);
@@ -236,6 +243,7 @@ export class MemoryStore implements Store {
           seriesId: change.seriesId,
           chapterId: change.chapterId,
           pageIndex: change.pageIndex,
+          version: 1,
           status: change.status,
           bubbles: change.bubbles.map((b) => ({ ...b })),
           createdBy: change.authorId,
@@ -245,8 +253,10 @@ export class MemoryStore implements Store {
         this.workPages.push(page);
       } else {
         if (!existing || existing.status !== change.expectedStatus) return Promise.resolve(null);
+        if (change.expectedVersion !== undefined && existing.version !== change.expectedVersion) return Promise.resolve(null);
         page = existing;
         page.status = change.status;
+        page.version += 1;
         page.bubbles = change.bubbles.map((b) => ({ ...b }));
         page.updatedAt = change.now;
       }

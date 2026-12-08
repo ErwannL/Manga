@@ -97,6 +97,7 @@ interface WorkPageRow {
   chapter_id: string;
   page_index: number;
   status: PageStatus;
+  version: number;
   bubbles: WorkBubble[];
   created_by: string | null;
   created_at: Date;
@@ -109,6 +110,7 @@ const toWorkPage = (r: WorkPageRow): WorkPageRecord => ({
   chapterId: r.chapter_id,
   pageIndex: r.page_index,
   status: r.status,
+  version: r.version,
   bubbles: r.bubbles,
   createdBy: r.created_by,
   createdAt: r.created_at,
@@ -201,8 +203,20 @@ export function createPostgresStore(connectionString: string): Store {
         return rows[0] ? toUser(rows[0]) : undefined;
       },
       async delete(id) {
-        // ON DELETE CASCADE supprime sessions, quotas et journal de coûts.
-        await pool.query('DELETE FROM users WHERE id = $1', [id]);
+        // Une seule transaction : séries possédées (sm_*, cascade vers membres, pages, historique, contexte de chapitre),
+        // puis le compte (cascade : sessions, quotas, coûts, adhésions ; auteurs d'historique mis à NULL).
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('DELETE FROM sm_series WHERE id IN (SELECT series_id FROM series_owners WHERE user_id = $1)', [id]);
+          await client.query('DELETE FROM users WHERE id = $1', [id]);
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw err;
+        } finally {
+          client.release();
+        }
       },
       async addCredits(id, pages) {
         await pool.query('UPDATE users SET credits = credits + $2 WHERE id = $1', [id, pages]);
@@ -445,12 +459,14 @@ export function createPostgresStore(connectionString: string): Store {
             );
             row = res.rows[0];
           } else {
-            // La clause sur le statut sérialise les écritures concurrentes (verrou de ligne pris par l'UPDATE).
+            // Verrou de ligne pris par l'UPDATE : sous READ COMMITTED, un second écrivain concurrent réévalue la clause
+            // (statut, version) après le COMMIT du premier, ne trouve plus la ligne et reçoit un conflit.
             const res = await client.query<WorkPageRow>(
-              `UPDATE work_pages SET status = $5, bubbles = $6::jsonb, updated_at = $7
+              `UPDATE work_pages SET status = $5, bubbles = $6::jsonb, updated_at = $7, version = version + 1
                WHERE series_id = $1 AND chapter_id = $2 AND page_index = $3 AND status = $4
+                 AND ($8::integer IS NULL OR version = $8)
                RETURNING *`,
-              [change.seriesId, change.chapterId, change.pageIndex, change.expectedStatus, change.status, JSON.stringify(change.bubbles), change.now],
+              [change.seriesId, change.chapterId, change.pageIndex, change.expectedStatus, change.status, JSON.stringify(change.bubbles), change.now, change.expectedVersion ?? null],
             );
             row = res.rows[0];
           }

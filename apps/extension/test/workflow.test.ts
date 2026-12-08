@@ -12,6 +12,7 @@ const page = (status: string) => ({
   chapterId: 'c1',
   pageIndex: 0,
   status,
+  version: 1,
   bubbles: [{ sourceText: 'a', translatedText: 'b' }],
   createdAt: '2026-12-08T10:00:00.000Z',
   updatedAt: '2026-12-08T10:00:00.000Z',
@@ -93,9 +94,9 @@ describe('ApiClient workflow', () => {
       .mockResolvedValueOnce(json(200, { role: 'translator', page: page('draft') }));
     const client = new ApiClient({ baseUrl: 'http://localhost:3000', token: 't'.repeat(30), fetch: fetchMock });
     expect(await client.listSeries()).toEqual([{ id: 's', name: 'Série', role: 'proofreader' }]);
-    await client.saveWorkPage('s', 'c1', 0, [{ sourceText: 'a', translatedText: 'b' }]);
+    await client.saveWorkPage('s', 'c1', 0, [{ sourceText: 'a', translatedText: 'b' }], 3);
     const [, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body as string)).toEqual({ bubbles: [{ sourceText: 'a', translatedText: 'b' }] });
+    expect(JSON.parse(init.body as string)).toEqual({ bubbles: [{ sourceText: 'a', translatedText: 'b' }], version: 3 });
   });
 });
