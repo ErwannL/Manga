@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Manga - traduction</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Manga</h1>
+      <p id="message" role="status" aria-live="polite"></p>
+
+      <section id="login-view" hidden>
+        <form id="login-form">
+          <label>Email <input id="email" type="email" autocomplete="username" required /></label>
+          <label>Mot de passe <input id="password" type="password" autocomplete="current-password" required /></label>
+          <button type="submit">Se connecter</button>
+        </form>
+      </section>
+
+      <section id="main-view" hidden>
+        <p>Connecté : <strong id="user-email"></strong></p>
+        <p id="quota">Quota : …</p>
+        <label>
+          Langue cible
+          <select id="target-lang">
+            <option value="fr">Français</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+        <button id="select-image" type="button">Sélectionner une image de la page</button>
+        <button id="logout" type="button" class="secondary">Se déconnecter</button>
+      </section>
+
+      <details id="settings">
+        <summary>Paramètres</summary>
+        <form id="settings-form">
+          <label>URL de l'API <input id="api-url" type="url" required /></label>
+          <button type="submit" class="secondary">Enregistrer</button>
+        </form>
+      </details>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
