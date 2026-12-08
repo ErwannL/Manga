@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import pg from 'pg';
+import { migrateSeriesMemory } from '@manga/series-memory';
 
 /** Applique les fichiers migrations/*.sql dans l'ordre, une seule fois chacun. */
 async function main(): Promise<void> {
@@ -15,6 +16,8 @@ async function main(): Promise<void> {
     await client.query(
       'CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())',
     );
+    // Tables sm_* de la mémoire de série (idempotent) : requises par les clés étrangères de 002+.
+    await migrateSeriesMemory(client);
     for (const file of files) {
       const done = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [file]);
       if (done.rowCount) continue;

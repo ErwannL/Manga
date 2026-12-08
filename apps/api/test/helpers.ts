@@ -49,3 +49,27 @@ export const translate = (app: FastifyInstance, cookie: string): Promise<LightMy
     headers: { cookie },
     payload: translatePayload(),
   });
+
+/** PNG minimal (signature + IHDR) avec des dimensions données : suffisant pour le pipeline factice. */
+export function pngWithSize(width: number, height: number): string {
+  const b = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+  b.writeUInt32BE(13, 8);
+  b.write('IHDR', 12, 'latin1');
+  b.writeUInt32BE(width, 16);
+  b.writeUInt32BE(height, 20);
+  return b.toString('base64');
+}
+
+export const png = (w = 800, h = 1200): { mimeType: 'image/png'; data: string } => ({ mimeType: 'image/png', data: pngWithSize(w, h) });
+
+export const postTranslate = (app: FastifyInstance, cookie: string, extra: Record<string, unknown> = {}): Promise<LightMyRequestResponse> =>
+  app.inject({ method: 'POST', url: '/pages/translate', headers: { cookie }, payload: translatePayload({ image: png(), ...extra }) });
+
+/** Épuise le quota du plan (pages) de l'utilisateur. */
+export async function exhaustPlanQuota(app: FastifyInstance, userId: string): Promise<void> {
+  const user = await app.store.users.findById(userId);
+  if (!user) throw new Error('user not found');
+  const { pagesPerPeriod } = await app.services.quota.status(userId);
+  for (let i = 0; i < pagesPerPeriod; i++) await app.services.quota.reserve(user);
+}

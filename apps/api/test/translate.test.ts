@@ -1,0 +1,263 @@
+import { describe, expect, it } from 'vitest';
+import {
+  FakeBubbleDetector,
+  FakeOcrEngine,
+  NoopCleaner,
+  NoopLetterer,
+  StagedPipeline,
+  createPipeline,
+} from '@manga/pipeline';
+import type { PipelineConfig, TranslationPipeline, Translator } from '@manga/pipeline';
+import { translatePageResponseSchema } from '@manga/shared';
+import type { TranslatePageResponse } from '@manga/shared';
+import { buildApp } from '../src/app.js';
+import type { PipelineFactory } from '../src/app.js';
+import { MemoryStore } from '../src/repositories/memory.js';
+import { exhaustPlanQuota, makeApp, postTranslate, register, testConfig, translate } from './helpers.js';
+
+type App = Awaited<ReturnType<typeof makeApp>>;
+
+const usageOf = async (app: App, cookie: string) =>
+  (await app.inject({ method: 'GET', url: '/me/usage', headers: { cookie } })).json<{
+    quota: { pagesUsed: number; credits: number };
+    costLogs: Array<{ provider: string; model: string; userId: string; costMicroEur: number }>;
+    totalCostMicroEur: number;
+  }>();
+
+async function appWith(pipelineFactory: PipelineFactory, overrides = {}): Promise<App> {
+  return buildApp({ config: testConfig(overrides), store: new MemoryStore(), pipelineFactory });
+}
+
+const failing: TranslationPipeline = {
+  processPage: () => Promise.reject(new Error('secret provider detail sk-ant-XXXX')),
+  processChapter: () => Promise.reject(new Error('unused')),
+};
+
+describe('POST /pages/translate : pipeline factice de bout en bout', () => {
+  it('renvoie des bulles relatives 0..1 (au format TranslatePageResponse) et consomme le quota', async () => {
+    const app = await makeApp();
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(200);
+    const body: TranslatePageResponse = translatePageResponseSchema.parse(res.json());
+    expect(body.bubbles.length).toBeGreaterThanOrEqual(2);
+    for (const b of body.bubbles) {
+      expect(b.bbox.x + b.bbox.w).toBeLessThanOrEqual(1.0000001);
+      expect(b.bbox.y + b.bbox.h).toBeLessThanOrEqual(1.0000001);
+      expect(b.bbox.w).toBeGreaterThan(0);
+      expect(b.sourceText).toMatch(/^\[fake-ocr /);
+      expect(b.translatedText).toContain('[fr|ctx:0]');
+    }
+    // 800x1200, grille 2x2 : x = 15 % d'une demi-largeur = 60 / 800.
+    expect(body.bubbles.some((b) => Math.abs(b.bbox.x - 0.075) < 1e-6)).toBe(true);
+    expect(body.warnings).toBeUndefined();
+    expect(body.quota.pagesUsed).toBe(1);
+  });
+
+  it('tolère une image sans en-tête lisible en mode factice (page de test minimale)', async () => {
+    const app = await makeApp();
+    const { cookie } = await register(app);
+    expect((await translate(app, cookie)).statusCode).toBe(200);
+  });
+
+  it('refuse un paramètre de chapitre ou de série invalide, et une série inconnue, sans consommer le quota', async () => {
+    const app = await makeApp();
+    const { cookie } = await register(app);
+    expect((await postTranslate(app, cookie, { chapterId: 'a b/../c' })).statusCode).toBe(400);
+    expect((await postTranslate(app, cookie, { seriesId: 'pas-un-uuid' })).statusCode).toBe(400);
+    const unknown = await postTranslate(app, cookie, { seriesId: '6f1b1b9e-0c1a-4a3e-9c53-0d0f5b1a9a11' });
+    expect(unknown.statusCode).toBe(404);
+    expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+  });
+});
+
+describe('POST /pages/translate : échec du pipeline', () => {
+  it('rembourse le quota, répond 502 sans fuite d’information', async () => {
+    const app = await appWith(() => failing);
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ error: 'PIPELINE_FAILED' });
+    expect(res.body).not.toContain('sk-ant');
+    expect(res.body).not.toContain('secret');
+    expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+  });
+
+  it('rembourse aussi un crédit consommé', async () => {
+    const app = await appWith(() => failing);
+    const { cookie, id } = await register(app);
+    await exhaustPlanQuota(app, id);
+    await app.store.users.addCredits(id, 2);
+    expect((await postTranslate(app, cookie)).statusCode).toBe(502);
+    expect((await usageOf(app, cookie)).quota.credits).toBe(2);
+  });
+
+  it('applique un délai maximal et rembourse', async () => {
+    const hanging: TranslationPipeline = {
+      processPage: () => new Promise(() => undefined),
+      processChapter: () => Promise.reject(new Error('unused')),
+    };
+    const app = await appWith(() => hanging, { pipelineTimeoutMs: 30 });
+    const { cookie } = await register(app);
+    expect((await postTranslate(app, cookie)).statusCode).toBe(502);
+    expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+  });
+
+  it('un quota épuisé renvoie 402 sans appeler le pipeline', async () => {
+    let calls = 0;
+    const app = await appWith((cfg: PipelineConfig) => {
+      calls++;
+      return createPipeline(cfg);
+    });
+    const { cookie, id } = await register(app);
+    await exhaustPlanQuota(app, id);
+    expect((await postTranslate(app, cookie)).statusCode).toBe(402);
+    expect(calls).toBe(0);
+  });
+});
+
+describe('POST /pages/translate : coûts', () => {
+  it('journalise le coût rapporté par le pipeline avec l’utilisateur', async () => {
+    const app = await appWith((cfg) => {
+      const inner = createPipeline({ ...cfg });
+      return {
+        processChapter: (...a) => inner.processChapter(...a),
+        async processPage(page, ctx) {
+          await cfg.onCost?.({ provider: 'anthropic', model: 'claude-test', inputUnits: 120, outputUnits: 30, costMicroEur: 4200 });
+          return inner.processPage(page, ctx);
+        },
+      };
+    });
+    const { cookie, id } = await register(app);
+    expect((await postTranslate(app, cookie)).statusCode).toBe(200);
+    const usage = await usageOf(app, cookie);
+    expect(usage.costLogs).toHaveLength(1);
+    expect(usage.costLogs[0]).toMatchObject({ userId: id, provider: 'anthropic', model: 'claude-test', costMicroEur: 4200 });
+    expect(usage.totalCostMicroEur).toBe(4200);
+  });
+
+  it('le coût d’un appel qui échoue ensuite reste journalisé, la page est remboursée', async () => {
+    const app = await appWith((cfg) => ({
+      processChapter: () => Promise.reject(new Error('unused')),
+      async processPage() {
+        await cfg.onCost?.({ provider: 'anthropic', model: 'm', inputUnits: 1, outputUnits: 0, costMicroEur: 10 });
+        throw new Error('boom');
+      },
+    }));
+    const { cookie } = await register(app);
+    expect((await postTranslate(app, cookie)).statusCode).toBe(502);
+    const usage = await usageOf(app, cookie);
+    expect(usage.totalCostMicroEur).toBe(10);
+    expect(usage.quota.pagesUsed).toBe(0);
+  });
+
+  it('transmet la clé API au pipeline (côté serveur uniquement)', async () => {
+    let seen: string | undefined;
+    const app = await appWith(
+      (cfg) => {
+        seen = cfg.anthropicApiKey;
+        return createPipeline({ mode: 'fake' });
+      },
+      { anthropicApiKey: 'sk-test-key' },
+    );
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(200);
+    expect(seen).toBe('sk-test-key');
+    expect(res.body).not.toContain('sk-test-key');
+  });
+});
+
+describe('POST /pages/translate : contexte de chapitre', () => {
+  it('transmet les pages déjà traduites du chapitre, isolées par utilisateur et par chapitre', async () => {
+    const app = await makeApp();
+    const a = await register(app, 'a@example.com');
+    const b = await register(app, 'b@example.com');
+    const ctx = async (cookie: string, chapterId?: string): Promise<string> => {
+      const res = await postTranslate(app, cookie, chapterId ? { chapterId } : {});
+      expect(res.statusCode).toBe(200);
+      return res.json<TranslatePageResponse>().bubbles[0]?.translatedText ?? '';
+    };
+    expect(await ctx(a.cookie, 'ch1')).toContain('ctx:0');
+    expect(await ctx(a.cookie, 'ch1')).toContain('ctx:1');
+    expect(await ctx(a.cookie, 'ch1')).toContain('ctx:2');
+    expect(await ctx(a.cookie, 'ch2')).toContain('ctx:0');
+    expect(await ctx(b.cookie, 'ch1')).toContain('ctx:0');
+    expect(await ctx(a.cookie)).toContain('ctx:0'); // sans chapterId : aucun contexte
+  });
+
+  it('borne le contexte à 20 pages et sépare les séries', async () => {
+    const app = await makeApp();
+    const { cookie, id } = await register(app);
+    await app.store.users.addCredits(id, 100);
+    const created = await app.inject({ method: 'POST', url: '/series', headers: { cookie }, payload: { name: 'S1' } });
+    const seriesId = created.json<{ series: { id: string } }>().series.id;
+    let last = '';
+    for (let i = 0; i < 22; i++) {
+      const res = await postTranslate(app, cookie, { chapterId: 'c', seriesId });
+      last = res.json<TranslatePageResponse>().bubbles[0]?.translatedText ?? '';
+    }
+    expect(last).toContain('ctx:20');
+    const other = await postTranslate(app, cookie, { chapterId: 'c' });
+    expect(other.json<TranslatePageResponse>().bubbles[0]?.translatedText).toContain('ctx:0');
+  });
+});
+
+describe('POST /pages/translate : mémoire de série', () => {
+  // Traducteur « incohérent » : rend le terme du glossaire sous une forme proscrite.
+  const inconsistent: Translator = {
+    translate: (req) =>
+      Promise.resolve(req.items.map((i) => ({ bubbleId: i.bubbleId, text: "L'énergie spirituelle monte", targetLang: req.context.targetLang }))),
+  };
+  const ocr = new FakeOcrEngine();
+  const factory: PipelineFactory = () =>
+    new StagedPipeline({
+      detector: new FakeBubbleDetector(),
+      ocr: { recognize: async (p, b) => (await ocr.recognize(p, b)).map((r) => ({ ...r, text: '霊力が高まる' })) },
+      translator: inconsistent,
+      cleaner: new NoopCleaner(),
+      letterer: new NoopLetterer(),
+    });
+
+  async function setup(): Promise<{ app: App; cookie: string; seriesId: string }> {
+    const app = await appWith(factory);
+    const { cookie } = await register(app);
+    const created = await app.inject({ method: 'POST', url: '/series', headers: { cookie }, payload: { name: 'Ma série', sourceLang: 'ja' } });
+    const seriesId = created.json<{ series: { id: string } }>().series.id;
+    const g = await app.inject({
+      method: 'POST',
+      url: `/series/${seriesId}/glossary`,
+      headers: { cookie },
+      payload: { sourceTerm: '霊力', translations: { fr: 'puissance spirituelle' }, locked: true, avoid: { fr: ['énergie spirituelle'] } },
+    });
+    expect(g.statusCode).toBe(201);
+    return { app, cookie, seriesId };
+  }
+
+  it('applique le glossaire verrouillé et renvoie les avertissements de cohérence', async () => {
+    const { app, cookie, seriesId } = await setup();
+    const res = await postTranslate(app, cookie, { seriesId });
+    expect(res.statusCode).toBe(200);
+    const body = translatePageResponseSchema.parse(res.json());
+    expect(body.bubbles.length).toBeGreaterThan(0);
+    for (const b of body.bubbles) expect(b.translatedText.toLowerCase()).toContain('puissance spirituelle');
+    expect(body.warnings?.length).toBeGreaterThan(0);
+    expect(body.warnings?.[0]).toMatchObject({ term: '霊力', expected: 'puissance spirituelle', locked: true });
+    expect(body.warnings?.[0]?.bubbleIndex).toBeLessThan(body.bubbles.length);
+  });
+
+  it('sans seriesId, aucune mémoire n’est appliquée et pas de warnings', async () => {
+    const { app, cookie } = await setup();
+    const body = (await postTranslate(app, cookie)).json<TranslatePageResponse>();
+    expect(body.bubbles[0]?.translatedText).toContain('énergie spirituelle');
+    expect(body.warnings).toBeUndefined();
+  });
+
+  it('refuse la série d’un autre utilisateur (404) sans consommer de quota', async () => {
+    const { app, seriesId } = await setup();
+    const other = await register(app, 'b@example.com');
+    const res = await postTranslate(app, other.cookie, { seriesId });
+    expect(res.statusCode).toBe(404);
+    expect((await usageOf(app, other.cookie)).quota.pagesUsed).toBe(0);
+  });
+});

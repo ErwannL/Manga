@@ -74,6 +74,35 @@ describe('CORS extension', () => {
   });
 });
 
+describe('SITE_ORIGINS (CORS avec credentials)', () => {
+  const SITE = 'https://www.example.com';
+  it('autorise l’origine du site avec credentials, refuse les autres', async () => {
+    const app = await makeApp({ siteOrigins: [SITE], extensionOrigins: [ORIGIN] });
+    const ok = await app.inject({ method: 'GET', url: '/me', headers: { origin: SITE } });
+    expect(ok.headers['access-control-allow-origin']).toBe(SITE);
+    expect(ok.headers['access-control-allow-credentials']).toBe('true');
+    const pre = await app.inject({
+      method: 'OPTIONS',
+      url: '/me',
+      headers: { origin: SITE, 'access-control-request-method': 'GET' },
+    });
+    expect(pre.headers['access-control-allow-origin']).toBe(SITE);
+    const bad = await app.inject({ method: 'GET', url: '/me', headers: { origin: 'https://evil.example' } });
+    expect(bad.headers['access-control-allow-origin']).toBeUndefined();
+    const ext = await app.inject({ method: 'GET', url: '/me', headers: { origin: ORIGIN } });
+    expect(ext.headers['access-control-allow-origin']).toBe(ORIGIN);
+  });
+
+  it('valide la configuration', () => {
+    const base = { NODE_ENV: 'test', SESSION_SECRET: 'x'.repeat(40) };
+    expect(loadConfig({ ...base, SITE_ORIGINS: `${SITE}, http://localhost:4321` }).siteOrigins).toHaveLength(2);
+    expect(loadConfig(base).siteOrigins).toEqual([]);
+    for (const bad of ['*', 'http://example.com', `${SITE}/`, `${SITE}/path`]) {
+      expect(() => loadConfig({ ...base, SITE_ORIGINS: bad })).toThrow(/SITE_ORIGINS/);
+    }
+  });
+});
+
 describe('EXTENSION_ORIGINS (config)', () => {
   it('parse une liste et rejette une origine invalide', () => {
     const base = { NODE_ENV: 'test', SESSION_SECRET: 'x'.repeat(40) };

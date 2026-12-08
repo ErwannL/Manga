@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { chromium, expect, test } from '@playwright/test';
 import type { BrowserContext, Page, Worker } from '@playwright/test';
 import type { FastifyInstance } from 'fastify';
+import type { PipelineResult, TranslationPipeline } from '@manga/pipeline';
 import { buildApp } from '../../api/src/app.js';
 import { loadConfig } from '../../api/src/config.js';
 import { MemoryStore } from '../../api/src/repositories/memory.js';
@@ -17,6 +18,30 @@ const TEST_PAGE_DIR = fileURLToPath(new URL('../test-page', import.meta.url));
 const EMAIL = 'e2e@example.com';
 const PASSWORD = 'correct-horse-battery';
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
+
+/** Pipeline déterministe : deux bulles aux positions connues (le pipeline factice de l'API varie avec l'image). */
+const fixedPipeline: TranslationPipeline = {
+  processPage(page): Promise<PipelineResult> {
+    const box = (x: number, y: number, w: number, h: number) => ({
+      x: x * page.width,
+      y: y * page.height,
+      width: w * page.width,
+      height: h * page.height,
+    });
+    const bubbles = [
+      { id: 'b1', bbox: box(0.08, 0.06, 0.34, 0.18), readingOrder: 0 },
+      { id: 'b2', bbox: box(0.55, 0.5, 0.36, 0.2), readingOrder: 1 },
+    ];
+    return Promise.resolve({
+      pageIndex: page.index,
+      bubbles,
+      ocr: bubbles.map((b) => ({ bubbleId: b.id, text: 'テスト', sourceLang: 'ja' as const, confidence: 1 })),
+      translations: bubbles.map((b, i) => ({ bubbleId: b.id, text: `Traduction de test ${i + 1}`, targetLang: 'fr' as const })),
+      output: page,
+    });
+  },
+  processChapter: () => Promise.reject(new Error('unused')),
+};
 
 let api: FastifyInstance;
 let apiUrl: string;
@@ -31,6 +56,7 @@ test.beforeAll(async () => {
   api = await buildApp({
     config: loadConfig({ NODE_ENV: 'test', SESSION_SECRET: 'e'.repeat(40), AUTH_RATE_LIMIT_MAX: '1000' }),
     store: new MemoryStore(),
+    pipelineFactory: () => fixedPipeline,
   });
   await api.listen({ host: '127.0.0.1', port: 0 });
   apiUrl = `http://localhost:${(api.server.address() as AddressInfo).port}`;

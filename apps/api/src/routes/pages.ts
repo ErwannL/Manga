@@ -1,8 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { SeriesMemoryService } from '@manga/series-memory';
+import type { Lang, Page, PipelineResult, TranslatedPage } from '@manga/pipeline';
 import { MAX_IMAGE_BASE64_LENGTH, translatePageRequestSchema } from '@manga/shared';
-import type { Bubble, ImageMimeType, TranslatePageResponse } from '@manga/shared';
+import type { Bubble, ImageMimeType, SeriesWarningDto, TranslatePageResponse } from '@manga/shared';
 import { AppError } from '../errors.js';
+import { readImageSize } from '../services/image-size.js';
+import type { ImageSize } from '../services/image-size.js';
+import type { ChapterEntry } from '../repositories/types.js';
+
+/** Nombre maximal de pages précédentes réinjectées comme contexte (borne le coût en tokens). */
+const MAX_CONTEXT_PAGES = 20;
+/** Dimensions utilisées par le pipeline factice quand l'en-tête de l'image est illisible. */
+const FALLBACK_SIZE: ImageSize = { width: 1000, height: 1500 };
 
 const SIGNATURES: Record<ImageMimeType, (b: Buffer) => boolean> = {
   'image/png': (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
@@ -10,14 +20,43 @@ const SIGNATURES: Record<ImageMimeType, (b: Buffer) => boolean> = {
   'image/webp': (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
 };
 
-/** STUB : résultat fictif au format final, en attendant TranslationPipeline. */
-const fakeBubbles = (targetLang: 'fr' | 'en'): Bubble[] => {
-  const t = targetLang === 'fr' ? ['Traduction de test 1', 'Traduction de test 2'] : ['Test translation 1', 'Test translation 2'];
-  return [
-    { bbox: { x: 0.08, y: 0.06, w: 0.34, h: 0.18 }, sourceText: 'テスト１', translatedText: t[0] ?? '' },
-    { bbox: { x: 0.55, y: 0.5, w: 0.36, h: 0.2 }, sourceText: 'テスト２', translatedText: t[1] ?? '' },
-  ];
-};
+const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
+
+/** Sans fuite d'information : rien du message ou de la pile de l'erreur n'est renvoyé. */
+const pipelineFailure = (): AppError =>
+  new AppError(502, 'PIPELINE_FAILED', 'Le service de traduction est momentanément indisponible, réessayez plus tard');
+
+/** Résultat du pipeline (pixels) vers le format API (bbox relatives 0..1) + entrées de contexte du chapitre. */
+export function toResponseBubbles(
+  result: PipelineResult,
+  size: ImageSize,
+): { bubbles: Bubble[]; bubbleIds: string[]; entries: ChapterEntry[] } {
+  const ocrById = new Map(result.ocr.map((o) => [o.bubbleId, o]));
+  const translationById = new Map(result.translations.map((t) => [t.bubbleId, t]));
+  const bubbles: Bubble[] = [];
+  const bubbleIds: string[] = [];
+  const entries: ChapterEntry[] = [];
+  for (const b of [...result.bubbles].sort((a, c) => a.readingOrder - c.readingOrder)) {
+    const ocr = ocrById.get(b.id);
+    const translation = translationById.get(b.id);
+    if (!ocr || !translation) continue;
+    const x = clamp01(b.bbox.x / size.width);
+    const y = clamp01(b.bbox.y / size.height);
+    bubbles.push({
+      bbox: {
+        x,
+        y,
+        w: Math.min(clamp01(b.bbox.width / size.width), 1 - x),
+        h: Math.min(clamp01(b.bbox.height / size.height), 1 - y),
+      },
+      sourceText: ocr.text,
+      translatedText: translation.text,
+    });
+    bubbleIds.push(b.id);
+    entries.push({ source: ocr.text, translation: translation.text, sourceLang: ocr.sourceLang });
+  }
+  return { bubbles, bubbleIds, entries };
+}
 
 export function registerPageRoutes(app: FastifyInstance): void {
   app.post(
@@ -37,15 +76,108 @@ export function registerPageRoutes(app: FastifyInstance): void {
         throw new AppError(400, 'INVALID_IMAGE', "Le contenu ne correspond pas au type d'image annoncé");
       }
 
+      // Contrôle d'accès : la série doit appartenir à l'utilisateur (404 sinon, pour ne rien révéler).
+      const { seriesId, chapterId } = input;
+      if (seriesId !== undefined && !(await app.store.seriesOwners.owns(user.id, seriesId))) {
+        throw new AppError(404, 'NOT_FOUND', 'Série introuvable');
+      }
+      const apiKey = app.appConfig.anthropicApiKey;
+      const size = readImageSize(bytes, input.image.mimeType) ?? (apiKey ? undefined : FALLBACK_SIZE);
+      if (!size) throw new AppError(400, 'INVALID_IMAGE', "Dimensions de l'image illisibles");
+      const page: Page = {
+        index: 0,
+        image: bytes,
+        mediaType: input.image.mimeType,
+        width: size.width,
+        height: size.height,
+        sourceLang: input.sourceLang,
+      };
+
+      // Contexte du chapitre : pages déjà traduites (scopées à l'utilisateur et à la série).
+      const scope = seriesId ?? null;
+      let previousPages: TranslatedPage[] = [];
+      if (chapterId !== undefined) {
+        const stored = await app.store.chapterPages.list(user.id, scope, chapterId, MAX_CONTEXT_PAGES);
+        previousPages = stored.map((p) => ({
+          pageIndex: p.pageIndex,
+          entries: p.entries.map((e) => ({ source: e.source, translation: e.translation, sourceLang: e.sourceLang as Lang })),
+        }));
+      }
+
       const reservation = await app.services.quota.reserve(user);
       if (!reservation) {
         throw new AppError(402, 'QUOTA_EXCEEDED', 'Quota de pages épuisé : passez à un plan supérieur ou achetez des crédits');
       }
 
-      // STUB : le pipeline TranslationPipeline sera branché ici. En cas d'échec du pipeline,
-      // appeler app.services.quota.refund(reservation).
+      let result: PipelineResult;
+      try {
+        const pipeline = app.createPipeline({
+          anthropicApiKey: apiKey,
+          // Un échec de journalisation ne doit pas perdre le résultat d'un appel fournisseur déjà facturé.
+          onCost: async (report) => {
+            try {
+              await app.services.costs.record({ userId: user.id, ...report });
+            } catch (err) {
+              request.log.error(err, 'cost log failed');
+            }
+          },
+        });
+        const series =
+          seriesId !== undefined ? new SeriesMemoryService({ store: app.store.seriesMemory, seriesId }) : undefined;
+        let timer: NodeJS.Timeout | undefined;
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('pipeline timeout')), app.appConfig.pipelineTimeoutMs);
+        });
+        try {
+          result = await Promise.race([
+            pipeline.processPage(page, {
+              targetLang: input.targetLang,
+              previousPages,
+              ...(chapterId !== undefined ? { chapterId } : {}),
+              ...(series ? { series } : {}),
+            }),
+            timeout,
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch (err) {
+        request.log.error(err, 'pipeline failed');
+        try {
+          await app.services.quota.refund(reservation);
+        } catch (refundErr) {
+          request.log.error(refundErr, 'quota refund failed');
+        }
+        throw pipelineFailure();
+      }
+
+      const { bubbles, bubbleIds, entries } = toResponseBubbles(result, size);
+      if (chapterId !== undefined && entries.length > 0) {
+        try {
+          await app.store.chapterPages.append(user.id, scope, chapterId, entries, new Date());
+        } catch (err) {
+          // La traduction est faite et payée : on la renvoie, seul le contexte futur est perdu.
+          request.log.error(err, 'chapter context save failed');
+        }
+      }
+      const warnings: SeriesWarningDto[] | undefined =
+        seriesId !== undefined
+          ? (result.warnings ?? []).flatMap((w) => {
+              const bubbleIndex = bubbleIds.indexOf(w.itemId);
+              return bubbleIndex < 0
+                ? []
+                : [{ bubbleIndex, term: w.term, expected: w.expected, locked: w.locked, resolution: w.resolution }];
+            })
+          : undefined;
+
       const quota = await app.services.quota.status(user.id);
-      const body: TranslatePageResponse = { jobId: randomUUID(), source: reservation.source, bubbles: fakeBubbles(input.targetLang), quota };
+      const body: TranslatePageResponse = {
+        jobId: randomUUID(),
+        source: reservation.source,
+        bubbles,
+        quota,
+        ...(warnings ? { warnings } : {}),
+      };
       return reply.status(200).send(body);
     },
   );
