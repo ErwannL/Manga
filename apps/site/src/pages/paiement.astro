@@ -1,0 +1,29 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Paiement" description="Retour de paiement : confirmation ou annulation." noindex>
+  <h1>Paiement</h1>
+  <div id="return-success" hidden>
+    <p class="notice"><strong>Merci.</strong> Votre paiement a été transmis. Votre compte est mis à jour dans quelques instants : retrouvez votre plan et vos crédits sur la page compte.</p>
+  </div>
+  <div id="return-cancel" hidden>
+    <p class="notice"><strong>Paiement annulé.</strong> Aucun montant n’a été débité. Vous pouvez reprendre quand vous le souhaitez.</p>
+  </div>
+  <div id="return-unknown">
+    <p>Aucun paiement en cours.</p>
+  </div>
+  <p><a class="btn" href="/compte/">Retour à mon compte</a></p>
+
+  <script>
+    import { parseReturnState } from '../lib/billing';
+    const state = parseReturnState(window.location.search);
+    const show = (id: string, visible: boolean): void => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = !visible;
+    };
+    show('return-success', state === 'succes');
+    show('return-cancel', state === 'annule');
+    show('return-unknown', state === 'inconnu');
+  </script>
+</Base>

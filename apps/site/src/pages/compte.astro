@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import { CREDIT_PACKS } from '@manga/shared';
 ---
 
 <Base
@@ -44,6 +45,23 @@ import Base from '../layouts/Base.astro';
       <h2 id="quota-title">Quota de pages</h2>
       <progress id="quota-bar" value="0" max="1" aria-labelledby="quota-title"></progress>
       <p id="quota-text"></p>
+    </section>
+    <section aria-labelledby="billing-title" id="billing">
+      <h2 id="billing-title">Abonnement et crédits</h2>
+      <p id="billing-msg" class="notice" role="status">Chargement…</p>
+      <p>
+        <button class="btn" type="button" id="subscribe-monthly" data-kind="monthly" disabled>S’abonner (mensuel)</button>
+        <button class="btn" type="button" id="subscribe-annual" data-kind="annual" disabled>S’abonner (annuel)</button>
+        <button class="btn secondary" type="button" id="billing-portal" hidden>Gérer mon abonnement</button>
+      </p>
+      <h3>Acheter des crédits</h3>
+      <ul class="plain">
+        {CREDIT_PACKS.map((pack) => (
+          <li>
+            <button class="btn secondary" type="button" data-pack={pack.id} disabled>Acheter des crédits : {pack.label}</button>
+          </li>
+        ))}
+      </ul>
     </section>
     <section aria-labelledby="rgpd-title">
       <h2 id="rgpd-title">Vos données (RGPD)</h2>

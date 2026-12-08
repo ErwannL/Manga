@@ -1,5 +1,7 @@
-import { AccountClient, ApiError } from '../lib/account';
+import { AccountClient, ApiError, isPaymentsDisabled } from '../lib/account';
+import { buildBillingView } from '../lib/billing';
 import type { Usage } from '../lib/account';
+import type { BillingStatus } from '@manga/shared';
 import { API_URL } from '../lib/config';
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -28,6 +30,46 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     bar.value = Math.min(q.pagesUsed, bar.max);
   }
 
+  const packButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('button[data-pack]')];
+
+  async function renderBilling(): Promise<void> {
+    let status: BillingStatus | null = null;
+    try {
+      status = await client.billingStatus();
+    } catch (err) {
+      if (!isPaymentsDisabled(err)) throw err;
+    }
+    const view = buildBillingView(status);
+    byId('billing-msg').textContent = view.message;
+    byId<HTMLButtonElement>('subscribe-monthly').disabled = !view.subscribe.monthly;
+    byId<HTMLButtonElement>('subscribe-annual').disabled = !view.subscribe.annual;
+    for (const b of packButtons()) b.disabled = !view.packs[b.dataset['pack'] ?? ''];
+    byId('billing-portal').hidden = !view.canManage;
+  }
+
+  /** Redirige vers Stripe Checkout (le serveur choisit le prix ; aucun montant ne transite par le site). */
+  const startCheckout = (input: Parameters<AccountClient['checkout']>[0]): void => {
+    say('Redirection vers le paiement…');
+    client
+      .checkout(input)
+      .then((url) => window.location.assign(url))
+      .catch((err: unknown) => {
+        if (isPaymentsDisabled(err)) {
+          void renderBilling().catch(fail);
+          say('Le paiement n’est pas disponible pour le moment.', 'error');
+        } else fail(err);
+      });
+  };
+  byId('subscribe-monthly').addEventListener('click', () => startCheckout({ kind: 'monthly' }));
+  byId('subscribe-annual').addEventListener('click', () => startCheckout({ kind: 'annual' }));
+  for (const b of packButtons()) b.addEventListener('click', () => startCheckout({ kind: 'credits', pack: b.dataset['pack'] ?? '' }));
+  byId('billing-portal').addEventListener('click', () => {
+    client
+      .billingPortal()
+      .then((url) => window.location.assign(url))
+      .catch(fail);
+  });
+
   async function showMember(): Promise<void> {
     const user = await client.me();
     guest.hidden = user !== null;
@@ -35,6 +77,7 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     if (!user) return;
     byId('user-email').textContent = user.email;
     renderUsage(await client.usage());
+    await renderBilling();
   }
 
   const refresh = (): void => void showMember().catch(fail);
