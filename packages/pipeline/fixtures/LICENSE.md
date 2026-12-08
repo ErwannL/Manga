@@ -1,11 +1,19 @@
 # Licence des fixtures
 
-Les pages de test de ce dossier (`page-*.png`, `pages.json`) sont **générées par le code du projet**
-(`src/fixtures/`, commande `npm run fixtures:generate -w @manga/pipeline`) : cases grises, bulles
-ellipsiques et texte rendu avec une police bitmap écrite pour le projet. Elles ne reproduisent
-aucune œuvre existante et ne proviennent d'aucun scan.
+Les pages de test de ce dossier (`page-*.png`, `pages.json`) sont **créées par le projet** :
+quatre pages, une par langue source (japonais, coréen, chinois simplifié, anglais), avec des cases grises
+et des bulles dessinées par code (`src/fixtures/pages.ts`). Les dialogues sont des phrases banales inventées
+pour le projet : elles ne reproduisent aucune œuvre existante et ne proviennent d'aucun scan.
+Régénération : `npm run fixtures:generate -w @manga/pipeline`.
 
-Elles sont placées dans le domaine public sous **CC0 1.0** :
+Ces pages, `pages.json` (texte attendu par bulle) et les fichiers de `results/` (sorties du pipeline, sans
+contenu tiers) sont placés dans le domaine public sous **CC0 1.0** :
 <https://creativecommons.org/publicdomain/zero/1.0/>.
 
-Les fichiers de `results/` sont des sorties du pipeline sur ces pages (aucun contenu tiers).
+## Police
+
+Le texte est rendu avec **Noto Sans CJK** (variantes JP, KR et SC), copyright Google / Adobe, sous
+**SIL Open Font License 1.1** : <https://openfontlicense.org/>. L'OFL autorise l'usage et la redistribution
+de la police, et les glyphes rendus dans une image (texte composé avec la police) ne sont pas soumis à
+l'OFL : les PNG restent sous CC0. La police elle-même n'est pas redistribuée dans ce dépôt (paquet Debian
+`fonts-noto-cjk`, nécessaire uniquement pour régénérer les images).

@@ -158,14 +158,37 @@ Chaque étape est une interface (`BubbleDetector`, `OcrEngine`, `Translator`, `C
 (ja : droite→gauche ; ko, zh, en : gauche→droite ; surchargeable via `readingDirections`).
 Le nettoyage et le lettrage sont des no-op par défaut ; `SurfaceCleaner` / `SurfaceLetterer` (adaptateurs opt-in, sur `@manga/lettering`) les remplacent dès qu'on fournit un `RasterBackend` (décodage / ré-encodage de la page).
 
-Fixtures : `packages/pipeline/fixtures/` contient 3 pages générées par le projet (CC0, voir `fixtures/LICENSE.md`,
-régénérables via `npm run fixtures:generate -w @manga/pipeline`).
+Fixtures : `packages/pipeline/fixtures/` contient 4 pages créées par le projet, une par langue source
+(`page-01-ja`, `page-02-ko`, `page-03-zh`, `page-04-en`, 600×900, ~40 Ko chacune) : vrais kana + kanji, hangul, hanzi
+simplifiés et anglais, 3 bulles par page, dialogues banals inventés. Licence CC0 ; police Noto Sans CJK (OFL), voir
+`fixtures/LICENSE.md`. `fixtures/pages.json` donne le texte attendu par bulle et par langue source.
+Régénération (Chromium via Playwright, paquet `fonts-noto-cjk` installé) :
 
 ```bash
-npm run pipeline:snapshot -w @manga/pipeline            # fake -> fixtures/results/fake-fr.json
-ANTHROPIC_API_KEY=... npm run pipeline:snapshot -w @manga/pipeline   # réel -> fixtures/results/anthropic-fr.json
+npm run fixtures:generate -w @manga/pipeline
+# Chromium dans un autre emplacement : CHROMIUM_EXECUTABLE_PATH=/chemin/vers/chrome
 ```
-`TARGET_LANG=en` pour traduire vers l'anglais.
+
+```bash
+npm run pipeline:snapshot -w @manga/pipeline            # fake -> fixtures/results/fake-fr.json (sans clé)
+```
+`TARGET_LANG=en` pour traduire vers l'anglais. Le mode réel s'active dès qu'une clé est présente dans
+l'environnement (`ANTHROPIC_API_KEY`, repli `CLAUDE_API_KEY`) ; la clé n'est jamais écrite ni journalisée.
+Options (après `--`) : `--pages page-01-ja,page-04-en` (sous-ensemble), `--model <id>`,
+`--max-cost-microeur <n>` (arrêt avant chaque page si le coût cumulé dépasse le plafond), `--base-url <url>`
+(force l'API, par ex. si `ANTHROPIC_BASE_URL` est défini ailleurs), `--api-key-from-proxy` (clé factice : le proxy
+de l'environnement injecte la vraie). Les relances du SDK sont désactivées (`maxRetries: 0`).
+
+Essai réel avec plafond de coût (1 EUR = 1 000 000 micro-EUR) :
+
+```bash
+ANTHROPIC_API_KEY=... npm run pipeline:snapshot -w @manga/pipeline -- \
+  --base-url https://api.anthropic.com --max-cost-microeur 200000
+# -> fixtures/results/anthropic-fr.json
+```
+Le fichier de résultats contient, par page : bulles détectées, texte OCR vs attendu (similarité 0..1), traductions,
+tokens entrée/sortie et coût en micro-EUR, puis les totaux.
+
 ## Extension navigateur (`apps/extension`)
 
 Extension Manifest V3 (Chrome, Brave, Edge, Opera) : traduit une image de la page et affiche le résultat en superposition (Shadow DOM, un bloc par bulle, bouton masquer/afficher). Aucun secret dans l'extension : la clé IA, les quotas et la facturation restent côté API.

@@ -1,6 +1,4 @@
-import type { Lang } from '../langs.js';
-import { ADVANCE, GLYPH_H, GLYPH_W, glyph } from './font.js';
-import { encodeGrayscalePng } from './png.js';
+import type { SourceLang } from '../langs.js';
 
 export interface FixtureBubble {
   /** Centre et demi-axes de l'ellipse, en pixels. */
@@ -8,13 +6,15 @@ export interface FixtureBubble {
   cy: number;
   rx: number;
   ry: number;
-  /** Texte rendu avec la police bitmap (majuscules ASCII). */
+  /** Texte attendu (vérité terrain pour l'OCR), en une seule ligne logique. */
   text: string;
+  /** Lignes telles que dessinées dans la bulle (leur concaténation, espaces ignorés, redonne `text`). */
+  lines: string[];
 }
 
 export interface FixturePage {
   name: string;
-  sourceLang: Lang;
+  sourceLang: SourceLang;
   width: number;
   height: number;
   /** Cases (x, y, w, h) : simples cadres gris clair. */
@@ -22,124 +22,87 @@ export interface FixturePage {
   bubbles: FixtureBubble[];
 }
 
-/**
- * 3 pages générées par le projet (aucun scan, aucune œuvre existante) : cases + bulles ellipsiques.
- * Pas de police CJK embarquée : la page « ja » porte du japonais en romaji (rendu bitmap) ;
- * `pages.json` conserve la vérité terrain (texte attendu) pour comparer avec l'OCR réel.
- */
-export const FIXTURE_PAGES: FixturePage[] = [
-  {
-    name: 'page-01-ja',
-    sourceLang: 'ja',
-    width: 600,
-    height: 900,
-    panels: [
-      [20, 20, 560, 400],
-      [20, 440, 270, 440],
-      [310, 440, 270, 440],
-    ],
-    bubbles: [
-      { cx: 450, cy: 130, rx: 110, ry: 70, text: 'KONNICHIWA!' },
-      { cx: 170, cy: 280, rx: 120, ry: 75, text: 'GENKI DESU KA?' },
-      { cx: 160, cy: 600, rx: 100, ry: 70, text: 'HAI, GENKI DESU.' },
-      { cx: 440, cy: 720, rx: 110, ry: 70, text: 'ITTEKIMASU!' },
-    ],
-  },
-  {
-    name: 'page-02-ja',
-    sourceLang: 'ja',
-    width: 600,
-    height: 900,
-    panels: [
-      [20, 20, 560, 260],
-      [20, 300, 560, 280],
-      [20, 600, 560, 280],
-    ],
-    bubbles: [
-      { cx: 460, cy: 120, rx: 100, ry: 65, text: 'OISHII!' },
-      { cx: 150, cy: 180, rx: 110, ry: 65, text: 'MOU ICHIDO!' },
-      { cx: 300, cy: 440, rx: 150, ry: 80, text: 'ARIGATOU GOZAIMASU.' },
-    ],
-  },
-  {
-    name: 'page-03-en',
-    sourceLang: 'en',
-    width: 600,
-    height: 900,
-    panels: [
-      [20, 20, 560, 420],
-      [20, 460, 560, 420],
-    ],
-    bubbles: [
-      { cx: 150, cy: 120, rx: 110, ry: 70, text: 'GOOD MORNING!' },
-      { cx: 450, cy: 280, rx: 120, ry: 75, text: 'WHERE ARE YOU GOING?' },
-      { cx: 300, cy: 650, rx: 140, ry: 80, text: 'TO THE LIBRARY.' },
-    ],
-  },
+/** Police libre (SIL OFL 1.1) utilisée pour le rendu : Noto Sans CJK (variantes JP / KR / SC). */
+export const FIXTURE_FONTS: Record<SourceLang, string> = {
+  ja: 'Noto Sans CJK JP',
+  ko: 'Noto Sans CJK KR',
+  zh: 'Noto Sans CJK SC',
+  en: 'Noto Sans CJK JP',
+};
+
+const WIDTH = 600;
+const HEIGHT = 900;
+const PANELS: FixturePage['panels'] = [
+  [20, 20, 560, 400],
+  [20, 440, 270, 440],
+  [310, 440, 270, 440],
 ];
+/** Positions communes : une bulle par case. */
+const SLOTS = [
+  { cx: 400, cy: 130, rx: 165, ry: 85 },
+  { cx: 200, cy: 300, rx: 160, ry: 85 },
+  { cx: 155, cy: 650, rx: 125, ry: 85 },
+] as const;
 
-const SCALE = 3;
-
-function wrap(text: string, maxChars: number): string[] {
-  const lines: string[] = [];
-  let cur = '';
-  for (const word of text.split(' ')) {
-    const next = cur === '' ? word : `${cur} ${word}`;
-    if (next.length > maxChars && cur !== '') {
-      lines.push(cur);
-      cur = word;
-    } else cur = next;
-  }
-  if (cur !== '') lines.push(cur);
-  return lines;
+function page(name: string, sourceLang: SourceLang, texts: Array<{ text: string; lines: string[] }>): FixturePage {
+  return {
+    name,
+    sourceLang,
+    width: WIDTH,
+    height: HEIGHT,
+    panels: PANELS,
+    bubbles: texts.map((t, i) => ({ ...SLOTS[i]!, ...t })),
+  };
 }
 
-/** Rendu raster déterministe d'une page (niveaux de gris). */
-export function renderFixturePage(page: FixturePage): Buffer {
-  const { width, height } = page;
-  const px = new Uint8Array(width * height).fill(255);
-  const set = (x: number, y: number, v: number): void => {
-    if (x >= 0 && y >= 0 && x < width && y < height) px[y * width + x] = v;
-  };
+/**
+ * 4 pages créées par le projet (une par langue source, aucune œuvre existante) : dialogues banals inventés,
+ * cases + bulles dessinées par code, texte rendu avec Noto Sans CJK. `pages.json` conserve la vérité terrain.
+ */
+export const FIXTURE_PAGES: FixturePage[] = [
+  page('page-01-ja', 'ja', [
+    { text: 'おはよう！今日はいい天気だね。', lines: ['おはよう！', '今日はいい天気だね。'] },
+    { text: 'うん、公園に行こう！', lines: ['うん、公園に', '行こう！'] },
+    { text: 'お弁当も持っていくよ。', lines: ['お弁当も', '持っていくよ。'] },
+  ]),
+  page('page-02-ko', 'ko', [
+    { text: '안녕! 오늘 날씨가 좋네.', lines: ['안녕! 오늘', '날씨가 좋네.'] },
+    { text: '응, 공원에 가자!', lines: ['응, 공원에', '가자!'] },
+    { text: '도시락도 챙겼어.', lines: ['도시락도', '챙겼어.'] },
+  ]),
+  page('page-03-zh', 'zh', [
+    { text: '早上好！今天天气真好。', lines: ['早上好！', '今天天气真好。'] },
+    { text: '是啊，我们去公园吧！', lines: ['是啊，我们', '去公园吧！'] },
+    { text: '我还带了便当。', lines: ['我还带了', '便当。'] },
+  ]),
+  page('page-04-en', 'en', [
+    { text: 'Good morning! Nice weather today.', lines: ['Good morning!', 'Nice weather today.'] },
+    { text: "Yes, let's go to the park!", lines: ["Yes, let's go", 'to the park!'] },
+    { text: 'I packed a lunch too.', lines: ['I packed a', 'lunch too.'] },
+  ]),
+];
 
-  for (const [x, y, w, h] of page.panels) {
-    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) set(i, j, 215);
-    for (let i = x; i < x + w; i++) for (const t of [0, 1, 2]) {
-      set(i, y + t, 0);
-      set(i, y + h - 1 - t, 0);
-    }
-    for (let j = y; j < y + h; j++) for (const t of [0, 1, 2]) {
-      set(x + t, j, 0);
-      set(x + w - 1 - t, j, 0);
-    }
-  }
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
-  for (const b of page.bubbles) {
-    for (let j = Math.floor(b.cy - b.ry) - 2; j <= Math.ceil(b.cy + b.ry) + 2; j++) {
-      for (let i = Math.floor(b.cx - b.rx) - 2; i <= Math.ceil(b.cx + b.rx) + 2; i++) {
-        const d = ((i - b.cx) / b.rx) ** 2 + ((j - b.cy) / b.ry) ** 2;
-        if (d <= 1) set(i, j, 255);
-        else if (d <= 1.06) set(i, j, 0);
-      }
-    }
-    const maxChars = Math.max(4, Math.floor((b.rx * 1.5) / (ADVANCE * SCALE)));
-    const lines = wrap(b.text, maxChars);
-    const lineH = (GLYPH_H + 2) * SCALE;
-    let top = Math.round(b.cy - (lines.length * lineH) / 2);
-    for (const line of lines) {
-      let left = Math.round(b.cx - (line.length * ADVANCE * SCALE) / 2);
-      for (const ch of line) {
-        glyph(ch).forEach((row, gy) => {
-          for (let gx = 0; gx < GLYPH_W; gx++) {
-            if (row[gx] !== '1') continue;
-            for (let dy = 0; dy < SCALE; dy++)
-              for (let dx = 0; dx < SCALE; dx++) set(left + gx * SCALE + dx, top + gy * SCALE + dy, 0);
-          }
-        });
-        left += ADVANCE * SCALE;
-      }
-      top += lineH;
-    }
+/** Document HTML (SVG inline) déterministe de la page ; rendu en PNG par `npm run fixtures:generate`. */
+export function renderFixtureHtml(p: FixturePage): string {
+  const fontSize = p.sourceLang === 'en' ? 27 : 28;
+  const lineH = Math.round(fontSize * 1.3);
+  const family = `'${FIXTURE_FONTS[p.sourceLang]}', sans-serif`;
+  const parts: string[] = [];
+  for (const [x, y, w, h] of p.panels) {
+    parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#d7d7d7" stroke="#000" stroke-width="3"/>`);
   }
-  return encodeGrayscalePng(width, height, px);
+  for (const b of p.bubbles) {
+    parts.push(`<ellipse cx="${b.cx}" cy="${b.cy}" rx="${b.rx}" ry="${b.ry}" fill="#fff" stroke="#000" stroke-width="3"/>`);
+    b.lines.forEach((line, i) => {
+      const y = Math.round(b.cy + (i - (b.lines.length - 1) / 2) * lineH + fontSize * 0.35);
+      parts.push(
+        `<text x="${b.cx}" y="${y}" text-anchor="middle" lang="${p.sourceLang}" font-family="${esc(family)}" font-size="${fontSize}" fill="#000">${esc(line)}</text>`,
+      );
+    });
+  }
+  return `<!doctype html><html lang="${p.sourceLang}"><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}svg{display:block}</style></head><body><svg xmlns="http://www.w3.org/2000/svg" width="${p.width}" height="${p.height}" viewBox="0 0 ${p.width} ${p.height}"><rect width="${p.width}" height="${p.height}" fill="#fff"/>${parts.join('')}</svg></body></html>\n`;
 }
