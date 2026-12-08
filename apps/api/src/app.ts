@@ -13,10 +13,12 @@ import type { Store, UserRecord } from './repositories/types.js';
 import { AiCostService } from './services/costs.js';
 import { AuthService } from './services/auth.js';
 import { QuotaService } from './services/quota.js';
+import { SeriesAccess } from './services/access.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerPageRoutes } from './routes/pages.js';
 import { registerSeriesRoutes } from './routes/series.js';
+import { registerWorkflowRoutes } from './routes/workflow.js';
 
 export type PipelineFactory = (config: PipelineConfig) => TranslationPipeline;
 
@@ -26,6 +28,7 @@ export interface Services {
   auth: AuthService;
   quota: QuotaService;
   costs: AiCostService;
+  access: SeriesAccess;
 }
 
 declare module 'fastify' {
@@ -81,6 +84,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     auth: new AuthService(store, config.sessionTtlMs, clock),
     quota: new QuotaService(store, clock),
     costs: new AiCostService(store, clock),
+    access: new SeriesAccess(store),
   });
   app.decorateRequest('user', null);
   app.decorateRequest('sessionToken', null);
@@ -126,6 +130,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   registerMeRoutes(app);
   registerPageRoutes(app);
   registerSeriesRoutes(app);
+  registerWorkflowRoutes(app);
 
   return app;
 }

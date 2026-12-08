@@ -78,8 +78,14 @@ export function registerPageRoutes(app: FastifyInstance): void {
 
       // Contrôle d'accès : la série doit appartenir à l'utilisateur (404 sinon, pour ne rien révéler).
       const { seriesId, chapterId } = input;
-      if (seriesId !== undefined && !(await app.store.seriesOwners.owns(user.id, seriesId))) {
-        throw new AppError(404, 'NOT_FOUND', 'Série introuvable');
+      // Traduire (et consommer du quota) est réservé au propriétaire et au traducteur de la série.
+      if (seriesId !== undefined) {
+        try {
+          await app.services.access.require(user.id, seriesId, 'memory');
+        } catch (err) {
+          if (err instanceof AppError && err.statusCode === 404) throw new AppError(404, 'NOT_FOUND', 'Série introuvable');
+          throw err;
+        }
       }
       const apiKey = app.appConfig.anthropicApiKey;
       const size = readImageSize(bytes, input.image.mimeType) ?? (apiKey ? undefined : FALLBACK_SIZE);

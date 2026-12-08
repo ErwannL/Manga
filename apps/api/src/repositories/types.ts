@@ -1,4 +1,4 @@
-import type { AiCostLog, PlanId } from '@manga/shared';
+import type { AiCostLog, MemberRole, PageStatus, PlanId, SeriesRole, WorkBubble } from '@manga/shared';
 import type { SeriesMemoryStore } from '@manga/series-memory';
 
 export interface UserRecord {
@@ -100,6 +100,101 @@ export interface ChapterPageRepository {
   deleteForSeries(seriesId: string): Promise<void>;
 }
 
+export interface SeriesMemberRecord {
+  seriesId: string;
+  userId: string;
+  role: MemberRole;
+  invitedBy: string | null;
+  createdAt: Date;
+}
+
+/** Membres invités d'une série (le propriétaire est porté par `SeriesOwnerRepository`). */
+export interface SeriesMemberRepository {
+  /** Ajoute le membre ou change son rôle. */
+  upsert(seriesId: string, userId: string, role: MemberRole, invitedBy: string, now: Date): Promise<SeriesMemberRecord>;
+  get(seriesId: string, userId: string): Promise<SeriesMemberRecord | undefined>;
+  /** Du plus ancien au plus récent. */
+  listForSeries(seriesId: string): Promise<SeriesMemberRecord[]>;
+  /** Adhésions de l'utilisateur (séries des autres), de la plus ancienne à la plus récente. */
+  listForUser(userId: string): Promise<SeriesMemberRecord[]>;
+  remove(seriesId: string, userId: string): Promise<boolean>;
+}
+
+export interface WorkPageRecord {
+  id: string;
+  seriesId: string;
+  chapterId: string;
+  pageIndex: number;
+  status: PageStatus;
+  bubbles: WorkBubble[];
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type HistoryType = 'bubble_edit' | 'transition' | 'comment';
+
+/** Événement d'historique (immuable). `authorId` devient null à la suppression du compte de l'auteur. */
+export interface HistoryRecord {
+  id: string;
+  pageId: string;
+  seriesId: string;
+  chapterId: string;
+  pageIndex: number;
+  type: HistoryType;
+  authorId: string | null;
+  authorRole: SeriesRole;
+  createdAt: Date;
+  bubbleIndex: number | null;
+  before: string | null;
+  after: string | null;
+  fromStatus: PageStatus | null;
+  toStatus: PageStatus | null;
+  comment: string | null;
+}
+
+export type NewHistoryEvent = Pick<
+  HistoryRecord,
+  'type' | 'authorId' | 'authorRole' | 'bubbleIndex' | 'before' | 'after' | 'fromStatus' | 'toStatus' | 'comment'
+>;
+
+export interface PageChange {
+  seriesId: string;
+  chapterId: string;
+  pageIndex: number;
+  /** Statut attendu avant l'écriture ; null = la page ne doit pas encore exister. */
+  expectedStatus: PageStatus | null;
+  status: PageStatus;
+  bubbles: WorkBubble[];
+  /** Auteur de la création (ignoré pour une page existante). */
+  authorId: string;
+  events: NewHistoryEvent[];
+  now: Date;
+}
+
+export interface HistoryFilter {
+  seriesId: string;
+  chapterId?: string;
+  pageIndex?: number;
+}
+
+/** Pages de travail et historique. */
+export interface WorkflowRepository {
+  getPage(seriesId: string, chapterId: string, pageIndex: number): Promise<WorkPageRecord | undefined>;
+  listPages(seriesId: string, chapterId: string): Promise<WorkPageRecord[]>;
+  /**
+   * Écrit la page ET ses événements d'historique de façon atomique, uniquement si le statut courant
+   * est `expectedStatus` (contrôle de concurrence). Renvoie null sinon (conflit).
+   */
+  commit(change: PageChange): Promise<WorkPageRecord | null>;
+  /** Ajoute un événement sans toucher à la page (commentaire). */
+  addEvent(page: WorkPageRecord, event: NewHistoryEvent, now: Date): Promise<HistoryRecord>;
+  /** Du plus ancien au plus récent (ordre d'insertion), borné par `limit`. */
+  listHistory(filter: HistoryFilter, limit: number): Promise<HistoryRecord[]>;
+  listHistoryByAuthor(userId: string): Promise<HistoryRecord[]>;
+  deleteForSeries(seriesId: string): Promise<void>;
+}
+
 export interface Store {
   users: UserRepository;
   sessions: SessionRepository;
@@ -107,6 +202,8 @@ export interface Store {
   costs: CostLogRepository;
   seriesOwners: SeriesOwnerRepository;
   chapterPages: ChapterPageRepository;
+  seriesMembers: SeriesMemberRepository;
+  workflow: WorkflowRepository;
   /** Mémoire de série (personnages, glossaire, expressions) ; l'accès par utilisateur passe par `seriesOwners`. */
   seriesMemory: SeriesMemoryStore;
   close(): Promise<void>;

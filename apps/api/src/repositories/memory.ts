@@ -10,13 +10,21 @@ import type {
   CostLogRepository,
   NewCostLog,
   NewUser,
+  HistoryRecord,
+  NewHistoryEvent,
   QuotaRepository,
+  SeriesMemberRecord,
+  SeriesMemberRepository,
   SeriesOwnerRepository,
   SessionRepository,
   Store,
   UserRecord,
   UserRepository,
+  WorkPageRecord,
+  WorkflowRepository,
 } from './types.js';
+
+const copyPage = (p: WorkPageRecord): WorkPageRecord => ({ ...p, bubbles: p.bubbles.map((b) => ({ ...b })) });
 
 const stripUser = (c: ChapterPageRecord & { userId: string }): ChapterPageRecord => ({
   seriesId: c.seriesId,
@@ -37,6 +45,10 @@ export class MemoryStore implements Store {
   private readonly costLogs: AiCostLog[] = [];
   private readonly owners = new Map<string, string>();
   private chapters: Array<ChapterPageRecord & { userId: string }> = [];
+  private members: SeriesMemberRecord[] = [];
+  private workPages: WorkPageRecord[] = [];
+  private events: HistoryRecord[] = [];
+  private eventSeq = 0;
   readonly seriesMemory = new InMemorySeriesMemoryStore();
 
   readonly users: UserRepository = {
@@ -76,6 +88,11 @@ export class MemoryStore implements Store {
       }
       for (const [seriesId, owner] of this.owners) if (owner === id) this.owners.delete(seriesId);
       this.chapters = this.chapters.filter((c) => c.userId !== id);
+      // Adhésions retirées ; l'historique des séries des autres est conservé mais anonymisé (auteur null).
+      this.members = this.members.filter((m) => m.userId !== id);
+      for (const m of this.members) if (m.invitedBy === id) m.invitedBy = null;
+      for (const e of this.events) if (e.authorId === id) e.authorId = null;
+      for (const p of this.workPages) if (p.createdBy === id) p.createdBy = null;
       return Promise.resolve();
     },
     addCredits: (id, pages) => {
@@ -173,6 +190,109 @@ export class MemoryStore implements Store {
       return Promise.resolve();
     },
   };
+
+  readonly seriesMembers: SeriesMemberRepository = {
+    upsert: (seriesId, userId, role, invitedBy, now) => {
+      const existing = this.members.find((m) => m.seriesId === seriesId && m.userId === userId);
+      if (existing) {
+        existing.role = role;
+        return Promise.resolve({ ...existing });
+      }
+      const record: SeriesMemberRecord = { seriesId, userId, role, invitedBy, createdAt: now };
+      this.members.push(record);
+      return Promise.resolve({ ...record });
+    },
+    get: (seriesId, userId) => {
+      const m = this.members.find((x) => x.seriesId === seriesId && x.userId === userId);
+      return Promise.resolve(m ? { ...m } : undefined);
+    },
+    listForSeries: (seriesId) => Promise.resolve(this.members.filter((m) => m.seriesId === seriesId).map((m) => ({ ...m }))),
+    listForUser: (userId) => Promise.resolve(this.members.filter((m) => m.userId === userId).map((m) => ({ ...m }))),
+    remove: (seriesId, userId) => {
+      const before = this.members.length;
+      this.members = this.members.filter((m) => !(m.seriesId === seriesId && m.userId === userId));
+      return Promise.resolve(this.members.length < before);
+    },
+  };
+
+  readonly workflow: WorkflowRepository = {
+    getPage: (seriesId, chapterId, pageIndex) => Promise.resolve(this.findWorkPage(seriesId, chapterId, pageIndex)),
+    listPages: (seriesId, chapterId) =>
+      Promise.resolve(
+        this.workPages
+          .filter((p) => p.seriesId === seriesId && p.chapterId === chapterId)
+          .sort((a, b) => a.pageIndex - b.pageIndex)
+          .map(copyPage),
+      ),
+    commit: (change) => {
+      const existing = this.workPages.find(
+        (p) => p.seriesId === change.seriesId && p.chapterId === change.chapterId && p.pageIndex === change.pageIndex,
+      );
+      let page: WorkPageRecord;
+      if (change.expectedStatus === null) {
+        if (existing) return Promise.resolve(null);
+        page = {
+          id: randomUUID(),
+          seriesId: change.seriesId,
+          chapterId: change.chapterId,
+          pageIndex: change.pageIndex,
+          status: change.status,
+          bubbles: change.bubbles.map((b) => ({ ...b })),
+          createdBy: change.authorId,
+          createdAt: change.now,
+          updatedAt: change.now,
+        };
+        this.workPages.push(page);
+      } else {
+        if (!existing || existing.status !== change.expectedStatus) return Promise.resolve(null);
+        page = existing;
+        page.status = change.status;
+        page.bubbles = change.bubbles.map((b) => ({ ...b }));
+        page.updatedAt = change.now;
+      }
+      for (const event of change.events) this.pushEvent(page, event, change.now);
+      return Promise.resolve(copyPage(page));
+    },
+    addEvent: (page, event, now) => Promise.resolve({ ...this.pushEvent(page, event, now) }),
+    listHistory: (filter, limit) =>
+      Promise.resolve(
+        this.events
+          .filter(
+            (e) =>
+              e.seriesId === filter.seriesId &&
+              (filter.chapterId === undefined || e.chapterId === filter.chapterId) &&
+              (filter.pageIndex === undefined || e.pageIndex === filter.pageIndex),
+          )
+          .slice(0, limit)
+          .map((e) => ({ ...e })),
+      ),
+    listHistoryByAuthor: (userId) => Promise.resolve(this.events.filter((e) => e.authorId === userId).map((e) => ({ ...e }))),
+    deleteForSeries: (seriesId) => {
+      this.workPages = this.workPages.filter((p) => p.seriesId !== seriesId);
+      this.events = this.events.filter((e) => e.seriesId !== seriesId);
+      this.members = this.members.filter((m) => m.seriesId !== seriesId);
+      return Promise.resolve();
+    },
+  };
+
+  private findWorkPage(seriesId: string, chapterId: string, pageIndex: number): WorkPageRecord | undefined {
+    const p = this.workPages.find((x) => x.seriesId === seriesId && x.chapterId === chapterId && x.pageIndex === pageIndex);
+    return p ? copyPage(p) : undefined;
+  }
+
+  private pushEvent(page: WorkPageRecord, event: NewHistoryEvent, now: Date): HistoryRecord {
+    const record: HistoryRecord = {
+      ...event,
+      id: String(++this.eventSeq),
+      pageId: page.id,
+      seriesId: page.seriesId,
+      chapterId: page.chapterId,
+      pageIndex: page.pageIndex,
+      createdAt: now,
+    };
+    this.events.push(record);
+    return record;
+  }
 
   private chapterOf(userId: string, seriesId: string | null, chapterId: string): Array<ChapterPageRecord & { userId: string }> {
     return this.chapters.filter((c) => c.userId === userId && c.seriesId === seriesId && c.chapterId === chapterId);

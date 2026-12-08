@@ -48,19 +48,47 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 - `POST /pages/translate` : reçoit `{ image: { mimeType: png|jpeg|webp, data: <base64, 8 Mo max> }, sourceLang?, targetLang, seriesId?, chapterId? }` et renvoie `TranslatePageResponse` (`bubbles[{ bbox{x,y,w,h} relatifs 0..1, sourceText, translatedText }]`, `quota`, `warnings?`).
   Le vrai pipeline (`createPipeline`) est appelé : factice sans `ANTHROPIC_API_KEY`, réel (Anthropic) sinon. La page est réservée dans le quota avant l'appel et **remboursée** si le pipeline échoue ou dépasse `PIPELINE_TIMEOUT_MS` (502 `PIPELINE_FAILED`, message générique). Les coûts rapportés par le pipeline sont journalisés (`AiCostService.record`, avec l'utilisateur). 402 `QUOTA_EXCEEDED` quand quota et crédits sont épuisés.
   - `chapterId` : les pages déjà traduites du chapitre (20 dernières, par utilisateur et par série) sont transmises comme contexte, puis la page courante est mémorisée.
-  - `seriesId` (UUID d'une série de l'utilisateur, sinon 404) : la mémoire de série est utilisée (rappel, glossaire verrouillé appliqué) et `warnings[{ bubbleIndex, term, expected, locked, resolution }]` renvoie les écarts de cohérence.
-- Séries et mémoire (authentifiées, rate limitées, chaque utilisateur ne voit que ses séries : 404 sinon) :
+  - `seriesId` (UUID d'une série dont l'utilisateur est propriétaire ou traducteur, sinon 404 ou 403 pour un correcteur) : la mémoire de série est utilisée (rappel, glossaire verrouillé appliqué) et `warnings[{ bubbleIndex, term, expected, locked, resolution }]` renvoie les écarts de cohérence.
+- Séries et mémoire (authentifiées, rate limitées, accès selon le rôle sur la série, voir « Workflow » ci-dessous ; 404 pour un non-membre) :
   `GET/POST /series`, `GET/PUT/DELETE /series/:id`, puis pour `characters`, `glossary`, `expressions` : `GET/POST /series/:id/<type>` et `PUT/DELETE /series/:id/<type>/:itemId`.
   Corps validés par les schémas zod de `@manga/series-memory` (sans `id` ni `seriesId`, attribués côté serveur) ; un terme de glossaire est unique par série (POST du même terme = mise à jour, PUT en doublon = 409). Plafonds : 100 séries par utilisateur, 2000 entrées par type et par série.
-- `GET /me/export` et `DELETE /me` couvrent aussi les séries (personnages, glossaire, expressions) et les pages traduites des chapitres.
+- `GET /me/export` et `DELETE /me` couvrent aussi les séries (personnages, glossaire, expressions), les pages traduites des chapitres et le workflow (adhésions, historique dont l'utilisateur est l'auteur).
 
-Base de données : `npm run migrate` applique d'abord `migrateSeriesMemory` (tables `sm_*` de `@manga/series-memory`) puis `apps/api/migrations/*.sql` (dont `002` : `series_owners`, `chapter_pages`).
+Base de données : `npm run migrate` applique d'abord `migrateSeriesMemory` (tables `sm_*` de `@manga/series-memory`) puis `apps/api/migrations/*.sql` (dont `002` : `series_owners`, `chapter_pages` ; `003` : `series_members`, `work_pages`, `work_page_history`).
 
 **CORS / site vitrine** : `EXTENSION_ORIGINS` et `SITE_ORIGINS` sont autorisées avec `credentials: true` ; le site appelle l'API en `fetch(..., { credentials: 'include' })`. Le cookie de session reste `sameSite=strict` : le site et l'API doivent donc partager le même domaine enregistrable (ex. `www.exemple.com` et `api.exemple.com`).
 
 Plans : `free`, `monthly`, `annual` (+ packs de crédits), voir `packages/shared/src/plans.ts`.
 Les volumes sont provisoires. Sessions : jeton opaque stocké haché (SHA-256), cookie httpOnly, sameSite strict, signé.
 Mots de passe : argon2id (`@node-rs/argon2`).
+
+## Workflow traducteur → correcteur et historique
+
+Une série est partagée par son **propriétaire** avec d'autres comptes, invités par email avec un rôle `translator` ou `proofreader`. Tout le contrôle d'accès est côté serveur (`apps/api/src/services/access.ts`), règles métier partagées dans `packages/shared/src/workflow.ts` (réutilisées par l'extension).
+
+| Action | Propriétaire | Traducteur | Correcteur | Non-membre |
+|---|---|---|---|---|
+| Lire série, mémoire, pages, historique | oui | oui | oui | 404 |
+| Modifier glossaire, personnages, expressions ; traduire avec `seriesId` | oui | oui | 403 | 404 |
+| Renommer ou supprimer la série, inviter, retirer un membre | oui | 403 | 403 | 404 |
+| Quitter la série (`DELETE .../members/:userId` sur soi-même) | n/a | oui | oui | 404 |
+| Créer / modifier le texte d'une page | tant que non approuvée | brouillon ou changements demandés | pendant la relecture seulement | 404 |
+| Soumettre en relecture | oui | oui | 403 | 404 |
+| Demander des changements (commentaire obligatoire), approuver | oui | 403 | oui | 404 |
+| Commenter | oui | oui | oui | 404 |
+
+Statuts d'une page de travail : `draft` → `in_review` → `changes_requested` (→ `in_review` après correction) ou `approved` (verrouillée). Une transition invalide est refusée en **409**, un rôle sans droit en **403**. Les écritures sont atomiques (page + événements d'historique dans une transaction, contrôle du statut attendu).
+
+Routes (toutes authentifiées et rate limitées, `:id` = série) :
+
+- Membres : `GET /series/:id/members` (emails visibles du seul propriétaire), `POST /series/:id/members` `{ email, role }` (propriétaire ; 404 `USER_NOT_FOUND` si l'email n'a pas de compte, 20 requêtes/min ; ré-inviter change le rôle), `DELETE /series/:id/members/:userId`. `GET /series` et `GET /series/:id` renvoient aussi `role`.
+- Pages : `GET /series/:id/chapters/:chapterId/pages[/:pageIndex]`, `PUT .../pages/:pageIndex` `{ bubbles: [{ sourceText, translatedText }], comment? }` (liste complète des bulles ; le texte d'origine d'une bulle existante est immuable), `POST .../pages/:pageIndex/submit | request-changes | approve` `{ comment? }`, `POST .../pages/:pageIndex/comments` `{ text, bubbleIndex? }`.
+- Historique : `GET .../pages/:pageIndex/history` et `GET /series/:id/history?chapterId&pageIndex&limit` (du plus ancien au plus récent). Chaque modification de texte de bulle, transition et commentaire est enregistré (auteur, rôle, date, avant/après, statuts, commentaire). Il n'existe aucune route de modification ou de suppression, et un trigger Postgres refuse tout `UPDATE` autre que l'effacement de l'auteur.
+- Ces pages de travail sont distinctes de `chapter_pages` (contexte du pipeline) : `/pages/translate` est inchangé.
+
+RGPD : `GET /me/export` ajoute `memberships` et `history` (événements dont l'utilisateur est l'auteur). La suppression du compte retire ses adhésions ; dans les séries des autres, ses événements d'historique restent mais l'auteur est anonymisé (`authorId: null`, `authorLabel: "utilisateur supprimé"`, via `ON DELETE SET NULL`). La suppression d'un propriétaire supprime ses séries avec membres, pages et historique.
+
+**Extension** : dans le mode éditeur, un panneau « Workflow » (visible si l'utilisateur est connecté et a accès à une série) permet de lier l'image à une série / un chapitre / un numéro de page, affiche le statut et le rôle, enregistre ou recharge le texte des bulles et propose Soumettre / Demander des changements / Approuver selon le rôle, avec l'historique. Le lien est mémorisé localement par image. Limites : liaison manuelle (le chapitre n'est pas détecté automatiquement), un seul statut par page, pas de test e2e du panneau (règles et client API couverts par des tests unitaires), pas de notification d'invitation par email.
 
 ## Pipeline de traduction (`packages/pipeline`, `@manga/pipeline`)
 

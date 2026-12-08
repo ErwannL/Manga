@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { deleteAccountInputSchema } from '@manga/shared';
 import { SESSION_COOKIE, toUserPublic } from '../app.js';
 import { AppError } from '../errors.js';
+import { toHistoryDto } from './workflow.js';
 
 /** Séries de l'utilisateur avec personnages, glossaire et expressions. */
 async function exportSeries(app: FastifyInstance, userId: string): Promise<unknown[]> {
@@ -52,11 +53,13 @@ export function registerMeRoutes(app: FastifyInstance): void {
   app.get('/me/export', { ...guard, config: { rateLimit } }, async (request) => {
     const user = request.user;
     if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
-    const [quota, costLogs, series, chapterPages] = await Promise.all([
+    const [quota, costLogs, series, chapterPages, memberships, authoredHistory] = await Promise.all([
       app.services.quota.status(user.id),
       app.store.costs.listForUser(user.id, EXPORT_LOGS),
       exportSeries(app, user.id),
       app.store.chapterPages.listForUser(user.id),
+      app.store.seriesMembers.listForUser(user.id),
+      app.store.workflow.listHistoryByAuthor(user.id),
     ]);
     return {
       exportedAt: new Date().toISOString(),
@@ -69,6 +72,9 @@ export function registerMeRoutes(app: FastifyInstance): void {
       costLogs,
       series,
       chapterPages: chapterPages.map((p) => ({ ...p, createdAt: p.createdAt.toISOString() })),
+      // Workflow : adhésions aux séries des autres et historique dont l'utilisateur est l'auteur.
+      memberships: memberships.map((m) => ({ seriesId: m.seriesId, role: m.role, createdAt: m.createdAt.toISOString() })),
+      history: authoredHistory.map(toHistoryDto),
     };
   });
 
@@ -79,9 +85,11 @@ export function registerMeRoutes(app: FastifyInstance): void {
     const input = deleteAccountInputSchema.parse(request.body);
     const confirmed = await app.services.auth.authenticate(user.email, input.password);
     if (!confirmed) throw new AppError(401, 'INVALID_CREDENTIALS', 'Mot de passe incorrect');
-    // La mémoire de série n'a pas de clé étrangère vers les utilisateurs : on la supprime explicitement.
+    // La mémoire de série n'a pas de clé étrangère vers les utilisateurs : on la supprime explicitement (avec membres, pages et historique des séries possédées).
+    // Les adhésions sont retirées avec le compte ; l'historique des séries des autres reste, auteur anonymisé.
     for (const seriesId of await app.store.seriesOwners.listIds(user.id)) {
       await app.store.seriesMemory.deleteSeries(seriesId);
+      await app.store.workflow.deleteForSeries(seriesId);
     }
     await app.store.users.delete(user.id);
     void reply.clearCookie(SESSION_COOKIE, { path: '/' });

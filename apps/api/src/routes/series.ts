@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { CharacterSchema, GlossaryEntrySchema, RecurringExpressionSchema, SeriesSchema, termKey } from '@manga/series-memory';
 import { AppError } from '../errors.js';
+import type { AccessLevel } from '../services/access.js';
 
 /** Plafonds (anti-abus) : séries par utilisateur, entrées par type et par série. */
 export const MAX_SERIES_PER_USER = 100;
@@ -16,7 +17,6 @@ const glossaryBody = GlossaryEntrySchema.omit({ id: true, seriesId: true }).stri
 const expressionBody = RecurringExpressionSchema.omit({ id: true, seriesId: true }).strict();
 
 const idParam = z.string().uuid();
-const seriesParams = z.object({ id: idParam });
 const itemParams = z.object({ id: idParam, itemId: idParam });
 
 export function registerSeriesRoutes(app: FastifyInstance): void {
@@ -32,20 +32,21 @@ export function registerSeriesRoutes(app: FastifyInstance): void {
     if (!request.user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
     return request.user.id;
   };
-
-  /** Contrôle d'accès : 404 (et non 403) si la série n'existe pas OU n'appartient pas à l'utilisateur. */
-  const ownedSeriesId = async (request: { user: { id: string } | null; params: unknown }): Promise<string> => {
-    const userId = userIdOf(request);
-    const parsed = seriesParams.safeParse(request.params);
-    if (!parsed.success || !(await app.store.seriesOwners.owns(userId, parsed.data.id))) throw notFound();
-    return parsed.data.id;
-  };
+  /** Contrôle d'accès serveur : 404 pour un non-membre, 403 si le rôle ne suffit pas (voir SeriesAccess). */
+  const seriesAccess = async (request: { user: { id: string } | null; params: unknown }, level: AccessLevel): Promise<string> =>
+    (await app.services.access.require(userIdOf(request), (request.params as { id?: unknown }).id, level)).seriesId;
 
   // --- Séries ---------------------------------------------------------------------------------
 
   app.get('/series', opts, async (request) => {
-    const ids = await app.store.seriesOwners.listIds(userIdOf(request));
-    const series = await Promise.all(ids.map((id) => memory.getSeries(id)));
+    // Séries possédées puis séries partagées ; `role` indique le rôle de l'utilisateur sur chacune.
+    const accessible = await app.services.access.listAccessible(userIdOf(request));
+    const series = await Promise.all(
+      accessible.map(async ({ seriesId, role }) => {
+        const s = await memory.getSeries(seriesId);
+        return s ? { ...s, role } : undefined;
+      }),
+    );
     return { series: series.filter((s) => s !== undefined) };
   });
 
@@ -61,33 +62,38 @@ export function registerSeriesRoutes(app: FastifyInstance): void {
   });
 
   app.get('/series/:id', opts, async (request) => {
-    const id = await ownedSeriesId(request);
+    const { seriesId: id, role } = await app.services.access.require(
+      userIdOf(request),
+      (request.params as { id?: unknown }).id,
+      'read',
+    );
     const series = await memory.getSeries(id);
     if (!series) throw notFound();
-    return { series };
+    return { series, role };
   });
 
   app.put('/series/:id', opts, async (request) => {
-    const id = await ownedSeriesId(request);
+    const id = await seriesAccess(request, 'owner');
     const body = seriesBody.parse(request.body);
     return { series: await memory.upsertSeries({ ...body, id }) };
   });
 
   app.delete('/series/:id', opts, async (request, reply) => {
-    const id = await ownedSeriesId(request);
+    const id = await seriesAccess(request, 'owner');
     await memory.deleteSeries(id);
     await app.store.chapterPages.deleteForSeries(id);
+    await app.store.workflow.deleteForSeries(id);
     return reply.status(204).send();
   });
 
   // --- Personnages, glossaire, expressions ----------------------------------------------------
 
   app.get('/series/:id/characters', opts, async (request) => ({
-    characters: await memory.listCharacters(await ownedSeriesId(request)),
+    characters: await memory.listCharacters(await seriesAccess(request, 'read')),
   }));
 
   app.post('/series/:id/characters', opts, async (request, reply) => {
-    const seriesId = await ownedSeriesId(request);
+    const seriesId = await seriesAccess(request, 'memory');
     const body = characterBody.parse(request.body);
     if ((await memory.listCharacters(seriesId)).length >= MAX_ENTRIES_PER_SERIES) throw tooMany();
     const character = await memory.upsertCharacter({ ...body, id: randomUUID(), seriesId });
@@ -95,7 +101,7 @@ export function registerSeriesRoutes(app: FastifyInstance): void {
   });
 
   app.put('/series/:id/characters/:itemId', opts, async (request) => {
-    const seriesId = await ownedSeriesId(request);
+    const seriesId = await seriesAccess(request, 'memory');
     const { itemId } = itemParams.parse(request.params);
     const body = characterBody.parse(request.body);
     if (!(await memory.listCharacters(seriesId)).some((c) => c.id === itemId)) throw notFound();
@@ -103,19 +109,19 @@ export function registerSeriesRoutes(app: FastifyInstance): void {
   });
 
   app.delete('/series/:id/characters/:itemId', opts, async (request, reply) => {
-    const seriesId = await ownedSeriesId(request);
+    const seriesId = await seriesAccess(request, 'memory');
     const { itemId } = itemParams.parse(request.params);
     if (!(await memory.deleteCharacter(seriesId, itemId))) throw notFound();
     return reply.status(204).send();
   });
 
   app.get('/series/:id/glossary', opts, async (request) => ({
-    glossary: await memory.listGlossary(await ownedSeriesId(request)),
+    glossary: await memory.listGlossary(await seriesAccess(request, 'read')),
   }));
 
   // Un terme source est unique par série : le réenvoyer met l'entrée existante à jour.
   app.post('/series/:id/glossary', opts, async (request, reply) => {
-    const seriesId = await ownedSeriesId(request);
+    const seriesId = await seriesAccess(request, 'memory');
     const body = glossaryBody.parse(request.body);
     const existing = await memory.listGlossary(seriesId);
     if (existing.length >= MAX_ENTRIES_PER_SERIES && !existing.some((g) => termKey(g.sourceTerm) === termKey(body.sourceTerm))) {
@@ -126,7 +132,7 @@ export function registerSeriesRoutes(app: FastifyInstance): void {
   });
 
   app.put('/series/:id/glossary/:itemId', opts, async (request) => {
-    const seriesId = await ownedSeriesId(request);
+    const seriesId = await seriesAccess(request, 'memory');
     const { itemId } = itemParams.parse(request.params);
     const body = glossaryBody.parse(request.body);
     const existing = await memory.listGlossary(seriesId);
@@ -138,18 +144,18 @@ export function registerSeriesRoutes(app: FastifyInstance): void {
   });
 
   app.delete('/series/:id/glossary/:itemId', opts, async (request, reply) => {
-    const seriesId = await ownedSeriesId(request);
+    const seriesId = await seriesAccess(request, 'memory');
     const { itemId } = itemParams.parse(request.params);
     if (!(await memory.deleteGlossaryEntry(seriesId, itemId))) throw notFound();
     return reply.status(204).send();
   });
 
   app.get('/series/:id/expressions', opts, async (request) => ({
-    expressions: await memory.listExpressions(await ownedSeriesId(request)),
+    expressions: await memory.listExpressions(await seriesAccess(request, 'read')),
   }));
 
   app.post('/series/:id/expressions', opts, async (request, reply) => {
-    const seriesId = await ownedSeriesId(request);
+    const seriesId = await seriesAccess(request, 'memory');
     const body = expressionBody.parse(request.body);
     if ((await memory.listExpressions(seriesId)).length >= MAX_ENTRIES_PER_SERIES) throw tooMany();
     const expression = await memory.upsertExpression({ ...body, id: randomUUID(), seriesId });
@@ -157,7 +163,7 @@ export function registerSeriesRoutes(app: FastifyInstance): void {
   });
 
   app.put('/series/:id/expressions/:itemId', opts, async (request) => {
-    const seriesId = await ownedSeriesId(request);
+    const seriesId = await seriesAccess(request, 'memory');
     const { itemId } = itemParams.parse(request.params);
     const body = expressionBody.parse(request.body);
     if (!(await memory.listExpressions(seriesId)).some((e) => e.id === itemId)) throw notFound();
@@ -165,7 +171,7 @@ export function registerSeriesRoutes(app: FastifyInstance): void {
   });
 
   app.delete('/series/:id/expressions/:itemId', opts, async (request, reply) => {
-    const seriesId = await ownedSeriesId(request);
+    const seriesId = await seriesAccess(request, 'memory');
     const { itemId } = itemParams.parse(request.params);
     if (!(await memory.deleteExpression(seriesId, itemId))) throw notFound();
     return reply.status(204).send();

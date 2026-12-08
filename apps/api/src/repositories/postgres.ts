@@ -1,8 +1,19 @@
 import pg from 'pg';
-import type { AiCostLog, PlanId } from '@manga/shared';
+import type { AiCostLog, MemberRole, PageStatus, PlanId, SeriesRole, WorkBubble } from '@manga/shared';
 import { PostgresSeriesMemoryStore, type Queryable } from '@manga/series-memory';
 import { EmailTakenError } from '../errors.js';
-import type { ChapterEntry, ChapterPageRecord, ConsumeSource, Store, UserRecord } from './types.js';
+import type {
+  ChapterEntry,
+  ChapterPageRecord,
+  ConsumeSource,
+  HistoryRecord,
+  HistoryType,
+  NewHistoryEvent,
+  SeriesMemberRecord,
+  Store,
+  UserRecord,
+  WorkPageRecord,
+} from './types.js';
 
 interface UserRow {
   id: string;
@@ -63,6 +74,98 @@ const toChapter = (r: ChapterRow): ChapterPageRecord => ({
   entries: r.entries,
   createdAt: r.created_at,
 });
+
+interface MemberRow {
+  series_id: string;
+  user_id: string;
+  role: MemberRole;
+  invited_by: string | null;
+  created_at: Date;
+}
+
+const toMember = (r: MemberRow): SeriesMemberRecord => ({
+  seriesId: r.series_id,
+  userId: r.user_id,
+  role: r.role,
+  invitedBy: r.invited_by,
+  createdAt: r.created_at,
+});
+
+interface WorkPageRow {
+  id: string;
+  series_id: string;
+  chapter_id: string;
+  page_index: number;
+  status: PageStatus;
+  bubbles: WorkBubble[];
+  created_by: string | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+const toWorkPage = (r: WorkPageRow): WorkPageRecord => ({
+  id: r.id,
+  seriesId: r.series_id,
+  chapterId: r.chapter_id,
+  pageIndex: r.page_index,
+  status: r.status,
+  bubbles: r.bubbles,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+interface HistoryRow {
+  id: string;
+  page_id: string;
+  series_id: string;
+  chapter_id: string;
+  page_index: number;
+  type: HistoryType;
+  author_id: string | null;
+  author_role: SeriesRole;
+  created_at: Date;
+  bubble_index: number | null;
+  before_text: string | null;
+  after_text: string | null;
+  from_status: PageStatus | null;
+  to_status: PageStatus | null;
+  comment: string | null;
+}
+
+const toHistory = (r: HistoryRow): HistoryRecord => ({
+  id: String(r.id),
+  pageId: r.page_id,
+  seriesId: r.series_id,
+  chapterId: r.chapter_id,
+  pageIndex: r.page_index,
+  type: r.type,
+  authorId: r.author_id,
+  authorRole: r.author_role,
+  createdAt: r.created_at,
+  bubbleIndex: r.bubble_index,
+  before: r.before_text,
+  after: r.after_text,
+  fromStatus: r.from_status,
+  toStatus: r.to_status,
+  comment: r.comment,
+});
+
+async function insertEvent(db: pg.Pool | pg.PoolClient, page: WorkPageRecord, e: NewHistoryEvent, now: Date): Promise<HistoryRecord> {
+  const { rows } = await db.query<HistoryRow>(
+    `INSERT INTO work_page_history
+       (page_id, series_id, chapter_id, page_index, type, author_id, author_role, created_at,
+        bubble_index, before_text, after_text, from_status, to_status, comment)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
+    [
+      page.id, page.seriesId, page.chapterId, page.pageIndex, e.type, e.authorId, e.authorRole, now,
+      e.bubbleIndex, e.before, e.after, e.fromStatus, e.toStatus, e.comment,
+    ],
+  );
+  const row = rows[0];
+  if (!row) throw new Error('insert history returned no row');
+  return toHistory(row);
+}
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -256,6 +359,121 @@ export function createPostgresStore(connectionString: string): Store {
       },
       async deleteForSeries(seriesId) {
         await pool.query('DELETE FROM chapter_pages WHERE series_id = $1', [seriesId]);
+      },
+    },
+    seriesMembers: {
+      async upsert(seriesId, userId, role, invitedBy, now) {
+        const { rows } = await pool.query<MemberRow>(
+          `INSERT INTO series_members (series_id, user_id, role, invited_by, created_at)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (series_id, user_id) DO UPDATE SET role = EXCLUDED.role
+           RETURNING *`,
+          [seriesId, userId, role, invitedBy, now],
+        );
+        const row = rows[0];
+        if (!row) throw new Error('upsert member returned no row');
+        return toMember(row);
+      },
+      async get(seriesId, userId) {
+        const { rows } = await pool.query<MemberRow>('SELECT * FROM series_members WHERE series_id = $1 AND user_id = $2', [
+          seriesId,
+          userId,
+        ]);
+        return rows[0] ? toMember(rows[0]) : undefined;
+      },
+      async listForSeries(seriesId) {
+        const { rows } = await pool.query<MemberRow>(
+          'SELECT * FROM series_members WHERE series_id = $1 ORDER BY created_at, user_id',
+          [seriesId],
+        );
+        return rows.map(toMember);
+      },
+      async listForUser(userId) {
+        const { rows } = await pool.query<MemberRow>(
+          'SELECT * FROM series_members WHERE user_id = $1 ORDER BY created_at, series_id',
+          [userId],
+        );
+        return rows.map(toMember);
+      },
+      async remove(seriesId, userId) {
+        const res = await pool.query('DELETE FROM series_members WHERE series_id = $1 AND user_id = $2', [seriesId, userId]);
+        return res.rowCount === 1;
+      },
+    },
+    workflow: {
+      async getPage(seriesId, chapterId, pageIndex) {
+        const { rows } = await pool.query<WorkPageRow>(
+          'SELECT * FROM work_pages WHERE series_id = $1 AND chapter_id = $2 AND page_index = $3',
+          [seriesId, chapterId, pageIndex],
+        );
+        return rows[0] ? toWorkPage(rows[0]) : undefined;
+      },
+      async listPages(seriesId, chapterId) {
+        const { rows } = await pool.query<WorkPageRow>(
+          'SELECT * FROM work_pages WHERE series_id = $1 AND chapter_id = $2 ORDER BY page_index',
+          [seriesId, chapterId],
+        );
+        return rows.map(toWorkPage);
+      },
+      async commit(change) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          let row: WorkPageRow | undefined;
+          if (change.expectedStatus === null) {
+            const res = await client.query<WorkPageRow>(
+              `INSERT INTO work_pages (series_id, chapter_id, page_index, status, bubbles, created_by, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $7)
+               ON CONFLICT (series_id, chapter_id, page_index) DO NOTHING
+               RETURNING *`,
+              [change.seriesId, change.chapterId, change.pageIndex, change.status, JSON.stringify(change.bubbles), change.authorId, change.now],
+            );
+            row = res.rows[0];
+          } else {
+            // La clause sur le statut sérialise les écritures concurrentes (verrou de ligne pris par l'UPDATE).
+            const res = await client.query<WorkPageRow>(
+              `UPDATE work_pages SET status = $5, bubbles = $6::jsonb, updated_at = $7
+               WHERE series_id = $1 AND chapter_id = $2 AND page_index = $3 AND status = $4
+               RETURNING *`,
+              [change.seriesId, change.chapterId, change.pageIndex, change.expectedStatus, change.status, JSON.stringify(change.bubbles), change.now],
+            );
+            row = res.rows[0];
+          }
+          if (!row) {
+            await client.query('ROLLBACK');
+            return null;
+          }
+          const page = toWorkPage(row);
+          for (const event of change.events) await insertEvent(client, page, event, change.now);
+          await client.query('COMMIT');
+          return page;
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw err;
+        } finally {
+          client.release();
+        }
+      },
+      addEvent: (page, event, now) => insertEvent(pool, page, event, now),
+      async listHistory(filter, limit) {
+        const { rows } = await pool.query<HistoryRow>(
+          `SELECT * FROM work_page_history
+           WHERE series_id = $1
+             AND ($2::text IS NULL OR chapter_id = $2)
+             AND ($3::int IS NULL OR page_index = $3)
+           ORDER BY id LIMIT $4`,
+          [filter.seriesId, filter.chapterId ?? null, filter.pageIndex ?? null, limit],
+        );
+        return rows.map(toHistory);
+      },
+      async listHistoryByAuthor(userId) {
+        const { rows } = await pool.query<HistoryRow>('SELECT * FROM work_page_history WHERE author_id = $1 ORDER BY id', [userId]);
+        return rows.map(toHistory);
+      },
+      async deleteForSeries(seriesId) {
+        // Pages et historique : ON DELETE CASCADE depuis sm_series ; suppression explicite si la série subsiste.
+        await pool.query('DELETE FROM work_pages WHERE series_id = $1', [seriesId]);
+        await pool.query('DELETE FROM series_members WHERE series_id = $1', [seriesId]);
       },
     },
     // Même pool : la mémoire de série partage la connexion (requêtes paramétrées côté package).
