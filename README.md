@@ -212,3 +212,7 @@ Variables de build (lues au `astro build`, publiques car embarquées dans le JS 
 Tarifs : les plans et packs sont lus dans `@manga/shared` ; tous les prix affichent « Prix à venir » (aucun prix n'est inventé). Les textes légaux sont des modèles marqués « À valider juridiquement », avec des placeholders `[Raison sociale]`, `[Adresse]`, `[SIRET]`, `[Hébergeur]`… à compléter avant publication.
 
 Déploiement (générique) : publier le contenu de `apps/site/dist` sur n'importe quel hébergement statique (chaque page est un `<dossier>/index.html`, `404.html` à la racine pour la page d'erreur). Aucune configuration propre à un hébergeur. Pour proposer le zip de l'extension, construire `apps/extension` (`npm run build -w @manga/extension`), zipper `apps/extension/dist` et le déposer en `dist/downloads/manga-extension.zip` (ou pointer `PUBLIC_EXTENSION_ZIP_URL`). L'API doit autoriser l'origine du site en CORS avec credentials et un cookie utilisable depuis cette origine (site et API sur le même domaine enregistrable, le cookie de session étant `sameSite: strict`).
+
+## Étude : application mobile
+
+Voir [`docs/etude-application-mobile.md`](docs/etude-application-mobile.md) (carte 196 : faisabilité, options PWA / React Native / extensions mobiles, recommandation et décisions pour Fable).
