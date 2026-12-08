@@ -1,0 +1,96 @@
+[
+  {
+    "name": "page-01-ja",
+    "sourceLang": "ja",
+    "width": 600,
+    "height": 900,
+    "bubbles": [
+      {
+        "text": "KONNICHIWA!",
+        "cx": 450,
+        "cy": 130,
+        "rx": 110,
+        "ry": 70
+      },
+      {
+        "text": "GENKI DESU KA?",
+        "cx": 170,
+        "cy": 280,
+        "rx": 120,
+        "ry": 75
+      },
+      {
+        "text": "HAI, GENKI DESU.",
+        "cx": 160,
+        "cy": 600,
+        "rx": 100,
+        "ry": 70
+      },
+      {
+        "text": "ITTEKIMASU!",
+        "cx": 440,
+        "cy": 720,
+        "rx": 110,
+        "ry": 70
+      }
+    ]
+  },
+  {
+    "name": "page-02-ja",
+    "sourceLang": "ja",
+    "width": 600,
+    "height": 900,
+    "bubbles": [
+      {
+        "text": "OISHII!",
+        "cx": 460,
+        "cy": 120,
+        "rx": 100,
+        "ry": 65
+      },
+      {
+        "text": "MOU ICHIDO!",
+        "cx": 150,
+        "cy": 180,
+        "rx": 110,
+        "ry": 65
+      },
+      {
+        "text": "ARIGATOU GOZAIMASU.",
+        "cx": 300,
+        "cy": 440,
+        "rx": 150,
+        "ry": 80
+      }
+    ]
+  },
+  {
+    "name": "page-03-en",
+    "sourceLang": "en",
+    "width": 600,
+    "height": 900,
+    "bubbles": [
+      {
+        "text": "GOOD MORNING!",
+        "cx": 150,
+        "cy": 120,
+        "rx": 110,
+        "ry": 70
+      },
+      {
+        "text": "WHERE ARE YOU GOING?",
+        "cx": 450,
+        "cy": 280,
+        "rx": 120,
+        "ry": 75
+      },
+      {
+        "text": "TO THE LIBRARY.",
+        "cx": 300,
+        "cy": 650,
+        "rx": 140,
+        "ry": 80
+      }
+    ]
+  }
+]
