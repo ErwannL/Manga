@@ -67,10 +67,33 @@ export interface SeriesMemoryEntry {
   note?: string;
 }
 
-/** Hook de mémoire de série (glossaire, noms, ton). Interface seule en v1 : implémentée plus tard. */
+/** Avertissement de cohérence remonté par la mémoire de série après traduction. */
+export interface SeriesWarning {
+  /** Bulle concernée. */
+  itemId: string;
+  /** Terme source du glossaire. */
+  term: string;
+  /** Traduction imposée. */
+  expected: string;
+  locked: boolean;
+  /** `warned` : laissé tel quel ; `retranslated` / `replaced` : corrigé ; `unresolved` : verrouillé mais non corrigé. */
+  resolution: 'warned' | 'retranslated' | 'replaced' | 'unresolved';
+}
+
+export interface SeriesEnforceInput {
+  targetLang: TargetLang;
+  /** `id` = identifiant de bulle. */
+  items: Array<{ id: string; source: string; target: string }>;
+  /** Re-traduit les bulles désignées en imposant les termes donnés. */
+  retranslate?: (ids: string[], hints: SeriesMemoryEntry[]) => Promise<Array<{ id: string; text: string }>>;
+}
+
+/** Hook de mémoire de série (glossaire, noms, ton), implémenté par `@manga/series-memory`. */
 export interface SeriesMemory {
   recall(query: { sourceLang: Lang; targetLang: TargetLang; texts: string[] }): Promise<SeriesMemoryEntry[]>;
   remember?(entries: SeriesMemoryEntry[]): Promise<void>;
+  /** Vérifie les traductions d'une page contre le glossaire et corrige les termes verrouillés. */
+  enforce?(input: SeriesEnforceInput): Promise<{ items: Array<{ id: string; target: string }>; warnings: SeriesWarning[] }>;
 }
 
 export interface ChapterContext {
@@ -96,6 +119,8 @@ export interface PipelineResult {
   translations: Translation[];
   /** Page nettoyée puis lettrée (identique à l'entrée avec les étapes no-op de la v1). */
   output: Page;
+  /** Écarts de cohérence détectés par la mémoire de série (absent sans mémoire de série). */
+  warnings?: SeriesWarning[];
 }
 
 /** Rapport de coût d'un appel fournisseur, compatible avec `AiCostService.record` (hors `userId`). */
