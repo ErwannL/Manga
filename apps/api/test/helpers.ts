@@ -3,6 +3,7 @@ import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import type { AppConfig } from '../src/config.js';
 import { MemoryStore } from '../src/repositories/memory.js';
+import type { Store } from '../src/repositories/types.js';
 
 export const PASSWORD = 'correct-horse-battery';
 
@@ -13,8 +14,16 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   };
 }
 
+/**
+ * Store des tests : MemoryStore par défaut ; en intégration (`npm run test:integration`), le store
+ * Postgres fourni par test-integration/setup.ts, ce qui rejoue les mêmes suites sur une vraie base.
+ */
+export function makeStore(): Store {
+  return (globalThis as { __mangaTestStore?: Store }).__mangaTestStore ?? new MemoryStore();
+}
+
 export async function makeApp(overrides: Partial<AppConfig> = {}, clock?: () => Date): Promise<FastifyInstance> {
-  return buildApp({ config: testConfig(overrides), store: new MemoryStore(), ...(clock ? { clock } : {}) });
+  return buildApp({ config: testConfig(overrides), store: makeStore(), ...(clock ? { clock } : {}) });
 }
 
 export function cookieOf(res: LightMyRequestResponse): string {
