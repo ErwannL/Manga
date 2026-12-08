@@ -102,6 +102,13 @@ export interface ChapterContext {
   /** Pages précédentes déjà traduites, de la plus ancienne à la plus récente. */
   previousPages: TranslatedPage[];
   series?: SeriesMemory;
+  /** Annule le traitement en cours : propagé à chaque étape puis jusqu'à l'appel fournisseur. */
+  signal?: AbortSignal;
+}
+
+/** Options transmises à chaque étape du pipeline. */
+export interface StageOptions {
+  signal?: AbortSignal;
 }
 
 export interface TranslateRequest {
@@ -136,11 +143,11 @@ export interface CostReport {
 export type OnCost = (report: CostReport) => void | Promise<void>;
 
 export interface BubbleDetector {
-  detect(page: Page): Promise<Bubble[]>;
+  detect(page: Page, options?: StageOptions): Promise<Bubble[]>;
 }
 
 export interface OcrEngine {
-  recognize(page: Page, bubbles: Bubble[]): Promise<OcrResult[]>;
+  recognize(page: Page, bubbles: Bubble[], options?: StageOptions): Promise<OcrResult[]>;
 }
 
 export interface Translator {
@@ -149,12 +156,16 @@ export interface Translator {
 
 export interface Cleaner {
   /** Efface le texte d'origine dans les bulles. */
-  clean(page: Page, bubbles: Bubble[]): Promise<Page>;
+  clean(page: Page, bubbles: Bubble[], options?: StageOptions): Promise<Page>;
 }
 
 export interface Letterer {
   /** Insère les traductions dans les bulles. */
-  letter(page: Page, placements: Array<{ bubble: Bubble; translation: Translation }>): Promise<Page>;
+  letter(
+    page: Page,
+    placements: Array<{ bubble: Bubble; translation: Translation }>,
+    options?: StageOptions,
+  ): Promise<Page>;
 }
 
 export interface TranslationPipeline {
@@ -162,6 +173,6 @@ export interface TranslationPipeline {
   /** Traite les pages dans l'ordre en propageant le contexte du chapitre. */
   processChapter(
     pages: Page[],
-    options: Pick<ChapterContext, 'targetLang' | 'chapterId' | 'series'>,
+    options: Pick<ChapterContext, 'targetLang' | 'chapterId' | 'series' | 'signal'>,
   ): Promise<PipelineResult[]>;
 }

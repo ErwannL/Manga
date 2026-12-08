@@ -122,11 +122,34 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         throw new AppError(402, 'QUOTA_EXCEEDED', 'Quota de pages épuisé : passez à un plan supérieur ou achetez des crédits');
       }
 
+      // Annulation : timeout OU fermeture de la connexion par le client avant la réponse. Le signal est
+      // propagé jusqu'à l'appel fournisseur (`messages.create(body, { signal })`).
+      const controller = new AbortController();
+      const onClose = (): void => {
+        if (!reply.raw.writableEnded) controller.abort(new Error('client closed request'));
+      };
+      reply.raw.on('close', onClose);
+      // Remboursement idempotent : un seul remboursement quel que soit le chemin d'échec.
+      let refunded = false;
+      const refundOnce = async (): Promise<void> => {
+        if (refunded) return;
+        refunded = true;
+        try {
+          await app.services.quota.refund(reservation);
+        } catch (refundErr) {
+          request.log.error(refundErr, 'quota refund failed');
+        }
+      };
+
+      let timedOut = false;
+      let timer: NodeJS.Timeout | undefined;
       let result: PipelineResult;
       try {
         const pipeline = app.createPipeline({
           anthropicApiKey: apiKey,
           // Un échec de journalisation ne doit pas perdre le résultat d'un appel fournisseur déjà facturé.
+          // Choix : le coût d'un appel fournisseur qui a abouti est journalisé même si la requête est
+          // annulée ensuite (le fournisseur l'a facturé) ; un appel interrompu n'en rapporte aucun.
           onCost: async (report) => {
             try {
               await app.services.costs.record({ userId: user.id, ...report });
@@ -137,31 +160,36 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         });
         const series =
           seriesId !== undefined ? new SeriesMemoryService({ store: app.store.seriesMemory, seriesId }) : undefined;
-        let timer: NodeJS.Timeout | undefined;
         const timeout = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('pipeline timeout')), app.appConfig.pipelineTimeoutMs);
+          timer = setTimeout(() => {
+            timedOut = true;
+            const err = new Error('pipeline timeout');
+            controller.abort(err);
+            reject(err);
+          }, app.appConfig.pipelineTimeoutMs);
         });
-        try {
-          result = await Promise.race([
-            pipeline.processPage(page, {
-              targetLang: input.targetLang,
-              previousPages,
-              ...(chapterId !== undefined ? { chapterId } : {}),
-              ...(series ? { series } : {}),
-            }),
-            timeout,
-          ]);
-        } finally {
-          clearTimeout(timer);
-        }
+        const work = pipeline.processPage(page, {
+          targetLang: input.targetLang,
+          previousPages,
+          signal: controller.signal,
+          ...(chapterId !== undefined ? { chapterId } : {}),
+          ...(series ? { series } : {}),
+        });
+        // Évite un rejet non géré si le travail échoue après la victoire du timeout.
+        work.catch(() => undefined);
+        result = await Promise.race([work, timeout]);
+        // Annulé pendant la dernière étape : on n'écrit rien.
+        controller.signal.throwIfAborted();
       } catch (err) {
         request.log.error(err, 'pipeline failed');
-        try {
-          await app.services.quota.refund(reservation);
-        } catch (refundErr) {
-          request.log.error(refundErr, 'quota refund failed');
+        await refundOnce();
+        if (timedOut) {
+          throw new AppError(504, 'PIPELINE_TIMEOUT', 'Le service de traduction a mis trop de temps à répondre, réessayez plus tard');
         }
         throw pipelineFailure();
+      } finally {
+        clearTimeout(timer);
+        reply.raw.off('close', onClose);
       }
 
       const { bubbles, bubbleIds, entries } = toResponseBubbles(result, size);

@@ -6,7 +6,7 @@ export const PROVIDER = 'anthropic';
 /** Sous-ensemble minimal du client `@anthropic-ai/sdk` utilisé ici (facilite le mock en test). */
 export interface MessagesClient {
   messages: {
-    create(params: MessageParams): Promise<MessageResponse>;
+    create(params: MessageParams, options?: { signal?: AbortSignal }): Promise<MessageResponse>;
   };
 }
 
@@ -82,6 +82,11 @@ export async function reportCost(
   pricing: Pricing,
 ): Promise<void> {
   if (onCost) await onCost(costOf(response.usage, model, pricing));
+}
+
+/** Options de requête à passer à `messages.create` (annulation propagée au fournisseur). */
+export function requestOptions(signal: AbortSignal | undefined): { signal?: AbortSignal } {
+  return signal ? { signal } : {};
 }
 
 export interface AnthropicAdapterOptions {

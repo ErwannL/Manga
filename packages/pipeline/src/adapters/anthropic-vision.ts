@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { SOURCE_LANGS } from '../langs.js';
-import type { Bubble, BubbleDetector, OcrEngine, OcrResult, Page } from '../types.js';
+import type { Bubble, BubbleDetector, OcrEngine, OcrResult, Page, StageOptions } from '../types.js';
 import {
   DEFAULT_MODEL,
   DEFAULT_PRICING,
   PipelineOutputError,
   parseJsonResponse,
   reportCost,
+  requestOptions,
   type AnthropicAdapterOptions,
 } from './anthropic-common.js';
 
@@ -48,10 +49,11 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
     this.model = options.model ?? DEFAULT_MODEL;
   }
 
-  private analyze(page: Page): Promise<VisionOutput> {
+  private analyze(page: Page, signal: AbortSignal | undefined): Promise<VisionOutput> {
+    signal?.throwIfAborted();
     let pending = this.cache.get(page);
     if (pending === undefined) {
-      pending = this.callModel(page);
+      pending = this.callModel(page, signal);
       this.cache.set(page, pending);
       // Ne garde pas un échec en cache : un nouvel essai doit pouvoir refaire l'appel.
       pending.catch(() => this.cache.delete(page));
@@ -59,29 +61,32 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
     return pending;
   }
 
-  private async callModel(page: Page): Promise<VisionOutput> {
-    const response = await this.options.client.messages.create({
-      model: this.model,
-      max_tokens: 4096,
-      system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'image',
-              source: { type: 'base64', media_type: page.mediaType, data: Buffer.from(page.image).toString('base64') },
-            },
-            {
-              type: 'text',
-              text: page.sourceLang
-                ? `Langue probable du texte : ${page.sourceLang}. Détecte les bulles et lis leur texte.`
-                : 'Détecte les bulles et lis leur texte.',
-            },
-          ],
-        },
-      ],
-    });
+  private async callModel(page: Page, signal: AbortSignal | undefined): Promise<VisionOutput> {
+    const response = await this.options.client.messages.create(
+      {
+        model: this.model,
+        max_tokens: 4096,
+        system: SYSTEM_PROMPT,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'image',
+                source: { type: 'base64', media_type: page.mediaType, data: Buffer.from(page.image).toString('base64') },
+              },
+              {
+                type: 'text',
+                text: page.sourceLang
+                  ? `Langue probable du texte : ${page.sourceLang}. Détecte les bulles et lis leur texte.`
+                  : 'Détecte les bulles et lis leur texte.',
+              },
+            ],
+          },
+        ],
+      },
+      requestOptions(signal),
+    );
     await reportCost(this.options.onCost, response, this.model, this.options.pricing ?? DEFAULT_PRICING);
 
     const parsed = visionOutputSchema.safeParse(parseJsonResponse(response));
@@ -96,8 +101,8 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
     return parsed.data;
   }
 
-  async detect(page: Page): Promise<Bubble[]> {
-    const out = await this.analyze(page);
+  async detect(page: Page, options?: StageOptions): Promise<Bubble[]> {
+    const out = await this.analyze(page, options?.signal);
     const { width: w, height: h } = page;
     return out.bubbles.map((b) => ({
       id: b.id,
@@ -112,8 +117,8 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
     }));
   }
 
-  async recognize(page: Page, bubbles: Bubble[]): Promise<OcrResult[]> {
-    const out = await this.analyze(page);
+  async recognize(page: Page, bubbles: Bubble[], options?: StageOptions): Promise<OcrResult[]> {
+    const out = await this.analyze(page, options?.signal);
     const wanted = new Set(bubbles.map((b) => b.id));
     return out.bubbles
       .filter((b) => wanted.has(b.id))

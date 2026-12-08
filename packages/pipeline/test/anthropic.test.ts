@@ -181,3 +181,27 @@ describe('createPipeline', () => {
     expect(() => createPipeline({ mode: 'real' })).toThrow(/ANTHROPIC_API_KEY/);
   });
 });
+
+describe('annulation (AbortSignal)', () => {
+  it("le traducteur et l'adaptateur vision transmettent le signal à client.messages.create", async () => {
+    const controller = new AbortController();
+    const vClient = mockClient([{ text: visionJson }]);
+    await new AnthropicVisionAdapter({ client: vClient }).detect(makePage(0), { signal: controller.signal });
+    expect(vClient.requestOptions[0]?.signal).toBe(controller.signal);
+
+    const tClient = mockClient([
+      { text: JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'Bonjour' }, { bubbleId: 'b2', text: 'Ça va ?' }] }) },
+    ]);
+    await new AnthropicTranslator({ client: tClient }).translate(request({ signal: controller.signal }));
+    expect(tClient.requestOptions[0]?.signal).toBe(controller.signal);
+  });
+
+  it('un signal déjà annulé empêche tout appel fournisseur', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const client = mockClient([{ text: visionJson }]);
+    await expect(new AnthropicVisionAdapter({ client }).detect(makePage(0), { signal: controller.signal })).rejects.toThrow();
+    await expect(new AnthropicTranslator({ client }).translate(request({ signal: controller.signal }))).rejects.toThrow();
+    expect(client.calls).toHaveLength(0);
+  });
+});

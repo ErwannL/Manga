@@ -7,6 +7,7 @@ import {
   PipelineOutputError,
   parseJsonResponse,
   reportCost,
+  requestOptions,
   type AnthropicAdapterOptions,
 } from './anthropic-common.js';
 
@@ -58,12 +59,16 @@ export class AnthropicTranslator implements Translator {
       bubbles: items.map((i) => ({ bubbleId: i.bubbleId, sourceLang: i.sourceLang, text: i.text })),
     };
 
-    const response = await this.options.client.messages.create({
-      model: this.model,
-      max_tokens: 4096,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: JSON.stringify(payload) }],
-    });
+    context.signal?.throwIfAborted();
+    const response = await this.options.client.messages.create(
+      {
+        model: this.model,
+        max_tokens: 4096,
+        system: SYSTEM_PROMPT,
+        messages: [{ role: 'user', content: JSON.stringify(payload) }],
+      },
+      requestOptions(context.signal),
+    );
     await reportCost(this.options.onCost, response, this.model, this.options.pricing ?? DEFAULT_PRICING);
 
     const parsed = translationOutputSchema.safeParse(parseJsonResponse(response));

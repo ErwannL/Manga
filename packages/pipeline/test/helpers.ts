@@ -13,17 +13,22 @@ export function makePage(index: number, overrides: Partial<Page> = {}): Page {
 }
 
 export interface MockClient extends MessagesClient {
+  /** Options de requête reçues par appel (signal d'annulation). */
+  requestOptions: Array<{ signal?: AbortSignal } | undefined>;
   calls: MessageParams[];
 }
 
 /** Client mocké : renvoie les réponses fournies dans l'ordre (texte brut + usage). */
 export function mockClient(replies: Array<{ text: string; input?: number; output?: number }>): MockClient {
   const calls: MessageParams[] = [];
+  const requestOptions: MockClient['requestOptions'] = [];
   let i = 0;
   return {
     calls,
+    requestOptions,
     messages: {
-      create(params: MessageParams): Promise<MessageResponse> {
+      create(params: MessageParams, options?: { signal?: AbortSignal }): Promise<MessageResponse> {
+        requestOptions.push(options);
         calls.push(params);
         const r = replies[i++];
         if (!r) return Promise.reject(new Error('plus de réponse mockée'));

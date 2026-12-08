@@ -62,10 +62,16 @@ export class StagedPipeline implements TranslationPipeline {
     const dirs = this.options.readingDirections;
     const hint = page.sourceLang ?? this.options.defaultSourceLang ?? 'ja';
 
-    const detected = await detector.detect(page);
+    const signal = context.signal;
+    const stage = signal ? { signal } : {};
+    signal?.throwIfAborted();
+
+    const detected = await detector.detect(page, stage);
     let bubbles = sortReadingOrder(detected, readingDirectionFor(hint, dirs));
 
-    let ocrResults = await ocr.recognize(page, bubbles);
+    signal?.throwIfAborted();
+    let ocrResults = await ocr.recognize(page, bubbles, stage);
+    signal?.throwIfAborted();
     // La langue réellement lue peut changer le sens de lecture (ex. page déclarée ja mais en coréen).
     const actual = dominantLang(ocrResults);
     if (actual !== undefined && readingDirectionFor(actual, dirs) !== readingDirectionFor(hint, dirs)) {
@@ -80,6 +86,8 @@ export class StagedPipeline implements TranslationPipeline {
     let translations: Translation[] =
       ocrResults.length === 0 ? [] : await translator.translate({ page, items, context });
 
+    signal?.throwIfAborted();
+
     let warnings: SeriesWarning[] | undefined;
     if (series?.enforce && translations.length > 0) {
       const sourceById = new Map(items.map((i) => [i.bubbleId, i]));
@@ -90,6 +98,7 @@ export class StagedPipeline implements TranslationPipeline {
           return src === undefined ? [] : [{ id: t.bubbleId, source: src.text, target: t.text }];
         }),
         retranslate: async (ids, hints) => {
+          signal?.throwIfAborted();
           const wanted = new Set(ids);
           // Le traducteur reçoit les termes verrouillés comme glossaire prioritaire.
           const forced: SeriesMemory = {
@@ -107,18 +116,22 @@ export class StagedPipeline implements TranslationPipeline {
           return fresh.map((t) => ({ id: t.bubbleId, text: t.text }));
         },
       });
+      signal?.throwIfAborted();
       const fixed = new Map(enforced.items.map((i) => [i.id, i.target]));
       translations = translations.map((t) => ({ ...t, text: fixed.get(t.bubbleId) ?? t.text }));
       warnings = enforced.warnings;
     }
 
-    const cleaned = await cleaner.clean(page, bubbles);
+    signal?.throwIfAborted();
+    const cleaned = await cleaner.clean(page, bubbles, stage);
+    signal?.throwIfAborted();
     const byId = new Map(bubbles.map((b) => [b.id, b]));
     const placements = translations.flatMap((translation) => {
       const bubble = byId.get(translation.bubbleId);
       return bubble === undefined ? [] : [{ bubble, translation }];
     });
-    const output = await letterer.letter(cleaned, placements);
+    const output = await letterer.letter(cleaned, placements, stage);
+    signal?.throwIfAborted();
 
     return {
       pageIndex: page.index,
@@ -132,11 +145,12 @@ export class StagedPipeline implements TranslationPipeline {
 
   async processChapter(
     pages: Page[],
-    options: Pick<ChapterContext, 'targetLang' | 'chapterId' | 'series'>,
+    options: Pick<ChapterContext, 'targetLang' | 'chapterId' | 'series' | 'signal'>,
   ): Promise<PipelineResult[]> {
     const previousPages: TranslatedPage[] = [];
     const results: PipelineResult[] = [];
     for (const page of pages) {
+      options.signal?.throwIfAborted();
       // Copie : le contexte vu par une page ne change pas après coup.
       const context: ChapterContext = { ...options, previousPages: [...previousPages] };
       const result = await this.processPage(page, context);

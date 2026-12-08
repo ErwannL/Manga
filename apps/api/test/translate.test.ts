@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   FakeBubbleDetector,
   FakeOcrEngine,
@@ -12,7 +12,9 @@ import { translatePageResponseSchema } from '@manga/shared';
 import type { TranslatePageResponse } from '@manga/shared';
 import { buildApp } from '../src/app.js';
 import type { PipelineFactory } from '../src/app.js';
-import { exhaustPlanQuota, makeApp, makeStore, postTranslate, register, testConfig, translate } from './helpers.js';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { exhaustPlanQuota, makeApp, makeStore, postTranslate, register, testConfig, translate, translatePayload } from './helpers.js';
 
 type App = Awaited<ReturnType<typeof makeApp>>;
 
@@ -91,15 +93,67 @@ describe('POST /pages/translate : échec du pipeline', () => {
     expect((await usageOf(app, cookie)).quota.credits).toBe(2);
   });
 
-  it('applique un délai maximal et rembourse', async () => {
-    const hanging: TranslationPipeline = {
-      processPage: () => new Promise(() => undefined),
+  it('applique un délai maximal : annule le pipeline (signal), 504, rembourse une seule fois, rien d’écrit', async () => {
+    let received: AbortSignal | undefined;
+    const waiting: TranslationPipeline = {
+      processPage: (_page, ctx) =>
+        new Promise((_resolve, reject) => {
+          received = ctx.signal;
+          ctx.signal?.addEventListener('abort', () => reject(ctx.signal?.reason), { once: true });
+        }),
       processChapter: () => Promise.reject(new Error('unused')),
     };
-    const app = await appWith(() => hanging, { pipelineTimeoutMs: 30 });
-    const { cookie } = await register(app);
-    expect((await postTranslate(app, cookie)).statusCode).toBe(502);
+    const app = await appWith(() => waiting, { pipelineTimeoutMs: 30 });
+    const { cookie, id } = await register(app);
+    const refund = vi.spyOn(app.services.quota, 'refund');
+    const res = await postTranslate(app, cookie, { chapterId: 'chap-abort' });
+    expect(res.statusCode).toBe(504);
+    expect(res.json()).toMatchObject({ error: 'PIPELINE_TIMEOUT' });
+    expect(res.body).not.toContain('pipeline timeout');
+    expect(received?.aborted).toBe(true);
+    expect(refund).toHaveBeenCalledTimes(1);
     expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+    const stored = await app.store.chapterPages.list(id, null, 'chap-abort', 10);
+    expect(stored).toHaveLength(0);
+  });
+
+  it('annule le pipeline et rembourse quand le client ferme la connexion', async () => {
+    let received: AbortSignal | undefined;
+    let started!: () => void;
+    const hasStarted = new Promise<void>((r) => (started = r));
+    const waiting: TranslationPipeline = {
+      processPage: (_page, ctx) =>
+        new Promise((_resolve, reject) => {
+          received = ctx.signal;
+          ctx.signal?.addEventListener('abort', () => reject(ctx.signal?.reason), { once: true });
+          started();
+        }),
+      processChapter: () => Promise.reject(new Error('unused')),
+    };
+    const app = await appWith(() => waiting, { pipelineTimeoutMs: 60_000 });
+    const { cookie } = await register(app);
+    const refund = vi.spyOn(app.services.quota, 'refund');
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    try {
+      const { port } = app.server.address() as AddressInfo;
+      const body = JSON.stringify(translatePayload());
+      const req = http.request({
+        host: '127.0.0.1',
+        port,
+        path: '/pages/translate',
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+      });
+      req.on('error', () => undefined);
+      req.end(body);
+      await hasStarted;
+      req.destroy();
+      await vi.waitFor(() => expect(received?.aborted).toBe(true));
+      await vi.waitFor(() => expect(refund).toHaveBeenCalledTimes(1));
+    } finally {
+      await app.close();
+    }
+    expect(refund).toHaveBeenCalledTimes(1);
   });
 
   it('un quota épuisé renvoie 402 sans appeler le pipeline', async () => {

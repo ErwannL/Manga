@@ -115,3 +115,77 @@ describe('StagedPipeline', () => {
     expect(res.ocr).toEqual([]);
   });
 });
+
+describe('StagedPipeline : annulation', () => {
+  it("rejette avec AbortError quand le signal est annulé pendant une étape et n'appelle pas les suivantes", async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    let seenSignal: AbortSignal | undefined;
+    const pipeline = new StagedPipeline({
+      detector: {
+        detect: () => {
+          calls.push('detect');
+          return Promise.resolve([bubble('a', 0, 0)]);
+        },
+      },
+      ocr: {
+        recognize: (_p, _b, opts) =>
+          new Promise((_resolve, reject) => {
+            calls.push('ocr');
+            seenSignal = opts?.signal;
+            opts?.signal?.addEventListener('abort', () => reject(opts.signal?.reason), { once: true });
+          }),
+      },
+      translator: {
+        translate: () => {
+          calls.push('translate');
+          return Promise.resolve([]);
+        },
+      },
+      cleaner: {
+        clean: (p) => {
+          calls.push('clean');
+          return Promise.resolve(p);
+        },
+      },
+      letterer: {
+        letter: (p) => {
+          calls.push('letter');
+          return Promise.resolve(p);
+        },
+      },
+    });
+    const run = pipeline.processPage(makePage(0), { targetLang: 'fr', previousPages: [], signal: controller.signal });
+    await Promise.resolve();
+    controller.abort();
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(seenSignal).toBe(controller.signal);
+    expect(calls).toEqual(['detect', 'ocr']);
+  });
+
+  it('un signal annulé arrête processChapter entre deux pages et processPage avant toute étape', async () => {
+    const controller = new AbortController();
+    let detects = 0;
+    const pipeline = new StagedPipeline({
+      detector: {
+        detect: () => {
+          detects++;
+          controller.abort();
+          return Promise.resolve([]);
+        },
+      },
+      ocr: { recognize: () => Promise.resolve([]) },
+      translator: new FakeTranslator(),
+      cleaner: new NoopCleaner(),
+      letterer: new NoopLetterer(),
+    });
+    await expect(
+      pipeline.processChapter([makePage(0), makePage(1)], { targetLang: 'fr', signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(detects).toBe(1);
+    await expect(
+      pipeline.processPage(makePage(2), { targetLang: 'fr', previousPages: [], signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(detects).toBe(1);
+  });
+});
