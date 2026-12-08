@@ -9,6 +9,9 @@ import type {
   OcrResult,
   Page,
   PipelineResult,
+  SeriesMemory,
+  SeriesWarning,
+  Translation,
   Translator,
   TranslatedPage,
   TranslationPipeline,
@@ -27,6 +30,8 @@ export interface PipelineOptions {
   defaultSourceLang?: Lang;
   /** Surcharge du sens de lecture par langue. */
   readingDirections?: Partial<Record<Lang, ReadingDirection>>;
+  /** Mémoire de série par défaut, utilisée quand le contexte du chapitre n'en fournit pas. */
+  series?: SeriesMemory;
 }
 
 function dominantLang(results: OcrResult[]): Lang | undefined {
@@ -50,7 +55,9 @@ export class StagedPipeline implements TranslationPipeline {
     private readonly options: PipelineOptions = {},
   ) {}
 
-  async processPage(page: Page, context: ChapterContext): Promise<PipelineResult> {
+  async processPage(page: Page, inputContext: ChapterContext): Promise<PipelineResult> {
+    const series = inputContext.series ?? this.options.series;
+    const context: ChapterContext = series && !inputContext.series ? { ...inputContext, series } : inputContext;
     const { detector, ocr, translator, cleaner, letterer } = this.stages;
     const dirs = this.options.readingDirections;
     const hint = page.sourceLang ?? this.options.defaultSourceLang ?? 'ja';
@@ -69,14 +76,41 @@ export class StagedPipeline implements TranslationPipeline {
       .filter((r) => rank.has(r.bubbleId) && r.text.trim() !== '')
       .sort((a, b) => (rank.get(a.bubbleId) ?? 0) - (rank.get(b.bubbleId) ?? 0));
 
-    const translations =
-      ocrResults.length === 0
-        ? []
-        : await translator.translate({
+    const items = ocrResults.map((r) => ({ bubbleId: r.bubbleId, text: r.text, sourceLang: r.sourceLang }));
+    let translations: Translation[] =
+      ocrResults.length === 0 ? [] : await translator.translate({ page, items, context });
+
+    let warnings: SeriesWarning[] | undefined;
+    if (series?.enforce && translations.length > 0) {
+      const sourceById = new Map(items.map((i) => [i.bubbleId, i]));
+      const enforced = await series.enforce({
+        targetLang: context.targetLang,
+        items: translations.flatMap((t) => {
+          const src = sourceById.get(t.bubbleId);
+          return src === undefined ? [] : [{ id: t.bubbleId, source: src.text, target: t.text }];
+        }),
+        retranslate: async (ids, hints) => {
+          const wanted = new Set(ids);
+          // Le traducteur reçoit les termes verrouillés comme glossaire prioritaire.
+          const forced: SeriesMemory = {
+            recall: async (q) => {
+              const base = await series.recall(q);
+              const known = new Set(hints.map((h) => h.source.toLowerCase()));
+              return [...hints, ...base.filter((b) => !known.has(b.source.toLowerCase()))];
+            },
+          };
+          const fresh = await translator.translate({
             page,
-            items: ocrResults.map((r) => ({ bubbleId: r.bubbleId, text: r.text, sourceLang: r.sourceLang })),
-            context,
+            items: items.filter((i) => wanted.has(i.bubbleId)),
+            context: { ...context, series: forced },
           });
+          return fresh.map((t) => ({ id: t.bubbleId, text: t.text }));
+        },
+      });
+      const fixed = new Map(enforced.items.map((i) => [i.id, i.target]));
+      translations = translations.map((t) => ({ ...t, text: fixed.get(t.bubbleId) ?? t.text }));
+      warnings = enforced.warnings;
+    }
 
     const cleaned = await cleaner.clean(page, bubbles);
     const byId = new Map(bubbles.map((b) => [b.id, b]));
@@ -86,7 +120,14 @@ export class StagedPipeline implements TranslationPipeline {
     });
     const output = await letterer.letter(cleaned, placements);
 
-    return { pageIndex: page.index, bubbles, ocr: ocrResults, translations, output };
+    return {
+      pageIndex: page.index,
+      bubbles,
+      ocr: ocrResults,
+      translations,
+      output,
+      ...(warnings ? { warnings } : {}),
+    };
   }
 
   async processChapter(

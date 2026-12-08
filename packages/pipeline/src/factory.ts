@@ -29,6 +29,7 @@ export function createPipeline(config: PipelineConfig = {}): TranslationPipeline
   const options: PipelineOptions = {
     ...(config.defaultSourceLang ? { defaultSourceLang: config.defaultSourceLang } : {}),
     ...(config.readingDirections ? { readingDirections: config.readingDirections } : {}),
+    ...(config.series ? { series: config.series } : {}),
   };
 
   if (!useReal) {
