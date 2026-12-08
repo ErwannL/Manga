@@ -1,0 +1,280 @@
+import { bubbleSchema } from '@manga/shared';
+import { z } from 'zod';
+import { base64ToBlob } from '../image-capture.js';
+import type { FetchImageReply } from '../messages.js';
+import { renderPage } from './canvas-surface.js';
+import { clearEdits, loadEdits, saveEdits } from './storage.js';
+import { boxToPx, docFromApi, History, normalizeFontSize, setBoxPx, updateBubble } from './state.js';
+import type { EditBubble, EditDoc } from './state.js';
+
+const sessionSchema = z.object({ imageUrl: z.string(), bubbles: z.array(bubbleSchema) });
+
+const $ = <T extends HTMLElement>(id: string): T => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`élément #${id} manquant`);
+  return el as T;
+};
+
+const canvas = $<HTMLCanvasElement>('preview');
+const selection = $('selection');
+const list = $<HTMLOListElement>('bubble-list');
+const statusEl = $('status');
+const undoBtn = $<HTMLButtonElement>('undo');
+const redoBtn = $<HTMLButtonElement>('redo');
+const resetBtn = $<HTMLButtonElement>('reset');
+const exportBtn = $<HTMLButtonElement>('export');
+
+function setStatus(text: string, error = false): void {
+  statusEl.textContent = text;
+  statusEl.classList.toggle('error', error);
+}
+
+/** Télécharge l'image : data: directement, http(s) via le service worker (évite un canvas « tainted »). */
+async function fetchImageBlob(url: string): Promise<Blob> {
+  if (url.startsWith('data:')) return (await fetch(url)).blob();
+  const reply = (await chrome.runtime.sendMessage({ type: 'fetch-image', url })) as FetchImageReply | undefined;
+  if (!reply?.ok) throw new Error(reply?.message ?? "Téléchargement de l'image impossible");
+  return base64ToBlob(reply.data, reply.mimeType);
+}
+
+function decodeImage(blob: Blob): Promise<HTMLImageElement> {
+  const objectUrl = URL.createObjectURL(blob);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Image illisible"));
+    img.src = objectUrl;
+  });
+}
+
+function fileName(imageUrl: string): string {
+  try {
+    const last = new URL(imageUrl).pathname.split('/').filter(Boolean).pop() ?? '';
+    const base = last.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_');
+    return `${base || 'page'}-localise.png`;
+  } catch {
+    return 'page-localise.png';
+  }
+}
+
+interface Controls {
+  fieldset: HTMLFieldSetElement;
+  text: HTMLTextAreaElement;
+  x: HTMLInputElement;
+  y: HTMLInputElement;
+  width: HTMLInputElement;
+  height: HTMLInputElement;
+  font: HTMLInputElement;
+}
+
+async function main(): Promise<void> {
+  const id = new URLSearchParams(location.search).get('id');
+  if (!id) return setStatus("Aucune page à éditer : lancez l'éditeur depuis l'overlay de traduction.", true);
+  const stored = (await chrome.storage.session.get(`editor:${id}`))[`editor:${id}`] as unknown;
+  const session = sessionSchema.safeParse(stored);
+  if (!session.success) return setStatus('Session expirée : relancez le mode éditeur depuis la page.', true);
+  const { imageUrl } = session.data;
+
+  setStatus("Chargement de l'image…");
+  let image: HTMLImageElement;
+  try {
+    image = await decodeImage(await fetchImageBlob(imageUrl));
+  } catch (e) {
+    return setStatus(e instanceof Error ? e.message : "Chargement de l'image impossible", true);
+  }
+  const size = { width: image.naturalWidth, height: image.naturalHeight };
+  canvas.width = size.width;
+  canvas.height = size.height;
+
+  const original = docFromApi(session.data.bubbles);
+  const saved = await loadEdits(imageUrl);
+  // Les corrections locales ne valent que si elles décrivent le même nombre de bulles.
+  const initial = saved && saved.bubbles.length === original.bubbles.length ? saved : original;
+  const history = new History<EditDoc>(initial);
+  const controls = new Map<string, Controls>();
+  let selected: string | undefined;
+
+  const drawSelection = (): void => {
+    const b = history.present.bubbles.find((x) => x.id === selected);
+    selection.hidden = !b;
+    if (!b) return;
+    selection.style.left = `${b.bbox.x * 100}%`;
+    selection.style.top = `${b.bbox.y * 100}%`;
+    selection.style.width = `${b.bbox.w * 100}%`;
+    selection.style.height = `${b.bbox.h * 100}%`;
+  };
+
+  let raf = 0;
+  let saveTimer = 0;
+  const redraw = (): void => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      renderPage(canvas, image, history.present);
+      drawSelection();
+    });
+  };
+  const persist = (): void => {
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => void saveEdits(imageUrl, history.present), 250);
+  };
+  const syncButtons = (): void => {
+    undoBtn.disabled = !history.canUndo;
+    redoBtn.disabled = !history.canRedo;
+  };
+  const syncFields = (): void => {
+    for (const b of history.present.bubbles) {
+      const c = controls.get(b.id);
+      if (!c) continue;
+      const px = boxToPx(b.bbox, size);
+      c.text.value = b.text;
+      c.x.value = String(px.x);
+      c.y.value = String(px.y);
+      c.width.value = String(px.width);
+      c.height.value = String(px.height);
+      c.font.value = String(b.fontSize ?? 0);
+    }
+  };
+  const commit = (next: EditDoc, key: string): void => {
+    history.commit(next, key);
+    syncButtons();
+    redraw();
+    persist();
+  };
+  const jump = (done: boolean, message: string): void => {
+    if (!done) return;
+    syncFields();
+    syncButtons();
+    redraw();
+    persist();
+    setStatus(message);
+  };
+
+  const makeField = (
+    parent: HTMLElement,
+    labelText: string,
+    input: HTMLInputElement | HTMLTextAreaElement,
+    inputId: string,
+  ): void => {
+    const label = document.createElement('label');
+    label.htmlFor = inputId;
+    label.textContent = labelText;
+    input.id = inputId;
+    parent.append(label, input);
+  };
+  const numberInput = (min: number, max: number): HTMLInputElement => {
+    const el = document.createElement('input');
+    el.type = 'number';
+    el.min = String(min);
+    el.max = String(max);
+    el.step = '1';
+    return el;
+  };
+
+  history.present.bubbles.forEach((b: EditBubble, i: number) => {
+    const li = document.createElement('li');
+    const fieldset = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = `Bulle ${i + 1}`;
+    const source = document.createElement('p');
+    source.className = 'source';
+    source.textContent = `Texte d'origine : ${b.sourceText || '(vide)'}`;
+    const text = document.createElement('textarea');
+    text.lang = 'fr';
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    const x = numberInput(0, size.width);
+    const y = numberInput(0, size.height);
+    const width = numberInput(1, size.width);
+    const height = numberInput(1, size.height);
+    const font = numberInput(0, 200);
+    fieldset.append(legend, source);
+    makeField(fieldset, 'Texte traduit', text, `t-${b.id}`);
+    fieldset.append(grid);
+    makeField(grid, 'X (px)', x, `x-${b.id}`);
+    makeField(grid, 'Y (px)', y, `y-${b.id}`);
+    makeField(grid, 'Largeur (px)', width, `w-${b.id}`);
+    makeField(grid, 'Hauteur (px)', height, `h-${b.id}`);
+    makeField(grid, 'Police (px, 0 = auto)', font, `f-${b.id}`);
+    li.append(fieldset);
+    list.append(li);
+    controls.set(b.id, { fieldset, text, x, y, width, height, font });
+
+    const select = (): void => {
+      selected = b.id;
+      for (const [cid, c] of controls) c.fieldset.classList.toggle('current', cid === selected);
+      drawSelection();
+    };
+    fieldset.addEventListener('focusin', select);
+    fieldset.addEventListener('change', () => history.seal());
+
+    text.addEventListener('input', () => commit(updateBubble(history.present, b.id, { text: text.value }), `${b.id}:text`));
+    font.addEventListener('input', () => {
+      if (font.value === '') return;
+      commit(updateBubble(history.present, b.id, { fontSize: normalizeFontSize(Number(font.value)) }), `${b.id}:font`);
+    });
+    const box = (field: 'x' | 'y' | 'width' | 'height', el: HTMLInputElement) =>
+      el.addEventListener('input', () => {
+        if (el.value === '' || !Number.isFinite(Number(el.value))) return;
+        commit(setBoxPx(history.present, b.id, { [field]: Number(el.value) }, size), `${b.id}:${field}`);
+      });
+    box('x', x);
+    box('y', y);
+    box('width', width);
+    box('height', height);
+    // Après une saisie hors limites, on réaffiche la valeur bornée.
+    fieldset.addEventListener('focusout', () => syncFields());
+  });
+
+  undoBtn.addEventListener('click', () => jump(history.undo(), 'Modification annulée'));
+  redoBtn.addEventListener('click', () => jump(history.redo(), 'Modification rétablie'));
+  resetBtn.addEventListener('click', () => {
+    history.seal();
+    history.commit(original, 'reset');
+    history.seal();
+    void clearEdits(imageUrl);
+    syncFields();
+    syncButtons();
+    redraw();
+    setStatus("Traduction d'origine rétablie (annulable)");
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      jump(history.undo(), 'Modification annulée');
+    } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+      e.preventDefault();
+      jump(history.redo(), 'Modification rétablie');
+    }
+  });
+
+  exportBtn.addEventListener('click', () => {
+    exportBtn.disabled = true;
+    // Rendu frais et synchrone, puis encodage PNG de la page entière à la taille de l'image d'origine.
+    renderPage(canvas, image, history.present);
+    canvas.toBlob((blob) => {
+      exportBtn.disabled = false;
+      if (!blob) return setStatus("L'export PNG a échoué", true);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName(imageUrl);
+      document.body.append(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setStatus(`PNG exporté (${size.width} × ${size.height} px)`);
+    }, 'image/png');
+  });
+
+  syncFields();
+  syncButtons();
+  renderPage(canvas, image, history.present);
+  exportBtn.disabled = false;
+  const n = history.present.bubbles.length;
+  setStatus(n === 0 ? 'Aucune bulle à éditer' : `${n} bulle${n > 1 ? 's' : ''} à éditer`);
+}
+
+main().catch((e: unknown) => setStatus(e instanceof Error ? e.message : 'Erreur inattendue', true));

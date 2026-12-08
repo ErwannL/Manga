@@ -1,4 +1,6 @@
 import type { ImageMimeType } from '@manga/shared';
+import { bubbleSchema } from '@manga/shared';
+import { z } from 'zod';
 import { ApiClient, ApiError } from './api-client.js';
 import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateReply } from './messages.js';
 import { getSettings, getToken } from './settings.js';
@@ -59,6 +61,20 @@ async function fetchImage(url: string): Promise<FetchImageReply> {
   }
 }
 
+const openEditorSchema = z.object({ imageUrl: z.string().min(1).max(8192), bubbles: z.array(bubbleSchema).max(200) });
+
+/** Mode éditeur : les données transitent par chrome.storage.session, l'éditeur est une page de l'extension. */
+async function openEditor(raw: unknown): Promise<SimpleReply> {
+  const parsed = openEditorSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, message: 'Données invalides' };
+  const { imageUrl } = parsed.data;
+  if (!/^(https?|data):/i.test(imageUrl)) return { ok: false, message: 'Image non supportée dans le mode éditeur' };
+  const id = crypto.randomUUID();
+  await chrome.storage.session.set({ [`editor:${id}`]: parsed.data });
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`editor.html?id=${id}`) });
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: unknown) => void) => {
   if (sender.id !== chrome.runtime.id) return false;
   const fromExtensionPage = sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`) === true;
@@ -79,8 +95,15 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: un
       void translate(msg.image).then(sendResponse);
       return true;
     case 'fetch-image':
-      if (!sender.tab || fromExtensionPage) return false;
+      // Content scripts (repli CORS) et page de l'éditeur (onglet de l'extension).
+      if (!sender.tab) return false;
       void fetchImage(msg.url).then(sendResponse);
+      return true;
+    case 'open-editor':
+      if (!sender.tab || fromExtensionPage) return false;
+      void openEditor(msg)
+        .then(sendResponse)
+        .catch(() => sendResponse({ ok: false, message: "Impossible d'ouvrir l'éditeur" } satisfies SimpleReply));
       return true;
     default:
       return false;

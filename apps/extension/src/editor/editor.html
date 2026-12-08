@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mode éditeur - Manga</title>
+    <link rel="stylesheet" href="editor.css" />
+  </head>
+  <body>
+    <header class="top">
+      <h1>Mode éditeur</h1>
+      <div class="actions" role="toolbar" aria-label="Actions de l'éditeur">
+        <button type="button" id="undo" aria-keyshortcuts="Control+Z" disabled>Annuler</button>
+        <button type="button" id="redo" aria-keyshortcuts="Control+Y Control+Shift+Z" disabled>Rétablir</button>
+        <button type="button" id="reset" class="secondary">Rétablir la traduction d'origine</button>
+        <button type="button" id="export" class="primary" disabled>Exporter en PNG</button>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+    </header>
+    <main class="layout">
+      <section class="preview" aria-labelledby="preview-title">
+        <h2 id="preview-title">Aperçu de la page localisée</h2>
+        <div class="stage">
+          <canvas id="preview" role="img" aria-label="Aperçu de la page localisée" width="1" height="1"></canvas>
+          <div id="selection" class="selection" hidden></div>
+        </div>
+      </section>
+      <section class="bubbles" aria-labelledby="bubbles-title">
+        <h2 id="bubbles-title">Bulles</h2>
+        <p class="hint">Raccourcis : Ctrl+Z annuler, Ctrl+Y rétablir. Les corrections sont enregistrées localement pour cette image.</p>
+        <ol id="bubble-list"></ol>
+      </section>
+    </main>
+    <script src="editor.js"></script>
+  </body>
+</html>

@@ -14,11 +14,14 @@ const common = { bundle: true, target: 'chrome110', tsconfig: `${root}tsconfig.j
 await build({ ...common, entryPoints: [`${root}src/background.ts`], outfile: `${dist}/background.js`, format: 'esm' });
 // Le content script est injecté comme script classique : IIFE obligatoire.
 await build({ ...common, entryPoints: [`${root}src/content.ts`], outfile: `${dist}/content.js`, format: 'iife' });
+await build({ ...common, entryPoints: [`${root}src/editor/editor.ts`], outfile: `${dist}/editor.js`, format: 'iife' });
 await build({ ...common, entryPoints: [`${root}src/popup/popup.ts`], outfile: `${dist}/popup.js`, format: 'iife' });
 
 cpSync(`${root}manifest.json`, `${dist}/manifest.json`);
 cpSync(`${root}src/popup/popup.html`, `${dist}/popup.html`);
 cpSync(`${root}src/popup/popup.css`, `${dist}/popup.css`);
+cpSync(`${root}src/editor/editor.html`, `${dist}/editor.html`);
+cpSync(`${root}src/editor/editor.css`, `${dist}/editor.css`);
 
 // Icônes générées (aucun fichier binaire versionné) : bulle blanche sur carré sombre.
 const crcTable = Array.from({ length: 256 }, (_, n) => {

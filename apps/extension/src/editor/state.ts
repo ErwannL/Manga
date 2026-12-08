@@ -1,0 +1,162 @@
+import type { Bubble } from '@manga/shared';
+import type { RelBox } from '@manga/lettering';
+import { z } from 'zod';
+
+/** Bulle en cours d'édition : bbox relative (0..1), texte corrigeable, taille de police optionnelle. */
+export interface EditBubble {
+  id: string;
+  bbox: RelBox;
+  text: string;
+  sourceText: string;
+  /** null = automatique (la plus grande taille qui tient). */
+  fontSize: number | null;
+}
+
+export interface EditDoc {
+  bubbles: EditBubble[];
+}
+
+export const MIN_BOX_PX = 8;
+export const MAX_FONT_SIZE = 200;
+
+/** Format persisté (chrome.storage.local) : validé à la lecture, car la valeur peut être corrompue. */
+export const storedEditsSchema = z.object({
+  url: z.string(),
+  bubbles: z
+    .array(
+      z.object({
+        id: z.string(),
+        bbox: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }),
+        text: z.string().max(5000),
+        sourceText: z.string().max(5000),
+        fontSize: z.number().min(1).max(MAX_FONT_SIZE).nullable(),
+      }),
+    )
+    .max(200),
+});
+export type StoredEdits = z.infer<typeof storedEditsSchema>;
+
+export function docFromApi(bubbles: readonly Bubble[]): EditDoc {
+  return {
+    bubbles: bubbles.map((b, i) => ({
+      id: `b${i}`,
+      bbox: { ...b.bbox },
+      text: b.translatedText,
+      sourceText: b.sourceText,
+      fontSize: null,
+    })),
+  };
+}
+
+export type BubblePatch = Partial<Pick<EditBubble, 'text' | 'fontSize' | 'bbox'>>;
+
+export function updateBubble(doc: EditDoc, id: string, patch: BubblePatch): EditDoc {
+  return { bubbles: doc.bubbles.map((b) => (b.id === id ? { ...b, ...patch } : b)) };
+}
+
+export interface ImageSize {
+  width: number;
+  height: number;
+}
+
+/** Bbox relative -> pixels de l'image d'origine (entiers). */
+export function boxToPx(box: RelBox, size: ImageSize): { x: number; y: number; width: number; height: number } {
+  return {
+    x: Math.round(box.x * size.width),
+    y: Math.round(box.y * size.height),
+    width: Math.round(box.w * size.width),
+    height: Math.round(box.h * size.height),
+  };
+}
+
+const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, n));
+
+/**
+ * Applique une modification en pixels (champs numériques) : la bbox reste dans l'image et garde
+ * au moins MIN_BOX_PX de côté. Les valeurs non finies sont ignorées.
+ */
+export function setBoxPx(
+  doc: EditDoc,
+  id: string,
+  patch: Partial<{ x: number; y: number; width: number; height: number }>,
+  size: ImageSize,
+): EditDoc {
+  const bubble = doc.bubbles.find((b) => b.id === id);
+  if (!bubble) return doc;
+  const cur = boxToPx(bubble.bbox, size);
+  const num = (v: number | undefined, fallback: number): number => (v !== undefined && Number.isFinite(v) ? Math.round(v) : fallback);
+  const minW = Math.min(MIN_BOX_PX, size.width);
+  const minH = Math.min(MIN_BOX_PX, size.height);
+  const width = clamp(num(patch.width, cur.width), minW, size.width);
+  const height = clamp(num(patch.height, cur.height), minH, size.height);
+  const x = clamp(num(patch.x, cur.x), 0, size.width - width);
+  const y = clamp(num(patch.y, cur.y), 0, size.height - height);
+  return updateBubble(doc, id, { bbox: { x: x / size.width, y: y / size.height, w: width / size.width, h: height / size.height } });
+}
+
+/** Taille de police : entier 1..MAX_FONT_SIZE, ou null (automatique) pour 0 / vide / invalide. */
+export function normalizeFontSize(value: number): number | null {
+  if (!Number.isFinite(value) || value < 1) return null;
+  return Math.min(MAX_FONT_SIZE, Math.round(value));
+}
+
+/**
+ * Historique annuler / rétablir. Des validations successives avec la même `key` (frappes dans un
+ * même champ) sont fusionnées en une seule étape ; `seal()` coupe la fusion (fin de saisie).
+ */
+export class History<T> {
+  private past: T[] = [];
+  private future: T[] = [];
+  private lastKey: string | undefined;
+
+  constructor(
+    private current: T,
+    private readonly limit = 200,
+  ) {}
+
+  get present(): T {
+    return this.current;
+  }
+  get canUndo(): boolean {
+    return this.past.length > 0;
+  }
+  get canRedo(): boolean {
+    return this.future.length > 0;
+  }
+
+  commit(next: T, key?: string): void {
+    if (Object.is(next, this.current)) return;
+    if (key !== undefined && key === this.lastKey && this.past.length > 0) {
+      this.current = next;
+      this.future = [];
+      return;
+    }
+    this.past.push(this.current);
+    if (this.past.length > this.limit) this.past.shift();
+    this.current = next;
+    this.future = [];
+    this.lastKey = key;
+  }
+
+  seal(): void {
+    this.lastKey = undefined;
+  }
+
+  undo(): boolean {
+    const prev = this.past.pop();
+    if (prev === undefined) return false;
+    this.future.push(this.current);
+    this.current = prev;
+    this.lastKey = undefined;
+    return true;
+  }
+
+  redo(): boolean {
+    const next = this.future.pop();
+    if (next === undefined) return false;
+    this.past.push(this.current);
+    this.current = next;
+    this.lastKey = undefined;
+    return true;
+  }
+}

@@ -1,5 +1,5 @@
 import { captureImage } from './image-capture.js';
-import type { ContentMessage, TranslateReply } from './messages.js';
+import type { ContentMessage, OpenEditorMessage, TranslateReply } from './messages.js';
 import { createOverlay } from './overlay.js';
 import type { OverlayController } from './overlay.js';
 import { startSelection } from './selection.js';
@@ -15,7 +15,14 @@ if (!g[GUARD]) {
 
   const translateImage = async (img: HTMLImageElement): Promise<void> => {
     overlays.get(img)?.destroy();
-    const overlay = createOverlay(img, () => overlays.delete(img));
+    const overlay = createOverlay(
+      img,
+      () => overlays.delete(img),
+      (bubbles) => {
+        const message: OpenEditorMessage = { type: 'open-editor', imageUrl: img.currentSrc || img.src, bubbles: [...bubbles] };
+        void chrome.runtime.sendMessage(message);
+      },
+    );
     overlays.set(img, overlay);
     overlay.setStatus('Traduction en cours…');
     try {
