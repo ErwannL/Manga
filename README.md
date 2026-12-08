@@ -71,3 +71,30 @@ npm run pipeline:snapshot -w @manga/pipeline            # fake -> fixtures/resul
 ANTHROPIC_API_KEY=... npm run pipeline:snapshot -w @manga/pipeline   # réel -> fixtures/results/anthropic-fr.json
 ```
 `TARGET_LANG=en` pour traduire vers l'anglais.
+
+## Mémoire de série (`packages/series-memory`, `@manga/series-memory`)
+
+Package autonome (zod + `pg`, aucune dépendance à Fastify ni au pipeline) : fiches personnages, glossaire et expressions récurrentes d'une série, réutilisés à chaque traduction pour garder des termes constants d'un chapitre à l'autre. Conçu pour être réutilisé tel quel hors Manga (Kalyos Localize).
+
+- **Modèle** (zod) : `Series`, `Character` (nom source, nom traduit par langue, alias, genre/pronoms, registre tutoiement/vouvoiement, tics verbaux, notes), `GlossaryEntry` (terme source, traduction par langue, catégorie, `locked`, rendus à proscrire `avoid`, notes), `RecurringExpression`.
+- **Stockage** : interface `SeriesMemoryStore` ; `InMemorySeriesMemoryStore` et `PostgresSeriesMemoryStore` (requêtes paramétrées). Migration idempotente : `packages/series-memory/migrations/001_series_memory.sql`, applicable via `migrateSeriesMemory(pool)`. Pas encore branché dans `apps/api`.
+- **Rappel** : `SeriesMemoryService.recall` renvoie les entrées présentes dans les textes de la page (exact, insensible à la casse, alias de personnages inclus), bornées par `maxEntries` / `maxChars`, termes verrouillés en premier. Il implémente l'interface `SeriesMemory` du pipeline.
+- **Cohérence** : après traduction, `enforce` vérifie que chaque terme du glossaire présent dans la source apparaît sous sa traduction imposée. Terme non verrouillé : avertissement. Terme verrouillé : re-traduction ciblée (via le traducteur) puis, à défaut, remplacement des rendus listés dans `avoid` ; sinon avertissement `unresolved`.
+- **Apprentissage** : `learn(texts)` propose des termes candidats (katakana, noms propres répétés) sans rien enregistrer.
+
+```ts
+import { createPipeline } from '@manga/pipeline';
+import { InMemorySeriesMemoryStore, SeriesMemoryService } from '@manga/series-memory';
+
+const store = new InMemorySeriesMemoryStore();
+await store.upsertSeries({ id: 'my-series', name: 'Ma série', sourceLang: 'ja' });
+await store.upsertGlossaryEntry({
+  seriesId: 'my-series', sourceTerm: '霊力', translations: { fr: 'puissance spirituelle' },
+  locked: true, avoid: { fr: ['énergie spirituelle'] },
+});
+const series = new SeriesMemoryService({ store, seriesId: 'my-series' });
+const pipeline = createPipeline({ series }); // ou processChapter(pages, { series, targetLang })
+// result.warnings : écarts de cohérence détectés/corrigés par page
+```
+
+Critère de fin vérifié par `packages/series-memory/test/criterion.test.ts` : un traducteur volontairement incohérent rend un terme de trois façons sur trois chapitres ; avec la mémoire, le rendu est identique.

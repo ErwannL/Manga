@@ -9,6 +9,7 @@
   "workspaces": [
     "packages/shared",
     "packages/pipeline",
+    "packages/series-memory",
     "apps/api"
   ],
   "scripts": {
