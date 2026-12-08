@@ -1,6 +1,6 @@
 {
   "name": "@manga/series-memory",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Mémoire de série autonome (personnages, glossaire, expressions) — réutilisable hors Manga.",

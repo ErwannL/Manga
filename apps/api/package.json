@@ -17,7 +17,7 @@
     "@fastify/cors": "^11.4.3",
     "@fastify/rate-limit": "^11.3.0",
     "@manga/pipeline": "^0.1.0",
-    "@manga/series-memory": "^0.1.0",
+    "@manga/series-memory": "^1.0.0",
     "@manga/shared": "^0.1.0",
     "@node-rs/argon2": "^2.2.2",
     "fastify": "^5.12.8",
