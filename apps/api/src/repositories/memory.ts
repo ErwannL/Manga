@@ -308,6 +308,10 @@ export class MemoryStore implements Store {
     return this.chapters.filter((c) => c.userId === userId && c.seriesId === seriesId && c.chapterId === chapterId);
   }
 
+  ping(): Promise<void> {
+    return Promise.resolve();
+  }
+
   close(): Promise<void> {
     return Promise.resolve();
   }

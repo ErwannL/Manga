@@ -4,6 +4,12 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Rejoue les en-têtes de vercel.json (CSP, HSTS, cache…) pour tester le site comme en production.
+const vercel = JSON.parse(readFileSync(fileURLToPath(new URL('../vercel.json', import.meta.url)), 'utf8'));
+const headerRules = (vercel.headers ?? []).map((r) => ({ re: new RegExp(`^${r.source}$`), headers: r.headers }));
+const extraHeaders = (path) =>
+  Object.fromEntries(headerRules.filter((r) => r.re.test(path)).flatMap((r) => r.headers.map((h) => [h.key, h.value])));
+
 const root = fileURLToPath(new URL('../dist', import.meta.url));
 const port = Number(process.argv[2] ?? 4321);
 const MIME = {
@@ -13,6 +19,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
   '.xml': 'application/xml',
+  '.zip': 'application/zip',
 };
 
 createServer((req, res) => {
@@ -23,9 +30,9 @@ createServer((req, res) => {
     const file = join(root, c);
     if (!file.startsWith(root)) break;
     if (existsSync(file) && statSync(file).isFile()) {
-      res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+      res.writeHead(200, { ...extraHeaders(path), 'content-type': MIME[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
       return;
     }
   }
-  res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(join(root, '404.html')));
+  res.writeHead(404, { ...extraHeaders(path), 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(join(root, '404.html')));
 }).listen(port, '127.0.0.1');

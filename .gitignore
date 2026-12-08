@@ -11,5 +11,9 @@ coverage/
 test-results/
 playwright-report/
 
+# Archives de l'extension (générées par `npm run package -w @manga/extension`)
+apps/extension/release/
+apps/site/public/downloads/*.zip
+
 # Astro
 .astro/

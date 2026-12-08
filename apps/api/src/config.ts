@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isSslEnforced } from './db/connection.js';
 
 const boolFromString = z
   .enum(['true', 'false'])
@@ -46,6 +47,10 @@ const envSchema = z
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.DATABASE_URL !== undefined, {
     message: 'DATABASE_URL est obligatoire en production (le stockage mémoire est réservé au développement)',
+    path: ['DATABASE_URL'],
+  })
+  .refine((e) => e.NODE_ENV !== 'production' || e.DATABASE_URL === undefined || isSslEnforced(e.DATABASE_URL), {
+    message: 'DATABASE_URL doit contenir sslmode=require (ou verify-full) en production',
     path: ['DATABASE_URL'],
   });
 

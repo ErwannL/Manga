@@ -14,6 +14,7 @@ import { AiCostService } from './services/costs.js';
 import { AuthService } from './services/auth.js';
 import { QuotaService } from './services/quota.js';
 import { SeriesAccess } from './services/access.js';
+import { registerHealthRoutes } from './routes/health.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerPageRoutes } from './routes/pages.js';
@@ -126,6 +127,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     return reply.status(500).send({ error: 'INTERNAL', message: 'Erreur interne' });
   });
 
+  registerHealthRoutes(app);
   registerAuthRoutes(app);
   registerMeRoutes(app);
   registerPageRoutes(app);

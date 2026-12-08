@@ -1,8 +1,9 @@
 // Build de l'extension MV3 vers dist/ (chargeable « unpacked »).
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { buildManifest, parseBuildApiUrl } from './scripts/manifest.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const dist = `${root}dist`;
@@ -10,14 +11,21 @@ const dist = `${root}dist`;
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(`${dist}/icons`, { recursive: true });
 
-const common = { bundle: true, target: 'chrome110', tsconfig: `${root}tsconfig.json`, logLevel: 'warning', legalComments: 'none' };
+// URL d'API de production (build-time) : MANGA_API_URL, sinon PUBLIC_API_URL (même valeur que le site).
+// Absente : développement (http://localhost:3000, manifest source).
+const apiOrigin = parseBuildApiUrl(process.env.MANGA_API_URL || process.env.PUBLIC_API_URL);
+
+const common = {
+  define: { __DEFAULT_API_URL__: JSON.stringify(apiOrigin ?? 'http://localhost:3000') },
+  bundle: true, target: 'chrome110', tsconfig: `${root}tsconfig.json`, logLevel: 'warning', legalComments: 'none' };
 await build({ ...common, entryPoints: [`${root}src/background.ts`], outfile: `${dist}/background.js`, format: 'esm' });
 // Le content script est injecté comme script classique : IIFE obligatoire.
 await build({ ...common, entryPoints: [`${root}src/content.ts`], outfile: `${dist}/content.js`, format: 'iife' });
 await build({ ...common, entryPoints: [`${root}src/editor/editor.ts`], outfile: `${dist}/editor.js`, format: 'iife' });
 await build({ ...common, entryPoints: [`${root}src/popup/popup.ts`], outfile: `${dist}/popup.js`, format: 'iife' });
 
-cpSync(`${root}manifest.json`, `${dist}/manifest.json`);
+const baseManifest = JSON.parse(readFileSync(`${root}manifest.json`, 'utf8'));
+writeFileSync(`${dist}/manifest.json`, `${JSON.stringify(buildManifest(baseManifest, apiOrigin), null, 2)}\n`);
 cpSync(`${root}src/popup/popup.html`, `${dist}/popup.html`);
 cpSync(`${root}src/popup/popup.css`, `${dist}/popup.css`);
 cpSync(`${root}src/editor/editor.html`, `${dist}/editor.html`);

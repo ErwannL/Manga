@@ -1,6 +1,7 @@
 import pg from 'pg';
 import type { AiCostLog, MemberRole, PageStatus, PlanId, SeriesRole, WorkBubble } from '@manga/shared';
 import { PostgresSeriesMemoryStore, type Queryable } from '@manga/series-memory';
+import { poolOptions } from '../db/connection.js';
 import { EmailTakenError } from '../errors.js';
 import type {
   ChapterEntry,
@@ -173,7 +174,10 @@ const UNIQUE_VIOLATION = '23505';
 
 /** Implémentation Postgres : toutes les requêtes sont paramétrées ($1, $2…). */
 export function createPostgresStore(connectionString: string): Store {
-  const pool = new pg.Pool({ connectionString });
+  const pool = new pg.Pool(poolOptions(connectionString));
+  // Neon (et tout Postgres managé) peut couper une connexion inactive : sans écouteur, l'erreur
+  // d'un client idle ferait tomber le processus.
+  pool.on('error', (err) => console.error('pg: erreur sur une connexion inactive :', err.message));
 
   return {
     users: {
@@ -509,6 +513,9 @@ export function createPostgresStore(connectionString: string): Store {
     },
     // Même pool : la mémoire de série partage la connexion (requêtes paramétrées côté package).
     seriesMemory: new PostgresSeriesMemoryStore(pool as unknown as Queryable),
+    ping: async () => {
+      await pool.query('SELECT 1');
+    },
     close: () => pool.end(),
   };
 }

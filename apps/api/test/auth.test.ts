@@ -113,6 +113,6 @@ describe('config', () => {
     const secret = 'y'.repeat(40);
     expect(() => loadConfig({ NODE_ENV: 'production', SESSION_SECRET: secret })).toThrow(/DATABASE_URL/);
     expect(loadConfig({ NODE_ENV: 'development', SESSION_SECRET: secret }).databaseUrl).toBeUndefined();
-    expect(loadConfig({ NODE_ENV: 'production', SESSION_SECRET: secret, DATABASE_URL: 'postgres://h/db' }).cookieSecure).toBe(true);
+    expect(loadConfig({ NODE_ENV: 'production', SESSION_SECRET: secret, DATABASE_URL: 'postgres://h/db?sslmode=require' }).cookieSecure).toBe(true);
   });
 });
