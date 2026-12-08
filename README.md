@@ -63,7 +63,7 @@ Chaque étape est une interface (`BubbleDetector`, `OcrEngine`, `Translator`, `C
 `processChapter(pages, { targetLang })` traite les pages dans l'ordre et transmet les pages déjà traduites comme contexte ;
 `SeriesMemory` est un hook optionnel (implémenté par `SeriesMemoryService` de `@manga/series-memory`, voir plus bas). Le sens de lecture suit la langue
 (ja : droite→gauche ; ko, zh, en : gauche→droite ; surchargeable via `readingDirections`).
-Le nettoyage et le lettrage sont des no-op en v1.
+Le nettoyage et le lettrage sont des no-op par défaut ; `SurfaceCleaner` / `SurfaceLetterer` (adaptateurs opt-in, sur `@manga/lettering`) les remplacent dès qu'on fournit un `RasterBackend` (décodage / ré-encodage de la page).
 
 Fixtures : `packages/pipeline/fixtures/` contient 3 pages générées par le projet (CC0, voir `fixtures/LICENSE.md`,
 régénérables via `npm run fixtures:generate -w @manga/pipeline`).
@@ -94,6 +94,16 @@ Notez l'ID affiché, puis lancez l'API avec `EXTENSION_ORIGINS=chrome-extension:
 **Page de test** : `apps/extension/test-page/index.html` (image SVG générée par le projet, libre de droits, aucun scan), à servir en HTTP local, par ex. `npx http-server apps/extension/test-page` ou `python3 -m http.server -d apps/extension/test-page 8080`, puis ouvrir `http://localhost:8080`. Les bulles renvoyées sont pour l'instant fictives (stub de l'API).
 
 **Tests** : `npm test` (vitest : positionnement de l'overlay, client API avec `fetch` mocké, validation du manifest). E2E Playwright : `npm run e2e` (construit l'extension, lance l'API en mémoire, charge l'extension dans Chromium en mode headless « new », ouvre la page de test et vérifie l'overlay). Prérequis : `npx playwright install chromium` ; avec un Chromium déjà installé : `PW_CHROMIUM_PATH=/chemin/vers/chrome npm run e2e`. Le headless nouveau mode ne demande pas d'écran ; si besoin (autre configuration), préfixer avec `xvfb-run --auto-servernum`. La CI exécute ce job (`e2e-extension`) sous `xvfb-run`.
+
+### Mode éditeur (nettoyage, lettrage, correction manuelle, export PNG)
+
+Après une traduction, le bouton **Mode éditeur** de l'overlay ouvre un onglet de l'extension (`editor.html`) : aperçu canvas de la page localisée, liste des bulles et bouton **Exporter en PNG**. Tout se fait côté client, sans IA ni serveur, à partir de l'image d'origine et des bulles (bbox relatives) déjà renvoyées par l'API ; l'API n'est pas modifiée.
+
+- **Rendu** : le cœur est dans `packages/lettering` (`@manga/lettering`, pur TypeScript, sans DOM ni dépendance, testable) : couleur de fond dominante échantillonnée sur le bord de la bulle (seaux de couleur, marge intérieure pour garder le contour), remplissage de la bbox, retours à la ligne (césure des mots trop longs et du texte sans espaces), plus grande taille de police qui tient (recherche binaire, `measureText` injecté), centrage vertical, texte noir ou blanc selon le fond. L'extension fournit une `Surface` canvas 2D ; le pipeline expose `SurfaceCleaner` / `SurfaceLetterer` (implémentations de `Cleaner` / `Letterer`, opt-in, `NoopCleaner` / `NoopLetterer` restent par défaut) qui utilisent le même cœur via un `RasterBackend`.
+- **Édition** : texte traduit modifiable, taille de police par bulle (0 = automatique), position et taille de la bbox par champs numériques (pixels de l'image d'origine), annuler / rétablir (boutons, Ctrl+Z, Ctrl+Y ou Ctrl+Maj+Z), « Rétablir la traduction d'origine ». Navigation clavier complète, contrastes AA, annonces `aria-live`.
+- **Export** : `canvas.toBlob` puis téléchargement par lien `download` (aucune permission ajoutée) ; le PNG a les dimensions de l'image d'origine. L'image est récupérée par le service worker (`fetch` → blob → image), ce qui évite un canvas « tainted » sur une image cross-origin ; les hôtes https restent soumis aux permissions d'hôte optionnelles.
+- **Persistance locale** : les corrections sont stockées dans `chrome.storage.local`, clé `edits:<SHA-256 de l'URL de l'image>`, et rechargées à la prochaine ouverture de l'éditeur sur la même image.
+- **Limites** : le nettoyage est rectangulaire (une bulle aux coins arrondis dont la bbox est exactement celle du contour peut voir ses coins éclaircis) ; pas de texte vertical ; pas de glisser-déposer des bbox (champs numériques) ; les images `blob:` d'une autre origine ne sont pas éditables.
 
 ## Mémoire de série (`packages/series-memory`, `@manga/series-memory`)
 
