@@ -1,4 +1,4 @@
-import type { ImageMimeType, TranslatePageResponse } from '@manga/shared';
+import type { Bubble, ImageMimeType, TranslatePageResponse } from '@manga/shared';
 
 /** Popup (ou menu) -> service worker. */
 export interface StartSelectionMessage {
@@ -18,7 +18,14 @@ export interface FetchImageMessage {
   url: string;
 }
 
-export type BackgroundMessage = StartSelectionMessage | TranslateMessage | FetchImageMessage;
+/** Content script -> service worker : ouvrir le mode éditeur (onglet de l'extension) sur cette image et ces bulles. */
+export interface OpenEditorMessage {
+  type: 'open-editor';
+  imageUrl: string;
+  bubbles: Bubble[];
+}
+
+export type BackgroundMessage = StartSelectionMessage | TranslateMessage | FetchImageMessage | OpenEditorMessage;
 
 /** Service worker -> content script. */
 export type ContentMessage = { type: 'start-selection' } | { type: 'translate-image'; srcUrl: string };

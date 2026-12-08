@@ -1,0 +1,105 @@
+import { sampleBackground, textColorFor } from './background.js';
+import { inset, relToPx } from './geometry.js';
+import { fitText } from './fit.js';
+import type { FitResult } from './fit.js';
+import type { PxRect, RelBox, Rgb, Surface } from './types.js';
+
+export interface RenderOptions {
+  /** Marge (px) entre la bbox et la zone effacée, pour préserver le contour de la bulle. Défaut : 4 % du petit côté (2 à 8 px). */
+  margin?: number;
+  /** Marge intérieure (px) entre la zone effacée et le texte. Défaut : 6 % du petit côté (2 px minimum). */
+  padding?: number;
+  minFont?: number;
+  maxFont?: number;
+  lineHeight?: number;
+  /** Couleur du texte ; par défaut noir ou blanc selon le fond. */
+  textColor?: Rgb;
+}
+
+export interface BubbleSpec {
+  bbox: RelBox;
+  text: string;
+  /** Taille de police imposée (px) ; sinon la plus grande qui tient. */
+  fontSize?: number | null;
+}
+
+export interface BubblePlan {
+  /** Zone remplie par le nettoyage (px). */
+  cleanRect: PxRect;
+  /** Zone disponible pour le texte (px). */
+  textRect: PxRect;
+  background: Rgb;
+}
+
+export interface BubbleReport extends BubblePlan {
+  fit: FitResult;
+}
+
+const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, n));
+
+/** Zones de nettoyage et de texte d'une bulle, ou undefined si la bbox est vide. */
+export function planBubble(surface: Surface, bbox: RelBox, options: RenderOptions = {}): BubblePlan | undefined {
+  const box = relToPx(bbox, surface.width, surface.height);
+  if (!box) return undefined;
+  const small = Math.min(box.width, box.height);
+  const margin = options.margin ?? clamp(Math.round(small * 0.04), 2, 8);
+  const cleanRect = inset(box, margin);
+  const padding = options.padding ?? Math.max(2, Math.round(small * 0.06));
+  const textRect = inset(cleanRect, padding);
+  // Échantillon : le bord de la zone effacée, donc le fond de la bulle (le texte est au centre).
+  const background = sampleBackground(surface.getPixels(cleanRect), { inset: 0, band: 3 });
+  return { cleanRect, textRect, background };
+}
+
+/** Efface le texte d'origine : remplit chaque zone par la couleur de fond dominante de son bord. */
+export function cleanBubbles(surface: Surface, boxes: readonly RelBox[], options: RenderOptions = {}): BubblePlan[] {
+  // Tous les échantillons avant tout remplissage, pour que des bulles voisines ne se contaminent pas.
+  const plans = boxes.map((b) => planBubble(surface, b, options));
+  const done: BubblePlan[] = [];
+  for (const plan of plans) {
+    if (!plan) continue;
+    surface.fillRect(plan.cleanRect, plan.background);
+    done.push(plan);
+  }
+  return done;
+}
+
+/** Dessine le texte de chaque bulle, centré, à la plus grande taille qui tient. */
+export function letterBubbles(
+  surface: Surface,
+  specs: readonly BubbleSpec[],
+  options: RenderOptions = {},
+  plans?: ReadonlyArray<BubblePlan | undefined>,
+): BubbleReport[] {
+  const reports: BubbleReport[] = [];
+  specs.forEach((spec, i) => {
+    const plan = plans?.[i] ?? planBubble(surface, spec.bbox, options);
+    if (!plan || spec.text.trim() === '') return;
+    const { textRect } = plan;
+    const fit = fitText({
+      text: spec.text,
+      width: textRect.width,
+      height: textRect.height,
+      measureText: (t, px) => surface.measureText(t, px),
+      ...(options.minFont !== undefined ? { minFont: options.minFont } : {}),
+      ...(options.maxFont !== undefined ? { maxFont: options.maxFont } : {}),
+      ...(options.lineHeight !== undefined ? { lineHeight: options.lineHeight } : {}),
+      ...(spec.fontSize ? { fontSize: spec.fontSize } : {}),
+    });
+    const color = options.textColor ?? textColorFor(plan.background);
+    const centerX = textRect.x + textRect.width / 2;
+    const top = textRect.y + fit.offsetY;
+    fit.lines.forEach((line, n) => {
+      surface.drawText(line, centerX, top + n * fit.lineHeightPx, fit.fontSize, color);
+    });
+    reports.push({ ...plan, fit });
+  });
+  return reports;
+}
+
+/** Page localisée : nettoyage de toutes les bulles puis lettrage. */
+export function renderLocalizedPage(surface: Surface, specs: readonly BubbleSpec[], options: RenderOptions = {}): BubbleReport[] {
+  const plans = specs.map((s) => planBubble(surface, s.bbox, options));
+  for (const plan of plans) if (plan) surface.fillRect(plan.cleanRect, plan.background);
+  return letterBubbles(surface, specs, options, plans);
+}

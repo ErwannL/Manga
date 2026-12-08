@@ -20,7 +20,8 @@ const STYLE = `
   font: 600 12px/1.2 system-ui, sans-serif; color: #ffffff; background: #1a1a1a;
   border: 2px solid #ffffff; border-radius: 6px; padding: 4px 8px; cursor: pointer;
 }
-.toolbar button:hover { background: #333333; }
+.toolbar button:hover:not(:disabled) { background: #333333; }
+.toolbar button:disabled { color: #d0d0d0; border-color: #8a8a8a; cursor: not-allowed; }
 .toolbar button:focus-visible { outline: 3px solid #ffd400; outline-offset: 1px; }
 .status { font: 600 12px/1.2 system-ui, sans-serif; color: #ffffff; background: #1a1a1a; padding: 4px 8px; border-radius: 6px; }
 .status:empty { display: none; }
@@ -33,7 +34,11 @@ export interface OverlayController {
 }
 
 /** Overlay positionné sur une image, isolé dans un Shadow DOM, recalculé au scroll/resize. */
-export function createOverlay(img: HTMLImageElement, onClose?: () => void): OverlayController {
+export function createOverlay(
+  img: HTMLImageElement,
+  onClose?: () => void,
+  onEdit?: (bubbles: readonly Bubble[]) => void,
+): OverlayController {
   const host = document.createElement('div');
   host.setAttribute(OVERLAY_HOST_ATTR, '');
   host.style.cssText = 'all: initial; position: fixed; z-index: 2147483646; pointer-events: none; display: none;';
@@ -54,11 +59,16 @@ export function createOverlay(img: HTMLImageElement, onClose?: () => void): Over
   status.setAttribute('role', 'status');
   const toggle = document.createElement('button');
   toggle.type = 'button';
+  const editBtn = document.createElement('button');
+  editBtn.type = 'button';
+  editBtn.textContent = 'Mode éditeur';
+  editBtn.setAttribute('aria-label', "Ouvrir le mode éditeur pour corriger et exporter la page");
+  editBtn.disabled = true;
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.textContent = 'Fermer';
   closeBtn.setAttribute('aria-label', 'Fermer la traduction');
-  toolbar.append(status, toggle, closeBtn);
+  toolbar.append(status, toggle, editBtn, closeBtn);
   frame.append(bubbleLayer, toolbar);
   root.append(style, frame);
   document.documentElement.append(host);
@@ -78,6 +88,7 @@ export function createOverlay(img: HTMLImageElement, onClose?: () => void): Over
     hidden = !hidden;
     syncToggle();
   });
+  editBtn.addEventListener('click', () => onEdit?.(bubbles));
   closeBtn.addEventListener('click', () => {
     destroy();
     onClose?.();
@@ -144,6 +155,7 @@ export function createOverlay(img: HTMLImageElement, onClose?: () => void): Over
   return {
     setBubbles(next) {
       bubbles = next;
+      editBtn.disabled = next.length === 0;
       lastKey = '';
       schedule();
     },

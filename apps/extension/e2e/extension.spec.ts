@@ -229,6 +229,108 @@ test.describe.serial('extension MV3', () => {
     await page.close();
   });
 
+  test('mode éditeur : correction manuelle, annuler / rétablir, export PNG de la page localisée', async () => {
+    const page = await context.newPage();
+    await page.goto(pageUrl);
+    const srcUrl = await page.locator('#manga-page').evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(pageUrl);
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+    await expect(page.locator('[data-manga-overlay] .bubble')).toHaveCount(2);
+
+    const editBtn = page.locator('[data-manga-overlay] button', { hasText: 'Mode éditeur' });
+    await expect(editBtn).toBeEnabled();
+    const [editor] = await Promise.all([context.waitForEvent('page'), editBtn.click()]);
+    await expect(editor.locator('#export')).toBeEnabled();
+    const fieldsets = editor.locator('#bubble-list fieldset');
+    await expect(fieldsets).toHaveCount(2);
+    const text0 = editor.locator('#t-b0');
+    await expect(text0).toHaveValue('Traduction de test 1');
+
+    // Correction manuelle + annuler / rétablir (clavier).
+    await text0.fill('Texte corrigé à la main');
+    await expect(editor.locator('#undo')).toBeEnabled();
+    await editor.keyboard.press('Control+z');
+    await expect(text0).toHaveValue('Traduction de test 1');
+    await editor.keyboard.press('Control+y');
+    await expect(text0).toHaveValue('Texte corrigé à la main');
+    // Taille de police et bbox par champs numériques.
+    await editor.locator('#f-b0').fill('30');
+    await editor.locator('#x-b0').fill('70');
+    await expect(editor.locator('#selection')).toBeVisible();
+
+    const saveDownload = async (): Promise<Buffer> => {
+      const [download] = await Promise.all([editor.waitForEvent('download'), editor.locator('#export').click()]);
+      expect(download.suggestedFilename()).toMatch(/\.png$/);
+      const path = await download.path();
+      return readFileSync(path);
+    };
+    const png = await saveDownload();
+    expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(png.readUInt32BE(16)).toBe(800); // IHDR : dimensions de l'image d'origine
+    expect(png.readUInt32BE(20)).toBe(1200);
+    expect(png.length).toBeGreaterThan(2000);
+
+    // Annule la correction de texte, ré-exporte : la zone de la bulle 1 doit changer.
+    await editor.locator('#undo').click(); // x
+    await editor.locator('#undo').click(); // police
+    await editor.locator('#undo').click(); // texte
+    await expect(text0).toHaveValue('Traduction de test 1');
+    const pngBefore = await saveDownload();
+
+    const toDataUrl = (b: Buffer): string => `data:image/png;base64,${b.toString('base64')}`;
+    const diff = (a: string, b: string, rect: { x: number; y: number; w: number; h: number }): Promise<number> =>
+      page.evaluate(
+        async ({ a, b, rect }) => {
+          const load = (src: string) =>
+            new Promise<HTMLImageElement>((res, rej) => {
+              const i = new Image();
+              i.onload = () => res(i);
+              i.onerror = () => rej(new Error('image'));
+              i.src = src;
+            });
+          const pixels = async (src: string) => {
+            const i = await load(src);
+            const c = document.createElement('canvas');
+            c.width = i.naturalWidth;
+            c.height = i.naturalHeight;
+            const ctx = c.getContext('2d')!;
+            ctx.drawImage(i, 0, 0);
+            return ctx.getImageData(rect.x, rect.y, rect.w, rect.h).data;
+          };
+          const [pa, pb] = await Promise.all([pixels(a), pixels(b)]);
+          let n = 0;
+          for (let k = 0; k < pa.length; k += 4) if (Math.abs(pa[k]! - pb[k]!) > 40) n++;
+          return n;
+        },
+        { a, b, rect },
+      );
+
+    const bubble1 = { x: 64, y: 72, w: 272, h: 216 };
+    const character = { x: 470, y: 240, w: 180, h: 180 }; // hors bulles : doit rester identique
+    const original = new URL('manga-page.svg', pageUrl).href;
+    // Nettoyage + lettrage : la bulle diffère de l'original, le reste de la page est intact.
+    expect(await diff(toDataUrl(pngBefore), original, bubble1)).toBeGreaterThan(500);
+    expect(await diff(toDataUrl(pngBefore), original, character)).toBe(0);
+    // La correction manuelle (texte, police, position) change le rendu de la bulle.
+    expect(await diff(toDataUrl(png), toDataUrl(pngBefore), bubble1)).toBeGreaterThan(200);
+
+    // Les corrections sont conservées localement : on rétablit puis on recharge l'éditeur.
+    await editor.locator('#redo').click();
+    await expect(text0).toHaveValue('Texte corrigé à la main');
+    await editor.waitForTimeout(500);
+    await editor.reload();
+    await expect(editor.locator('#t-b0')).toHaveValue('Texte corrigé à la main');
+    await expect(editor.locator('#f-b0')).toHaveValue('0');
+    await editor.close();
+    await page.close();
+  });
+
   test('sans connexion, l’overlay affiche un message au lieu d’échouer silencieusement', async () => {
     const popup = await openPopup();
     await popup.locator('#logout').click();

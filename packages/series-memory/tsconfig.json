@@ -5,6 +5,7 @@
     "types": ["node"],
     "paths": {
       "@manga/shared": ["../../packages/shared/src/index.ts"],
+      "@manga/lettering": ["../../packages/lettering/src/index.ts"],
       "@manga/pipeline": ["../../packages/pipeline/src/index.ts"]
     }
   },

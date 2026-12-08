@@ -21,7 +21,7 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-function base64ToBlob(data: string, mimeType: string): Blob {
+export function base64ToBlob(data: string, mimeType: string): Blob {
   const bin = atob(data);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
