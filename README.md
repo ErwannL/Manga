@@ -22,7 +22,8 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 | Variable | Défaut | Rôle |
 |---|---|---|
 | `SESSION_SECRET` | requis (32+ car.) | signature des cookies de session |
-| `DATABASE_URL` | absent | Postgres ; obligatoire si `NODE_ENV=production` |
+| `DATABASE_URL` | absent | Postgres ; obligatoire si `NODE_ENV=production`, avec `sslmode=require` (sauf hôte local) |
+| `DATABASE_URL_DIRECT` | absent | optionnelle : URL Postgres **directe** (sans pooler) utilisée par `npm run migrate` si présente ; l'API utilise toujours `DATABASE_URL` (voir « Déploiement ») |
 | `NODE_ENV` | `development` | `development`, `test`, `production` |
 | `HOST` / `PORT` | `127.0.0.1` / `3000` | écoute |
 | `SESSION_TTL_HOURS` | `336` | durée de session |
@@ -161,7 +162,7 @@ Après une traduction, le bouton **Mode éditeur** de l'overlay ouvre un onglet 
 
 ## Mémoire de série (`packages/series-memory`, `@manga/series-memory`)
 
-Package autonome (zod + `pg`, aucune dépendance à Fastify ni au pipeline) : fiches personnages, glossaire et expressions récurrentes d'une série, réutilisés à chaque traduction pour garder des termes constants d'un chapitre à l'autre. Conçu pour être réutilisé tel quel hors Manga (Kalyos Localize).
+Guide d'usage, version et politique de partage avec Kalyos Localize : `packages/series-memory/README.md`. Package autonome (zod + `pg`, aucune dépendance à Fastify ni au pipeline) : fiches personnages, glossaire et expressions récurrentes d'une série, réutilisés à chaque traduction pour garder des termes constants d'un chapitre à l'autre. Conçu pour être réutilisé tel quel hors Manga (Kalyos Localize).
 
 - **Modèle** (zod) : `Series`, `Character` (nom source, nom traduit par langue, alias, genre/pronoms, registre tutoiement/vouvoiement, tics verbaux, notes), `GlossaryEntry` (terme source, traduction par langue, catégorie, `locked`, rendus à proscrire `avoid`, notes), `RecurringExpression`.
 - **Stockage** : interface `SeriesMemoryStore` ; `InMemorySeriesMemoryStore` et `PostgresSeriesMemoryStore` (requêtes paramétrées). Migration idempotente : `packages/series-memory/migrations/001_series_memory.sql`, applicable via `migrateSeriesMemory(pool)`. Branché dans `apps/api` (routes `/series`, `seriesId` de `/pages/translate`).
@@ -211,4 +212,77 @@ Variables de build (lues au `astro build`, publiques car embarquées dans le JS 
 
 Tarifs : les plans et packs sont lus dans `@manga/shared` ; tous les prix affichent « Prix à venir » (aucun prix n'est inventé). Les textes légaux sont des modèles marqués « À valider juridiquement », avec des placeholders `[Raison sociale]`, `[Adresse]`, `[SIRET]`, `[Hébergeur]`… à compléter avant publication.
 
-Déploiement (générique) : publier le contenu de `apps/site/dist` sur n'importe quel hébergement statique (chaque page est un `<dossier>/index.html`, `404.html` à la racine pour la page d'erreur). Aucune configuration propre à un hébergeur. Pour proposer le zip de l'extension, construire `apps/extension` (`npm run build -w @manga/extension`), zipper `apps/extension/dist` et le déposer en `dist/downloads/manga-extension.zip` (ou pointer `PUBLIC_EXTENSION_ZIP_URL`). L'API doit autoriser l'origine du site en CORS avec credentials et un cookie utilisable depuis cette origine (site et API sur le même domaine enregistrable, le cookie de session étant `sameSite: strict`).
+Déploiement de production (Vercel) : voir la section « Déploiement » en fin de document. Déploiement générique : publier le contenu de `apps/site/dist` sur n'importe quel hébergement statique (chaque page est un `<dossier>/index.html`, `404.html` à la racine pour la page d'erreur). Aucune configuration propre à un hébergeur. Pour proposer le zip de l'extension, construire `apps/extension` (`npm run build -w @manga/extension`), zipper `apps/extension/dist` et le déposer en `dist/downloads/manga-extension.zip` (ou pointer `PUBLIC_EXTENSION_ZIP_URL`). L'API doit autoriser l'origine du site en CORS avec credentials et un cookie utilisable depuis cette origine (site et API sur le même domaine enregistrable, le cookie de session étant `sameSite: strict`).
+
+## Déploiement
+
+Architecture de production (régions UE) : **Neon** (Postgres managé, Francfort) ← **Render** (API Fastify, Francfort) ← **Vercel** (site statique) et extension navigateur. Chaque service se connecte lui-même au dépôt GitHub depuis son tableau de bord : **aucun workflow GitHub Actions ne déploie** (la CI reste lint, tests, build). Les secrets ne sont jamais committés : ils se saisissent dans les tableaux de bord.
+
+Fichiers de configuration : `render.yaml` (Blueprint Render), `apps/site/vercel.json` (Vercel), `apps/extension/scripts/package.mjs` (zip).
+
+### 1. Neon (base de données)
+
+1. Créer un projet Neon, région **AWS Europe (Frankfurt)** ; Postgres 16 ou plus.
+2. Dans « Connection details », relever **deux** URL (toutes deux avec `?sslmode=require`) :
+   - **poolée** (hôte `…-pooler…`, PgBouncer en mode transaction) : c'est `DATABASE_URL`, utilisée par l'API (beaucoup de connexions courtes). L'API n'emploie ni instruction préparée nommée ni état de session (son seul verrou, `pg_advisory_xact_lock`, est limité à la transaction) : elle est compatible avec ce mode ;
+   - **directe** (hôte sans `-pooler`) : c'est `DATABASE_URL_DIRECT`, utilisée uniquement par `npm run migrate` (DDL et transactions). Si elle est absente, `migrate` retombe sur `DATABASE_URL`.
+3. SSL obligatoire : en `NODE_ENV=production`, l'API refuse de démarrer si `DATABASE_URL` n'a pas `sslmode=require` (ou `verify-ca` / `verify-full`), sauf hôte local. Le pool `pg` lit `sslmode` dans l'URL ; il ne plante pas si Neon coupe une connexion inactive.
+4. Les migrations sont appliquées automatiquement à chaque déploiement Render (`preDeployCommand`). Pour une base de test : `DATABASE_URL_DIRECT=… npm run migrate -w @manga/api` (après `npm run build`).
+
+### 2. Render (API)
+
+1. Render → New → **Blueprint** → choisir le dépôt GitHub et la branche `main` : Render lit `render.yaml` (service `manga-api`, Node 22, région **Frankfurt**, plan `starter` : `preDeployCommand` n'existe pas sur le plan gratuit).
+2. Saisir les variables `sync: false` demandées (tableau ci-dessous).
+3. Build : `npm ci --include=dev && npm run build -w @manga/shared -w @manga/lettering -w @manga/pipeline -w @manga/series-memory -w @manga/api` (`--include=dev` car `NODE_ENV=production` omettrait TypeScript). Pré-déploiement : `npm run migrate -w @manga/api`. Démarrage : `node apps/api/dist/server.js`. Santé : `GET /health` (200 `{"status":"ok"}` ; 503 `{"status":"unavailable"}` si la base ne répond pas à `SELECT 1` ; aucun détail dans la réponse).
+4. Le serveur écoute sur `PORT` (injecté par Render) et `HOST=0.0.0.0`. Sur `SIGTERM` (chaque déploiement) il arrête d'accepter les requêtes, termine celles en cours, ferme le pool `pg`, puis quitte (garde-fou : 25 s).
+5. Domaine : Render → Settings → Custom Domains → `api.<domaine>` (TLS automatique) ; créer le CNAME indiqué chez le registrar.
+
+| Variable (Render) | Valeur | Secret |
+|---|---|---|
+| `NODE_VERSION` | `22` | non (dans le Blueprint) |
+| `NODE_ENV` | `production` | non (dans le Blueprint) |
+| `HOST` | `0.0.0.0` | non (dans le Blueprint) |
+| `TRUST_PROXY` | `true` : Render est un reverse proxy de confiance (IP réelle pour le rate limiting) | non (dans le Blueprint) |
+| `COOKIE_SECURE` | `true` | non (dans le Blueprint) |
+| `DATABASE_URL` | URL Neon **poolée**, `?sslmode=require` | oui |
+| `DATABASE_URL_DIRECT` | URL Neon **directe**, `?sslmode=require` (migrations) | oui |
+| `SESSION_SECRET` | `openssl rand -base64 48` | oui |
+| `ANTHROPIC_API_KEY` | clé du pipeline ; absente = pipeline factice | oui |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | paiement ; noms à aligner avec la section facturation une fois celle-ci mergée | oui |
+| `SITE_ORIGINS` | `https://<domaine>` (origine du site, sans chemin ni `/` final ; plusieurs séparées par des virgules) | non |
+| `EXTENSION_ORIGINS` | `chrome-extension://<id de 32 lettres>` (voir étape 4) | non |
+
+Les autres variables (`SESSION_TTL_HOURS`, rate limits, `TERMS_VERSION`, `PIPELINE_TIMEOUT_MS`…) ont des valeurs par défaut, voir « Variables d'environnement ».
+
+### 3. Vercel (site vitrine)
+
+1. Vercel → Add New → Project → importer le dépôt. **Root Directory : `apps/site`** ; laisser activée l'option « Include source files outside of the Root Directory » (monorepo npm workspaces). `apps/site/vercel.json` fournit framework `astro`, `installCommand`, `buildCommand` (construit `@manga/shared`, **l'archive de l'extension**, puis le site) et les en-têtes.
+2. Variables d'environnement du projet (Production), lues au build :
+
+| Variable | Valeur |
+|---|---|
+| `PUBLIC_API_URL` | `https://api.<domaine>` (sans slash final) ; **aussi utilisée comme URL d'API de l'extension** empaquetée (à défaut de `MANGA_API_URL`) |
+| `PUBLIC_SITE_URL` | `https://<domaine>` (URL canoniques) |
+| `PUBLIC_CHROME_STORE_URL`, `PUBLIC_EDGE_STORE_URL` | liens des boutiques, une fois les fiches publiées |
+
+3. Domaine : Project → Settings → Domains → `<domaine>` (et `www` en redirection).
+4. En-têtes (`vercel.json`) : CSP stricte (`default-src 'self'`, `script-src 'self'`, pas de script ni de style inline : Astro est configuré en `inlineStylesheets: 'never'` et `assetsInlineLimit: 0`), HSTS 2 ans, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options`, COOP. Les assets `/_astro/*` sont mis en cache un an (`immutable`, noms hachés). Le site est purement statique : la région des fonctions (`fra1`) ne s'applique pas (CDN mondial) ; aucune fonction serverless n'est utilisée.
+5. `connect-src` vaut `'self' https:` pour fonctionner quelle que soit l'URL d'API ; **une fois le domaine connu, restreindre à `'self' https://api.<domaine>`** dans `apps/site/vercel.json` (DÉCISION PROVISOIRE : `vercel.json` est statique et ne peut pas lire `PUBLIC_API_URL`). Les e2e du site rejouent ces en-têtes (`apps/site/e2e/serve.mjs`) et vérifient l'absence de violation CSP.
+
+### 4. Extension
+
+- **Zip** : `npm run package -w @manga/extension` produit `apps/extension/release/manga-extension-<version>.zip` (le contenu de `dist/`, `manifest.json` à la racine). `-- --site` copie aussi l'archive vers `apps/site/public/downloads/manga-extension.zip` (c'est ce que fait le build Vercel). Ces fichiers sont ignorés par git, jamais committés.
+- **URL d'API de production** (variable de build `MANGA_API_URL`, sinon `PUBLIC_API_URL`) : https obligatoire hors localhost, origine sans chemin. Elle devient l'URL par défaut de l'extension **et** l'unique `host_permissions` du manifest (aucune demande de permission à l'installation) ; `http://localhost/*` passe en `optional_host_permissions`, avec `https://*/*` et `http://127.0.0.1/*` (un utilisateur peut toujours changer l'URL dans la popup). Sans variable : build de développement (`http://localhost:3000`) et avertissement.
+- **ID de l'extension** : charger le zip (ou `apps/extension/dist`) dans `chrome://extensions`, relever l'ID (32 lettres), le mettre dans `EXTENSION_ORIGINS` côté Render. L'ID n'est stable que si la clé de l'extension l'est : avec le chargement « unpacked », il dépend du chemin ; l'ID définitif est celui attribué par le Chrome Web Store (ou une clé `key` du manifest, à décider à la publication).
+
+### 5. Checklist de mise en service (Erwann)
+
+- [ ] **Comptes** : Neon, Render, Vercel, Stripe (clés de test d'abord), Anthropic (clé API avec plafond de dépense) ; registrar du nom de domaine.
+- [ ] **Régions UE** : Neon Frankfurt, Render Frankfurt (déjà dans `render.yaml`) ; Vercel : site statique (CDN), pas de fonction.
+- [ ] **Domaines** : `<domaine>` → Vercel, `api.<domaine>` → Render. **Même domaine enregistrable obligatoire** : le cookie de session est `sameSite=strict` et le site appelle l'API en `credentials: 'include'` ; sur deux domaines enregistrables différents, la connexion depuis le site ne fonctionnerait pas.
+- [ ] **Secrets Render** : `DATABASE_URL` (poolée), `DATABASE_URL_DIRECT`, `SESSION_SECRET` (nouveau, jamais celui d'un autre environnement), `ANTHROPIC_API_KEY`, `STRIPE_*`.
+- [ ] **CORS** : `SITE_ORIGINS=https://<domaine>` ; `EXTENSION_ORIGINS=chrome-extension://<id>` (après le premier chargement de l'extension).
+- [ ] **Vercel** : `PUBLIC_API_URL`, `PUBLIC_SITE_URL` ; puis resserrer `connect-src` dans `apps/site/vercel.json`.
+- [ ] **Vérifications** : `https://api.<domaine>/health` répond 200 ; inscription et connexion depuis le site (cookie `sid` posé sur `api.<domaine>`, `Secure`, `HttpOnly`) ; téléchargement du zip depuis `/telechargement/` ; extension : connexion puis traduction d'une image de test.
+- [ ] **Juridique** : remplacer les placeholders des mentions légales / CGU / CGV / confidentialité (hébergeurs : Render, Vercel, Neon) et faire valider par un juriste avant ouverture publique.
+- [ ] **Sauvegardes** : vérifier la rétention (« point-in-time restore ») du plan Neon choisi.
