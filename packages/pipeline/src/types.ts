@@ -1,0 +1,142 @@
+import type { Lang } from './langs.js';
+
+export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+
+/** Une page : octets de l'image + dimensions en pixels. */
+export interface Page {
+  /** Position de la page dans le chapitre (0 = première). */
+  index: number;
+  image: Uint8Array;
+  mediaType: ImageMediaType;
+  width: number;
+  height: number;
+  /** Langue source connue (indice) ; sinon l'OCR la détecte. */
+  sourceLang?: Lang;
+}
+
+/** Boîte englobante en pixels, origine en haut à gauche. */
+export interface BBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Bubble {
+  id: string;
+  bbox: BBox;
+  /** Contour précis de la bulle, si le détecteur le fournit. */
+  polygon?: Point[];
+  /** Rang de lecture (0 = premier), renseigné par le pipeline. */
+  readingOrder: number;
+}
+
+export interface OcrResult {
+  bubbleId: string;
+  text: string;
+  sourceLang: Lang;
+  /** 0..1 */
+  confidence: number;
+}
+
+export interface Translation {
+  bubbleId: string;
+  text: string;
+  targetLang: TargetLang;
+}
+
+export type TargetLang = 'fr' | 'en';
+
+/** Page déjà traduite, transmise comme contexte aux pages suivantes. */
+export interface TranslatedPage {
+  pageIndex: number;
+  /** Dans l'ordre de lecture. */
+  entries: Array<{ source: string; translation: string; sourceLang: Lang }>;
+}
+
+export interface SeriesMemoryEntry {
+  /** Terme ou nom source (ex. nom de personnage). */
+  source: string;
+  /** Rendu à utiliser dans la langue cible. */
+  target: string;
+  note?: string;
+}
+
+/** Hook de mémoire de série (glossaire, noms, ton). Interface seule en v1 : implémentée plus tard. */
+export interface SeriesMemory {
+  recall(query: { sourceLang: Lang; targetLang: TargetLang; texts: string[] }): Promise<SeriesMemoryEntry[]>;
+  remember?(entries: SeriesMemoryEntry[]): Promise<void>;
+}
+
+export interface ChapterContext {
+  chapterId?: string;
+  targetLang: TargetLang;
+  /** Pages précédentes déjà traduites, de la plus ancienne à la plus récente. */
+  previousPages: TranslatedPage[];
+  series?: SeriesMemory;
+}
+
+export interface TranslateRequest {
+  page: Page;
+  /** Dans l'ordre de lecture. */
+  items: Array<{ bubbleId: string; text: string; sourceLang: Lang }>;
+  context: ChapterContext;
+}
+
+export interface PipelineResult {
+  pageIndex: number;
+  /** Triées dans l'ordre de lecture. */
+  bubbles: Bubble[];
+  ocr: OcrResult[];
+  translations: Translation[];
+  /** Page nettoyée puis lettrée (identique à l'entrée avec les étapes no-op de la v1). */
+  output: Page;
+}
+
+/** Rapport de coût d'un appel fournisseur, compatible avec `AiCostService.record` (hors `userId`). */
+export interface CostReport {
+  provider: string;
+  model: string;
+  inputUnits: number;
+  outputUnits: number;
+  /** Micro-euros (1 EUR = 1 000 000), entier. */
+  costMicroEur: number;
+}
+
+export type OnCost = (report: CostReport) => void | Promise<void>;
+
+export interface BubbleDetector {
+  detect(page: Page): Promise<Bubble[]>;
+}
+
+export interface OcrEngine {
+  recognize(page: Page, bubbles: Bubble[]): Promise<OcrResult[]>;
+}
+
+export interface Translator {
+  translate(request: TranslateRequest): Promise<Translation[]>;
+}
+
+export interface Cleaner {
+  /** Efface le texte d'origine dans les bulles. */
+  clean(page: Page, bubbles: Bubble[]): Promise<Page>;
+}
+
+export interface Letterer {
+  /** Insère les traductions dans les bulles. */
+  letter(page: Page, placements: Array<{ bubble: Bubble; translation: Translation }>): Promise<Page>;
+}
+
+export interface TranslationPipeline {
+  processPage(page: Page, context: ChapterContext): Promise<PipelineResult>;
+  /** Traite les pages dans l'ordre en propageant le contexte du chapitre. */
+  processChapter(
+    pages: Page[],
+    options: Pick<ChapterContext, 'targetLang' | 'chapterId' | 'series'>,
+  ): Promise<PipelineResult[]>;
+}
