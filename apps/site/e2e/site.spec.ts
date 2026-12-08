@@ -104,3 +104,25 @@ test('mobile : pas de défilement horizontal', async ({ page }) => {
     expect(overflow, path).toBe(false);
   }
 });
+
+// Le serveur e2e rejoue les en-têtes de vercel.json : la CSP stricte ne doit rien casser.
+test('en-têtes de sécurité (vercel.json) : CSP appliquée, aucune violation, page compte interactive', async ({ page }) => {
+  const violations: string[] = [];
+  page.on('console', (msg) => {
+    if (/content security policy/i.test(msg.text())) violations.push(msg.text());
+  });
+  page.on('pageerror', (err) => violations.push(err.message));
+  await page.route('**/me', (route) => route.fulfill({ status: 401, json: { error: 'UNAUTHENTICATED', message: 'x' } }));
+  for (const path of PAGES) {
+    const res = await page.goto(path);
+    const h = res?.headers() ?? {};
+    expect(h['content-security-policy'], path).toContain("script-src 'self'");
+    expect(h['strict-transport-security'], path).toContain('max-age=');
+    expect(h['x-content-type-options'], path).toBe('nosniff');
+    expect(h['referrer-policy'], path).toBeTruthy();
+    expect(h['permissions-policy'], path).toBeTruthy();
+  }
+  await page.goto('/compte/');
+  await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
+  expect(violations).toEqual([]);
+});

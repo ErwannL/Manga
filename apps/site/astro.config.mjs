@@ -6,8 +6,11 @@ import { defineConfig } from 'astro/config';
 export default defineConfig({
   output: 'static',
   ...(process.env.PUBLIC_SITE_URL ? { site: process.env.PUBLIC_SITE_URL } : {}),
+  // Aucun script ni style inline généré : permet une CSP stricte (script-src 'self').
+  build: { inlineStylesheets: 'never' },
   devToolbar: { enabled: false },
   vite: {
+    build: { assetsInlineLimit: 0 },
     resolve: {
       alias: {
         '@manga/shared': fileURLToPath(new URL('../../packages/shared/src/index.ts', import.meta.url)),
