@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import { AnthropicTranslator } from '../src/adapters/anthropic-translator.js';
+import { AnthropicVisionAdapter } from '../src/adapters/anthropic-vision.js';
+import { PipelineOutputError } from '../src/adapters/anthropic-common.js';
+import { createPipeline } from '../src/factory.js';
+import type { CostReport, TranslateRequest } from '../src/types.js';
+import { makePage, mockClient } from './helpers.js';
+
+const visionJson = JSON.stringify({
+  bubbles: [
+    { id: 'b1', bbox: { x: 0.5, y: 0.1, width: 0.2, height: 0.1 }, text: 'こんにちは', lang: 'ja', confidence: 0.97 },
+    {
+      id: 'b2',
+      bbox: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 },
+      polygon: [
+        { x: 0.1, y: 0.1 },
+        { x: 0.3, y: 0.1 },
+        { x: 0.2, y: 0.2 },
+      ],
+      text: '元気?',
+      lang: 'ja',
+      confidence: 0.9,
+    },
+  ],
+});
+
+const request = (overrides: Partial<TranslateRequest['context']> = {}): TranslateRequest => ({
+  page: makePage(1),
+  items: [
+    { bubbleId: 'b1', text: 'こんにちは', sourceLang: 'ja' },
+    { bubbleId: 'b2', text: '元気?', sourceLang: 'ja' },
+  ],
+  context: {
+    targetLang: 'fr',
+    previousPages: [{ pageIndex: 0, entries: [{ source: 'ありがとう', translation: 'Merci', sourceLang: 'ja' }] }],
+    ...overrides,
+  },
+});
+
+describe('AnthropicVisionAdapter', () => {
+  it('envoie l\'image en base64 au modèle demandé, convertit les coordonnées en pixels, un seul appel', async () => {
+    const client = mockClient([{ text: visionJson }]);
+    const adapter = new AnthropicVisionAdapter({ client });
+    const page = makePage(0, { width: 1000, height: 2000 });
+
+    const bubbles = await adapter.detect(page);
+    const ocr = await adapter.recognize(page, bubbles);
+
+    expect(client.calls).toHaveLength(1);
+    const call = client.calls[0];
+    expect(call?.model).toBe('claude-sonnet-5-5');
+    const content = call?.messages[0]?.content;
+    expect(Array.isArray(content) && content[0]).toMatchObject({
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data: Buffer.from(page.image).toString('base64') },
+    });
+    expect(bubbles[0]?.bbox).toEqual({ x: 500, y: 200, width: 200, height: 200 });
+    expect(bubbles[1]?.polygon).toEqual([
+      { x: 100, y: 200 },
+      { x: 300, y: 200 },
+      { x: 200, y: 400 },
+    ]);
+    expect(ocr).toEqual([
+      { bubbleId: 'b1', text: 'こんにちは', sourceLang: 'ja', confidence: 0.97 },
+      { bubbleId: 'b2', text: '元気?', sourceLang: 'ja', confidence: 0.9 },
+    ]);
+  });
+
+  it.each([
+    ['JSON invalide', 'pas du json'],
+    ['langue hors liste', JSON.stringify({ bubbles: [{ id: 'b', bbox: { x: 0, y: 0, width: 1, height: 1 }, text: 'x', lang: 'de', confidence: 1 }] })],
+    ['coordonnées hors 0..1', JSON.stringify({ bubbles: [{ id: 'b', bbox: { x: 0, y: 0, width: 5, height: 1 }, text: 'x', lang: 'en', confidence: 1 }] })],
+    ['champ manquant', JSON.stringify({ bubbles: [{ id: 'b', text: 'x' }] })],
+    ['ids dupliqués', JSON.stringify({ bubbles: [1, 2].map(() => ({ id: 'b', bbox: { x: 0, y: 0, width: 1, height: 1 }, text: 'x', lang: 'en', confidence: 1 })) })],
+  ])('rejette une sortie malformée : %s', async (_name, text) => {
+    const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text }]) });
+    await expect(adapter.detect(makePage(0))).rejects.toBeInstanceOf(PipelineOutputError);
+  });
+
+  it('accepte une réponse entourée de clôtures ```json', async () => {
+    const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text: `\`\`\`json\n${visionJson}\n\`\`\`` }]) });
+    expect(await adapter.detect(makePage(0))).toHaveLength(2);
+  });
+
+  it('rapporte le coût en micro-euros (entier) via onCost', async () => {
+    const costs: CostReport[] = [];
+    const adapter = new AnthropicVisionAdapter({
+      client: mockClient([{ text: visionJson, input: 1500, output: 400 }]),
+      onCost: (c) => void costs.push(c),
+      pricing: { inputMicroEurPerMTok: 3_000_000, outputMicroEurPerMTok: 15_000_000 },
+    });
+    const page = makePage(0);
+    await adapter.detect(page);
+    await adapter.recognize(page, []);
+    expect(costs).toEqual([
+      { provider: 'anthropic', model: 'claude-sonnet-5-5', inputUnits: 1500, outputUnits: 400, costMicroEur: 4500 + 6000 },
+    ]);
+    expect(Number.isInteger(costs[0]?.costMicroEur)).toBe(true);
+  });
+});
+
+describe('AnthropicTranslator', () => {
+  const ok = JSON.stringify({
+    translations: [
+      { bubbleId: 'b2', text: 'Ça va ?' },
+      { bubbleId: 'b1', text: 'Bonjour' },
+    ],
+  });
+
+  it('inclut le contexte du chapitre et le glossaire dans le prompt, renvoie dans l\'ordre d\'entrée', async () => {
+    const client = mockClient([{ text: ok }]);
+    const translator = new AnthropicTranslator({ client });
+    const out = await translator.translate(
+      request({ series: { recall: () => Promise.resolve([{ source: '元気', target: 'Genki' }]) } }),
+    );
+
+    expect(out).toEqual([
+      { bubbleId: 'b1', text: 'Bonjour', targetLang: 'fr' },
+      { bubbleId: 'b2', text: 'Ça va ?', targetLang: 'fr' },
+    ]);
+    const payload = JSON.parse(String(client.calls[0]?.messages[0]?.content)) as {
+      previousPages: Array<{ entries: Array<{ translation: string }> }>;
+      glossary: unknown[];
+      targetLang: string;
+    };
+    expect(payload.targetLang).toBe('fr');
+    expect(payload.previousPages[0]?.entries[0]?.translation).toBe('Merci');
+    expect(payload.glossary).toEqual([{ source: '元気', target: 'Genki' }]);
+    expect(client.calls[0]?.system).toContain('JSON');
+  });
+
+  it.each([
+    ['JSON invalide', '{oops'],
+    ['mauvaise forme', JSON.stringify({ result: [] })],
+    ['texte non-string', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 3 }] })],
+    ['bulle manquante', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'Bonjour' }] })],
+    ['bulle inconnue', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'a' }, { bubbleId: 'zz', text: 'b' }] })],
+    ['bulle dupliquée', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'a' }, { bubbleId: 'b1', text: 'b' }] })],
+  ])('rejette une sortie malformée : %s', async (_name, text) => {
+    const translator = new AnthropicTranslator({ client: mockClient([{ text }]) });
+    await expect(translator.translate(request())).rejects.toBeInstanceOf(PipelineOutputError);
+  });
+
+  it('rapporte le coût via onCost', async () => {
+    const costs: CostReport[] = [];
+    const translator = new AnthropicTranslator({
+      client: mockClient([{ text: ok, input: 2000, output: 100 }]),
+      onCost: (c) => void costs.push(c),
+    });
+    await translator.translate(request());
+    expect(costs).toEqual([
+      { provider: 'anthropic', model: 'claude-sonnet-5-5', inputUnits: 2000, outputUnits: 100, costMicroEur: 6000 + 1500 },
+    ]);
+  });
+});
+
+describe('createPipeline', () => {
+  it('sans clé : pipeline fake déterministe', async () => {
+    const pipeline = createPipeline();
+    const page = makePage(0, { width: 600, height: 900, sourceLang: 'ja' });
+    const a = await pipeline.processPage(page, { targetLang: 'fr', previousPages: [] });
+    const b = await pipeline.processPage(page, { targetLang: 'fr', previousPages: [] });
+    expect(a.translations).toEqual(b.translations);
+    expect(a.translations[0]?.text).toMatch(/^\[fr\|ctx:0\]/);
+  });
+
+  it('mode réel avec client injecté : détection+OCR puis traduction, coûts cumulés', async () => {
+    const costs: CostReport[] = [];
+    const client = mockClient([
+      { text: visionJson },
+      { text: JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'Bonjour' }, { bubbleId: 'b2', text: 'Ça va ?' }] }) },
+    ]);
+    const pipeline = createPipeline({ mode: 'real', client, onCost: (c) => void costs.push(c) });
+    const res = await pipeline.processPage(makePage(0, { sourceLang: 'ja' }), { targetLang: 'fr', previousPages: [] });
+    expect(res.translations.map((t) => t.text)).toEqual(['Bonjour', 'Ça va ?']);
+    expect(client.calls).toHaveLength(2);
+    expect(costs).toHaveLength(2);
+  });
+
+  it('mode réel sans clé ni client : erreur explicite', () => {
+    expect(() => createPipeline({ mode: 'real' })).toThrow(/ANTHROPIC_API_KEY/);
+  });
+});
