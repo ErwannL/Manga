@@ -1,6 +1,14 @@
 {
   "pipeline": "fake",
   "targetLang": "fr",
+  "totals": {
+    "pages": 4,
+    "calls": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroEur": 0,
+    "meanSimilarity": 0.026
+  },
   "pages": [
     {
       "name": "page-01-ja",
@@ -27,6 +35,16 @@
           "readingOrder": 1
         },
         {
+          "id": "b4",
+          "bbox": {
+            "x": 345,
+            "y": 495,
+            "width": 210,
+            "height": 135
+          },
+          "readingOrder": 2
+        },
+        {
           "id": "b3",
           "bbox": {
             "x": 45,
@@ -34,25 +52,31 @@
             "width": 210,
             "height": 135
           },
-          "readingOrder": 2
+          "readingOrder": 3
         }
       ],
       "ocr": [
         {
           "bubbleId": "b2",
-          "text": "[fake-ocr 464690 b2]",
+          "text": "[fake-ocr 08f299 b2]",
           "sourceLang": "ja",
           "confidence": 0.9
         },
         {
           "bubbleId": "b1",
-          "text": "[fake-ocr 464690 b1]",
+          "text": "[fake-ocr 08f299 b1]",
+          "sourceLang": "ja",
+          "confidence": 0.9
+        },
+        {
+          "bubbleId": "b4",
+          "text": "[fake-ocr 08f299 b4]",
           "sourceLang": "ja",
           "confidence": 0.9
         },
         {
           "bubbleId": "b3",
-          "text": "[fake-ocr 464690 b3]",
+          "text": "[fake-ocr 08f299 b3]",
           "sourceLang": "ja",
           "confidence": 0.9
         }
@@ -60,17 +84,22 @@
       "translations": [
         {
           "bubbleId": "b2",
-          "text": "[fr|ctx:0] [fake-ocr 464690 b2]",
+          "text": "[fr|ctx:0] [fake-ocr 08f299 b2]",
           "targetLang": "fr"
         },
         {
           "bubbleId": "b1",
-          "text": "[fr|ctx:0] [fake-ocr 464690 b1]",
+          "text": "[fr|ctx:0] [fake-ocr 08f299 b1]",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b4",
+          "text": "[fr|ctx:0] [fake-ocr 08f299 b4]",
           "targetLang": "fr"
         },
         {
           "bubbleId": "b3",
-          "text": "[fr|ctx:0] [fake-ocr 464690 b3]",
+          "text": "[fr|ctx:0] [fake-ocr 08f299 b3]",
           "targetLang": "fr"
         }
       ],
@@ -78,16 +107,48 @@
         "width": 600,
         "height": 900,
         "mediaType": "image/png"
+      },
+      "sourceLang": "ja",
+      "detectedBubbles": 4,
+      "expectedBubbles": 3,
+      "evaluation": [
+        {
+          "expectedIndex": 0,
+          "expected": "おはよう！今日はいい天気だね。",
+          "bubbleId": "b2",
+          "ocr": "[fake-ocr 08f299 b2]",
+          "similarity": 0
+        },
+        {
+          "expectedIndex": 1,
+          "expected": "うん、公園に行こう！",
+          "bubbleId": "b1",
+          "ocr": "[fake-ocr 08f299 b1]",
+          "similarity": 0
+        },
+        {
+          "expectedIndex": 2,
+          "expected": "お弁当も持っていくよ。",
+          "bubbleId": "b3",
+          "ocr": "[fake-ocr 08f299 b3]",
+          "similarity": 0
+        }
+      ],
+      "usage": {
+        "calls": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "costMicroEur": 0
       }
     },
     {
-      "name": "page-02-ja",
+      "name": "page-02-ko",
       "pageIndex": 1,
       "bubbles": [
         {
-          "id": "b2",
+          "id": "b1",
           "bbox": {
-            "x": 345,
+            "x": 45,
             "y": 45,
             "width": 210,
             "height": 135
@@ -95,9 +156,9 @@
           "readingOrder": 0
         },
         {
-          "id": "b1",
+          "id": "b2",
           "bbox": {
-            "x": 45,
+            "x": 345,
             "y": 45,
             "width": 210,
             "height": 135
@@ -117,38 +178,38 @@
       ],
       "ocr": [
         {
-          "bubbleId": "b2",
-          "text": "[fake-ocr a64750 b2]",
-          "sourceLang": "ja",
+          "bubbleId": "b1",
+          "text": "[fake-ocr 587dcb b1]",
+          "sourceLang": "ko",
           "confidence": 0.9
         },
         {
-          "bubbleId": "b1",
-          "text": "[fake-ocr a64750 b1]",
-          "sourceLang": "ja",
+          "bubbleId": "b2",
+          "text": "[fake-ocr 587dcb b2]",
+          "sourceLang": "ko",
           "confidence": 0.9
         },
         {
           "bubbleId": "b3",
-          "text": "[fake-ocr a64750 b3]",
-          "sourceLang": "ja",
+          "text": "[fake-ocr 587dcb b3]",
+          "sourceLang": "ko",
           "confidence": 0.9
         }
       ],
       "translations": [
         {
-          "bubbleId": "b2",
-          "text": "[fr|ctx:1] [fake-ocr a64750 b2]",
+          "bubbleId": "b1",
+          "text": "[fr|ctx:1] [fake-ocr 587dcb b1]",
           "targetLang": "fr"
         },
         {
-          "bubbleId": "b1",
-          "text": "[fr|ctx:1] [fake-ocr a64750 b1]",
+          "bubbleId": "b2",
+          "text": "[fr|ctx:1] [fake-ocr 587dcb b2]",
           "targetLang": "fr"
         },
         {
           "bubbleId": "b3",
-          "text": "[fr|ctx:1] [fake-ocr a64750 b3]",
+          "text": "[fr|ctx:1] [fake-ocr 587dcb b3]",
           "targetLang": "fr"
         }
       ],
@@ -156,10 +217,42 @@
         "width": 600,
         "height": 900,
         "mediaType": "image/png"
+      },
+      "sourceLang": "ko",
+      "detectedBubbles": 3,
+      "expectedBubbles": 3,
+      "evaluation": [
+        {
+          "expectedIndex": 0,
+          "expected": "안녕! 오늘 날씨가 좋네.",
+          "bubbleId": "b2",
+          "ocr": "[fake-ocr 587dcb b2]",
+          "similarity": 0
+        },
+        {
+          "expectedIndex": 1,
+          "expected": "응, 공원에 가자!",
+          "bubbleId": "b1",
+          "ocr": "[fake-ocr 587dcb b1]",
+          "similarity": 0
+        },
+        {
+          "expectedIndex": 2,
+          "expected": "도시락도 챙겼어.",
+          "bubbleId": "b3",
+          "ocr": "[fake-ocr 587dcb b3]",
+          "similarity": 0
+        }
+      ],
+      "usage": {
+        "calls": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "costMicroEur": 0
       }
     },
     {
-      "name": "page-03-en",
+      "name": "page-03-zh",
       "pageIndex": 2,
       "bubbles": [
         {
@@ -196,37 +289,37 @@
       "ocr": [
         {
           "bubbleId": "b1",
-          "text": "[fake-ocr 9a1413 b1]",
-          "sourceLang": "en",
+          "text": "[fake-ocr 25f94d b1]",
+          "sourceLang": "zh",
           "confidence": 0.9
         },
         {
           "bubbleId": "b2",
-          "text": "[fake-ocr 9a1413 b2]",
-          "sourceLang": "en",
+          "text": "[fake-ocr 25f94d b2]",
+          "sourceLang": "zh",
           "confidence": 0.9
         },
         {
           "bubbleId": "b3",
-          "text": "[fake-ocr 9a1413 b3]",
-          "sourceLang": "en",
+          "text": "[fake-ocr 25f94d b3]",
+          "sourceLang": "zh",
           "confidence": 0.9
         }
       ],
       "translations": [
         {
           "bubbleId": "b1",
-          "text": "[fr|ctx:2] [fake-ocr 9a1413 b1]",
+          "text": "[fr|ctx:2] [fake-ocr 25f94d b1]",
           "targetLang": "fr"
         },
         {
           "bubbleId": "b2",
-          "text": "[fr|ctx:2] [fake-ocr 9a1413 b2]",
+          "text": "[fr|ctx:2] [fake-ocr 25f94d b2]",
           "targetLang": "fr"
         },
         {
           "bubbleId": "b3",
-          "text": "[fr|ctx:2] [fake-ocr 9a1413 b3]",
+          "text": "[fr|ctx:2] [fake-ocr 25f94d b3]",
           "targetLang": "fr"
         }
       ],
@@ -234,6 +327,148 @@
         "width": 600,
         "height": 900,
         "mediaType": "image/png"
+      },
+      "sourceLang": "zh",
+      "detectedBubbles": 3,
+      "expectedBubbles": 3,
+      "evaluation": [
+        {
+          "expectedIndex": 0,
+          "expected": "早上好！今天天气真好。",
+          "bubbleId": "b2",
+          "ocr": "[fake-ocr 25f94d b2]",
+          "similarity": 0
+        },
+        {
+          "expectedIndex": 1,
+          "expected": "是啊，我们去公园吧！",
+          "bubbleId": "b1",
+          "ocr": "[fake-ocr 25f94d b1]",
+          "similarity": 0
+        },
+        {
+          "expectedIndex": 2,
+          "expected": "我还带了便当。",
+          "bubbleId": "b3",
+          "ocr": "[fake-ocr 25f94d b3]",
+          "similarity": 0
+        }
+      ],
+      "usage": {
+        "calls": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "costMicroEur": 0
+      }
+    },
+    {
+      "name": "page-04-en",
+      "pageIndex": 3,
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 45,
+            "y": 45,
+            "width": 210,
+            "height": 135
+          },
+          "readingOrder": 0
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 345,
+            "y": 45,
+            "width": 210,
+            "height": 135
+          },
+          "readingOrder": 1
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 45,
+            "y": 495,
+            "width": 210,
+            "height": 135
+          },
+          "readingOrder": 2
+        }
+      ],
+      "ocr": [
+        {
+          "bubbleId": "b1",
+          "text": "[fake-ocr 5e6e13 b1]",
+          "sourceLang": "en",
+          "confidence": 0.9
+        },
+        {
+          "bubbleId": "b2",
+          "text": "[fake-ocr 5e6e13 b2]",
+          "sourceLang": "en",
+          "confidence": 0.9
+        },
+        {
+          "bubbleId": "b3",
+          "text": "[fake-ocr 5e6e13 b3]",
+          "sourceLang": "en",
+          "confidence": 0.9
+        }
+      ],
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "[fr|ctx:3] [fake-ocr 5e6e13 b1]",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "[fr|ctx:3] [fake-ocr 5e6e13 b2]",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b3",
+          "text": "[fr|ctx:3] [fake-ocr 5e6e13 b3]",
+          "targetLang": "fr"
+        }
+      ],
+      "output": {
+        "width": 600,
+        "height": 900,
+        "mediaType": "image/png"
+      },
+      "sourceLang": "en",
+      "detectedBubbles": 3,
+      "expectedBubbles": 3,
+      "evaluation": [
+        {
+          "expectedIndex": 0,
+          "expected": "Good morning! Nice weather today.",
+          "bubbleId": "b2",
+          "ocr": "[fake-ocr 5e6e13 b2]",
+          "similarity": 0.103
+        },
+        {
+          "expectedIndex": 1,
+          "expected": "Yes, let's go to the park!",
+          "bubbleId": "b1",
+          "ocr": "[fake-ocr 5e6e13 b1]",
+          "similarity": 0.095
+        },
+        {
+          "expectedIndex": 2,
+          "expected": "I packed a lunch too.",
+          "bubbleId": "b3",
+          "ocr": "[fake-ocr 5e6e13 b3]",
+          "similarity": 0.111
+        }
+      ],
+      "usage": {
+        "calls": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "costMicroEur": 0
       }
     }
   ]

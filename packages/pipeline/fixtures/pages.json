@@ -6,90 +6,112 @@
     "height": 900,
     "bubbles": [
       {
-        "text": "KONNICHIWA!",
-        "cx": 450,
+        "text": "おはよう！今日はいい天気だね。",
+        "cx": 400,
         "cy": 130,
-        "rx": 110,
-        "ry": 70
+        "rx": 165,
+        "ry": 85
       },
       {
-        "text": "GENKI DESU KA?",
-        "cx": 170,
-        "cy": 280,
-        "rx": 120,
-        "ry": 75
+        "text": "うん、公園に行こう！",
+        "cx": 200,
+        "cy": 300,
+        "rx": 160,
+        "ry": 85
       },
       {
-        "text": "HAI, GENKI DESU.",
-        "cx": 160,
-        "cy": 600,
-        "rx": 100,
-        "ry": 70
-      },
-      {
-        "text": "ITTEKIMASU!",
-        "cx": 440,
-        "cy": 720,
-        "rx": 110,
-        "ry": 70
+        "text": "お弁当も持っていくよ。",
+        "cx": 155,
+        "cy": 650,
+        "rx": 125,
+        "ry": 85
       }
     ]
   },
   {
-    "name": "page-02-ja",
-    "sourceLang": "ja",
+    "name": "page-02-ko",
+    "sourceLang": "ko",
     "width": 600,
     "height": 900,
     "bubbles": [
       {
-        "text": "OISHII!",
-        "cx": 460,
-        "cy": 120,
-        "rx": 100,
-        "ry": 65
+        "text": "안녕! 오늘 날씨가 좋네.",
+        "cx": 400,
+        "cy": 130,
+        "rx": 165,
+        "ry": 85
       },
       {
-        "text": "MOU ICHIDO!",
-        "cx": 150,
-        "cy": 180,
-        "rx": 110,
-        "ry": 65
+        "text": "응, 공원에 가자!",
+        "cx": 200,
+        "cy": 300,
+        "rx": 160,
+        "ry": 85
       },
       {
-        "text": "ARIGATOU GOZAIMASU.",
-        "cx": 300,
-        "cy": 440,
-        "rx": 150,
-        "ry": 80
+        "text": "도시락도 챙겼어.",
+        "cx": 155,
+        "cy": 650,
+        "rx": 125,
+        "ry": 85
       }
     ]
   },
   {
-    "name": "page-03-en",
+    "name": "page-03-zh",
+    "sourceLang": "zh",
+    "width": 600,
+    "height": 900,
+    "bubbles": [
+      {
+        "text": "早上好！今天天气真好。",
+        "cx": 400,
+        "cy": 130,
+        "rx": 165,
+        "ry": 85
+      },
+      {
+        "text": "是啊，我们去公园吧！",
+        "cx": 200,
+        "cy": 300,
+        "rx": 160,
+        "ry": 85
+      },
+      {
+        "text": "我还带了便当。",
+        "cx": 155,
+        "cy": 650,
+        "rx": 125,
+        "ry": 85
+      }
+    ]
+  },
+  {
+    "name": "page-04-en",
     "sourceLang": "en",
     "width": 600,
     "height": 900,
     "bubbles": [
       {
-        "text": "GOOD MORNING!",
-        "cx": 150,
-        "cy": 120,
-        "rx": 110,
-        "ry": 70
+        "text": "Good morning! Nice weather today.",
+        "cx": 400,
+        "cy": 130,
+        "rx": 165,
+        "ry": 85
       },
       {
-        "text": "WHERE ARE YOU GOING?",
-        "cx": 450,
-        "cy": 280,
-        "rx": 120,
-        "ry": 75
+        "text": "Yes, let's go to the park!",
+        "cx": 200,
+        "cy": 300,
+        "rx": 160,
+        "ry": 85
       },
       {
-        "text": "TO THE LIBRARY.",
-        "cx": 300,
+        "text": "I packed a lunch too.",
+        "cx": 155,
         "cy": 650,
-        "rx": 140,
-        "ry": 80
+        "rx": 125,
+        "ry": 85
       }
     ]
   }
