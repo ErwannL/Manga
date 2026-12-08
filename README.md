@@ -121,3 +121,30 @@ const pipeline = createPipeline({ series }); // ou processChapter(pages, { serie
 ```
 
 Critère de fin vérifié par `packages/series-memory/test/criterion.test.ts` : un traducteur volontairement incohérent rend un terme de trois façons sur trois chapitres ; avec la mémoire, le rendu est identique.
+
+## Site vitrine (`apps/site`, `@manga/site`)
+
+Site statique [Astro](https://astro.build) (TypeScript strict, sans traceur, français) : accueil, fonctionnalités, tarifs, téléchargement de l'extension, compte, mentions légales, politique de confidentialité, CGU, CGV et 404. Aucun contenu sous droits n'est hébergé ; les visuels sont des SVG/CSS maison.
+
+```bash
+npm run dev -w @manga/site       # serveur de développement (http://localhost:4321)
+npm run build -w @manga/site     # build statique dans apps/site/dist
+npm run preview -w @manga/site   # prévisualisation du build
+npm test -w @manga/site          # unitaires (tarifs depuis PLANS/CREDIT_PACKS, client compte avec fetch mocké)
+npm run e2e -w @manga/site       # build + Playwright (+ axe-core) sur le build servi localement
+```
+
+Les e2e utilisent `PW_CHROMIUM_PATH` (chemin d'un Chromium préinstallé) à la place du Chromium de Playwright, comme l'extension ; sinon `npx playwright install chromium`.
+
+Variables de build (lues au `astro build`, publiques car embarquées dans le JS client) :
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `PUBLIC_API_URL` | vide (même origine) | URL de base de l'API (sans slash final) appelée par la page compte avec `credentials: 'include'` |
+| `PUBLIC_SITE_URL` | absente | URL publique du site, pour les URL canoniques |
+| `PUBLIC_EXTENSION_ZIP_URL` | `/downloads/manga-extension.zip` | lien du bouton « Charger le zip » |
+| `PUBLIC_CHROME_STORE_URL` / `PUBLIC_EDGE_STORE_URL` | absentes | liens des boutiques ; sans valeur, un bouton « Bientôt disponible » est affiché |
+
+Tarifs : les plans et packs sont lus dans `@manga/shared` ; tous les prix affichent « Prix à venir » (aucun prix n'est inventé). Les textes légaux sont des modèles marqués « À valider juridiquement », avec des placeholders `[Raison sociale]`, `[Adresse]`, `[SIRET]`, `[Hébergeur]`… à compléter avant publication.
+
+Déploiement (générique) : publier le contenu de `apps/site/dist` sur n'importe quel hébergement statique (chaque page est un `<dossier>/index.html`, `404.html` à la racine pour la page d'erreur). Aucune configuration propre à un hébergeur. Pour proposer le zip de l'extension, construire `apps/extension` (`npm run build -w @manga/extension`), zipper `apps/extension/dist` et le déposer en `dist/downloads/manga-extension.zip` (ou pointer `PUBLIC_EXTENSION_ZIP_URL`). L'API doit autoriser l'origine du site en CORS avec credentials et un cookie utilisable depuis cette origine (site et API sur le même domaine enregistrable, le cookie de session étant `sameSite: strict`).
