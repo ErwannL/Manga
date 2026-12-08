@@ -4,6 +4,7 @@ import { PostgresSeriesMemoryStore, type Queryable } from '@manga/series-memory'
 import { poolOptions } from '../db/connection.js';
 import { EmailTakenError } from '../errors.js';
 import type {
+  BillingAccountRecord,
   ChapterEntry,
   ChapterPageRecord,
   ConsumeSource,
@@ -47,6 +48,28 @@ const toUser = (r: UserRow): UserRecord => ({
   termsAcceptedAt: r.terms_accepted_at,
   termsVersion: r.terms_version,
   createdAt: r.created_at,
+});
+
+interface BillingRow {
+  user_id: string;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  subscription_status: string | null;
+  subscription_price_id: string | null;
+  current_period_end: Date | null;
+  cancel_at_period_end: boolean;
+  subscription_event_at: Date | null;
+}
+
+const toBilling = (r: BillingRow): BillingAccountRecord => ({
+  userId: r.user_id,
+  customerId: r.stripe_customer_id,
+  subscriptionId: r.stripe_subscription_id,
+  subscriptionStatus: r.subscription_status,
+  subscriptionPriceId: r.subscription_price_id,
+  currentPeriodEnd: r.current_period_end,
+  cancelAtPeriodEnd: r.cancel_at_period_end,
+  subscriptionEventAt: r.subscription_event_at,
 });
 
 const toCost = (r: CostRow): AiCostLog => ({
@@ -224,6 +247,69 @@ export function createPostgresStore(connectionString: string): Store {
       },
       async addCredits(id, pages) {
         await pool.query('UPDATE users SET credits = credits + $2 WHERE id = $1', [id, pages]);
+      },
+      async setPlan(id, plan) {
+        await pool.query('UPDATE users SET plan = $2 WHERE id = $1', [id, plan]);
+      },
+    },
+    billing: {
+      async get(userId) {
+        const { rows } = await pool.query<BillingRow>('SELECT * FROM billing_accounts WHERE user_id = $1', [userId]);
+        return rows[0] ? toBilling(rows[0]) : undefined;
+      },
+      async findByCustomerId(customerId) {
+        const { rows } = await pool.query<BillingRow>('SELECT * FROM billing_accounts WHERE stripe_customer_id = $1', [customerId]);
+        return rows[0] ? toBilling(rows[0]) : undefined;
+      },
+      async findBySubscriptionId(subscriptionId) {
+        const { rows } = await pool.query<BillingRow>(
+          'SELECT * FROM billing_accounts WHERE stripe_subscription_id = $1 ORDER BY updated_at DESC LIMIT 1',
+          [subscriptionId],
+        );
+        return rows[0] ? toBilling(rows[0]) : undefined;
+      },
+      async setCustomerIfAbsent(userId, customerId) {
+        const { rows } = await pool.query<{ stripe_customer_id: string }>(
+          `INSERT INTO billing_accounts (user_id, stripe_customer_id) VALUES ($1, $2)
+           ON CONFLICT (user_id) DO UPDATE
+             SET stripe_customer_id = COALESCE(billing_accounts.stripe_customer_id, EXCLUDED.stripe_customer_id),
+                 updated_at = now()
+           RETURNING stripe_customer_id`,
+          [userId, customerId],
+        );
+        const id = rows[0]?.stripe_customer_id;
+        if (!id) throw new Error('setCustomerIfAbsent returned no row');
+        return id;
+      },
+      async saveSubscription(userId, s) {
+        await pool.query(
+          `INSERT INTO billing_accounts
+             (user_id, stripe_subscription_id, subscription_status, subscription_price_id, current_period_end,
+              cancel_at_period_end, subscription_event_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (user_id) DO UPDATE SET
+             stripe_subscription_id = EXCLUDED.stripe_subscription_id,
+             subscription_status = EXCLUDED.subscription_status,
+             subscription_price_id = EXCLUDED.subscription_price_id,
+             current_period_end = EXCLUDED.current_period_end,
+             cancel_at_period_end = EXCLUDED.cancel_at_period_end,
+             subscription_event_at = EXCLUDED.subscription_event_at,
+             updated_at = now()`,
+          [
+            userId, s.subscriptionId, s.subscriptionStatus, s.subscriptionPriceId, s.currentPeriodEnd,
+            s.cancelAtPeriodEnd, s.subscriptionEventAt,
+          ],
+        );
+      },
+      async claimEvent(eventId, type) {
+        const { rowCount } = await pool.query(
+          'INSERT INTO billing_events (event_id, type) VALUES ($1, $2) ON CONFLICT (event_id) DO NOTHING',
+          [eventId, type],
+        );
+        return rowCount === 1;
+      },
+      async releaseEvent(eventId) {
+        await pool.query('DELETE FROM billing_events WHERE event_id = $1', [eventId]);
       },
     },
     sessions: {

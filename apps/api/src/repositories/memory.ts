@@ -3,6 +3,8 @@ import type { AiCostLog } from '@manga/shared';
 import { InMemorySeriesMemoryStore } from '@manga/series-memory';
 import { EmailTakenError } from '../errors.js';
 import type {
+  BillingAccountRecord,
+  BillingRepository,
   ChapterEntry,
   ChapterPageRecord,
   ChapterPageRepository,
@@ -48,6 +50,8 @@ export class MemoryStore implements Store {
   private members: SeriesMemberRecord[] = [];
   private workPages: WorkPageRecord[] = [];
   private events: HistoryRecord[] = [];
+  private readonly billingAccounts = new Map<string, BillingAccountRecord>();
+  private readonly billingEvents = new Set<string>();
   private eventSeq = 0;
   readonly seriesMemory = new InMemorySeriesMemoryStore();
 
@@ -89,6 +93,7 @@ export class MemoryStore implements Store {
         this.members = this.members.filter((m) => m.seriesId !== seriesId);
       }
       this.usersById.delete(id);
+      this.billingAccounts.delete(id);
       for (const [hash, s] of this.sessionsByHash) if (s.userId === id) this.sessionsByHash.delete(hash);
       for (const key of this.usage.keys()) if (key.startsWith(`${id}|`)) this.usage.delete(key);
       for (let i = this.costLogs.length - 1; i >= 0; i--) {
@@ -105,6 +110,62 @@ export class MemoryStore implements Store {
     addCredits: (id, pages) => {
       const u = this.usersById.get(id);
       if (u) u.credits += pages;
+      return Promise.resolve();
+    },
+    setPlan: (id, plan) => {
+      const u = this.usersById.get(id);
+      if (u) u.plan = plan;
+      return Promise.resolve();
+    },
+  };
+
+  private billingRow(userId: string): BillingAccountRecord {
+    let row = this.billingAccounts.get(userId);
+    if (!row) {
+      row = {
+        userId,
+        customerId: null,
+        subscriptionId: null,
+        subscriptionStatus: null,
+        subscriptionPriceId: null,
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        subscriptionEventAt: null,
+      };
+      this.billingAccounts.set(userId, row);
+    }
+    return row;
+  }
+
+  readonly billing: BillingRepository = {
+    get: (userId) => {
+      const r = this.billingAccounts.get(userId);
+      return Promise.resolve(r ? { ...r } : undefined);
+    },
+    findByCustomerId: (customerId) => {
+      for (const r of this.billingAccounts.values()) if (r.customerId === customerId) return Promise.resolve({ ...r });
+      return Promise.resolve(undefined);
+    },
+    findBySubscriptionId: (subscriptionId) => {
+      for (const r of this.billingAccounts.values()) if (r.subscriptionId === subscriptionId) return Promise.resolve({ ...r });
+      return Promise.resolve(undefined);
+    },
+    setCustomerIfAbsent: (userId, customerId) => {
+      const row = this.billingRow(userId);
+      row.customerId ??= customerId;
+      return Promise.resolve(row.customerId);
+    },
+    saveSubscription: (userId, state) => {
+      Object.assign(this.billingRow(userId), state);
+      return Promise.resolve();
+    },
+    claimEvent: (eventId) => {
+      if (this.billingEvents.has(eventId)) return Promise.resolve(false);
+      this.billingEvents.add(eventId);
+      return Promise.resolve(true);
+    },
+    releaseEvent: (eventId) => {
+      this.billingEvents.delete(eventId);
       return Promise.resolve();
     },
   };

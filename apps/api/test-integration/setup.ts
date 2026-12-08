@@ -47,7 +47,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   // CASCADE : sessions, quotas, coûts, séries (sm_*), propriétaires, pages de chapitre.
-  await admin.query(`TRUNCATE ${schema}.users, ${schema}.sm_series CASCADE`);
+  await admin.query(`TRUNCATE ${schema}.users, ${schema}.sm_series, ${schema}.billing_events CASCADE`);
 });
 
 afterAll(async () => {

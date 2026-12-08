@@ -43,6 +43,18 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      - key: STRIPE_PRICE_MONTHLY # price_… (mode test)
+        sync: false
+      - key: STRIPE_PRICE_ANNUAL
+        sync: false
+      - key: STRIPE_PRICE_CREDITS_PACK_50
+        sync: false
+      - key: STRIPE_PRICE_CREDITS_PACK_200
+        sync: false
+      - key: STRIPE_PRICE_CREDITS_PACK_1000
+        sync: false
+      - key: SITE_URL # ex. https://exemple.com (retours Checkout)
+        sync: false
       # --- Configuration non secrète, mais propre à chaque déploiement ---
       - key: SITE_ORIGINS # ex. https://exemple.com
         sync: false

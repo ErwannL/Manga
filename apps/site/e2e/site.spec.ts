@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { CREDIT_PACKS, PLANS } from '@manga/shared';
 
 const PAGES = [
@@ -8,6 +9,7 @@ const PAGES = [
   '/tarifs/',
   '/telechargement/',
   '/compte/',
+  '/paiement/',
   '/mentions-legales/',
   '/confidentialite/',
   '/cgu/',
@@ -71,6 +73,54 @@ test('page compte : formulaires affichés sans session (API injoignable)', async
   await page.goto('/compte/');
   await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Inscription' })).toBeVisible();
+});
+
+const USER = { id: '00000000-0000-4000-8000-000000000001', email: 'a@b.fr', plan: 'free', credits: 0, createdAt: '2026-12-01T00:00:00.000Z' };
+const QUOTA = { plan: 'free', pagesPerPeriod: 10, pagesUsed: 0, pagesRemaining: 10, credits: 0, periodStart: '2026-12-01', periodEnd: '2027-01-01' };
+
+async function mockMember(page: Page): Promise<void> {
+  await page.route('**/me', (route) => route.fulfill({ json: { user: USER } }));
+  await page.route('**/me/usage', (route) => route.fulfill({ json: { quota: QUOTA, totalCostMicroEur: 0, costLogs: [] } }));
+}
+
+test('compte : paiement indisponible (503) -> boutons désactivés avec message, aucun prix', async ({ page }) => {
+  await mockMember(page);
+  await page.route('**/billing/status', (route) => route.fulfill({ status: 503, json: { error: 'PAYMENTS_DISABLED', message: 'x' } }));
+  await page.goto('/compte/');
+  await expect(page.locator('#billing-msg')).toContainText('pas encore ouvert');
+  await expect(page.locator('#subscribe-monthly')).toBeDisabled();
+  await expect(page.locator('#subscribe-annual')).toBeDisabled();
+  for (const b of await page.locator('button[data-pack]').all()) await expect(b).toBeDisabled();
+  await expect(page.locator('#billing')).not.toContainText(/[€$]/);
+});
+
+test('compte : parcours de paiement (mode test simulé) -> redirection Checkout -> page de retour', async ({ page }) => {
+  await mockMember(page);
+  const available = { monthly: true, annual: true, credits: ['pack_50', 'pack_200', 'pack_1000'] };
+  await page.route('**/billing/status', (route) =>
+    route.fulfill({ json: { plan: 'free', credits: 0, subscription: null, canManage: false, available } }),
+  );
+  let body: unknown;
+  await page.route('**/billing/checkout', (route) => {
+    body = route.request().postDataJSON();
+    // « Stripe » est simulé : on renvoie directement vers la page de retour du site.
+    return route.fulfill({ json: { url: 'http://127.0.0.1:4321/paiement/?statut=succes' } });
+  });
+  await page.goto('/compte/');
+  await expect(page.locator('#billing-msg')).toContainText('Prix à venir');
+  await expect(page.locator('#subscribe-monthly')).toBeEnabled();
+  await page.locator('#subscribe-monthly').click();
+  await page.waitForURL('**/paiement/?statut=succes');
+  expect(body).toEqual({ kind: 'monthly' });
+  await expect(page.getByText('Votre paiement a été transmis')).toBeVisible();
+
+  await page.goto('/compte/');
+  await page.locator('button[data-pack="pack_200"]').click();
+  await page.waitForURL('**/paiement/?statut=succes');
+  expect(body).toEqual({ kind: 'credits', pack: 'pack_200' });
+
+  await page.goto('/paiement/?statut=annule');
+  await expect(page.getByText('Paiement annulé')).toBeVisible();
 });
 
 test('404', async ({ page }) => {

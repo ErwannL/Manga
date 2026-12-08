@@ -57,7 +57,7 @@ footer.site nav a { color: var(--muted); text-decoration: underline; }
 .btn.secondary { background: transparent; color: var(--primary); }
 .btn.secondary:hover { background: var(--bg-alt); }
 .btn.danger { background: var(--error); border-color: var(--error); }
-.btn[aria-disabled='true'] { background: #e4e7ef; border-color: #e4e7ef; color: #4a5266; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled='true'] { background: #e4e7ef; border-color: #e4e7ef; color: #4a5266; cursor: not-allowed; }
 
 .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
 .card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; }
@@ -94,3 +94,5 @@ th, td { text-align: left; padding: .6rem; border-bottom: 1px solid var(--border
 @media (prefers-reduced-motion: no-preference) {
   .btn { transition: background-color .15s ease; }
 }
+ul.plain { list-style: none; padding: 0; }
+ul.plain li { margin-block: .5rem; }

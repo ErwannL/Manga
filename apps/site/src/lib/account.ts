@@ -1,4 +1,4 @@
-import type { QuotaStatus, UserPublic } from '@manga/shared';
+import type { BillingStatus, CheckoutInput, QuotaStatus, UserPublic } from '@manga/shared';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -91,4 +91,23 @@ export class AccountClient {
   async deleteAccount(password: string): Promise<void> {
     await this.request('/me', { method: 'DELETE', body: JSON.stringify({ password }) });
   }
+
+  /** 503 `PAYMENTS_DISABLED` : paiement non configuré côté serveur (voir `isPaymentsDisabled`). */
+  async billingStatus(): Promise<BillingStatus> {
+    const res = await this.request('/billing/status');
+    return (await res.json()) as BillingStatus;
+  }
+
+  /** Crée une session Stripe Checkout et renvoie l'URL de redirection. Aucun montant n'est envoyé. */
+  async checkout(input: CheckoutInput): Promise<string> {
+    const res = await this.request('/billing/checkout', { method: 'POST', body: JSON.stringify(input) });
+    return ((await res.json()) as { url: string }).url;
+  }
+
+  async billingPortal(): Promise<string> {
+    const res = await this.request('/billing/portal', { method: 'POST' });
+    return ((await res.json()) as { url: string }).url;
+  }
 }
+
+export const isPaymentsDisabled = (err: unknown): boolean => err instanceof ApiError && err.status === 503 && err.code === 'PAYMENTS_DISABLED';

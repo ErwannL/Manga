@@ -15,6 +15,10 @@ import { AuthService } from './services/auth.js';
 import { QuotaService } from './services/quota.js';
 import { SeriesAccess } from './services/access.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { BillingService } from './services/billing.js';
+import type { PaymentProvider } from './services/payments/provider.js';
+import { StripePaymentProvider } from './services/payments/stripe.js';
+import { registerBillingRoutes } from './routes/billing.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerPageRoutes } from './routes/pages.js';
@@ -30,6 +34,7 @@ export interface Services {
   quota: QuotaService;
   costs: AiCostService;
   access: SeriesAccess;
+  billing: BillingService;
 }
 
 declare module 'fastify' {
@@ -53,6 +58,8 @@ export interface BuildAppOptions {
   clock?: () => Date;
   /** Remplace `createPipeline` de @manga/pipeline (tests, e2e). */
   pipelineFactory?: PipelineFactory;
+  /** Remplace le prestataire de paiement (tests : `FakePaymentProvider`). Ignoré sans `config.stripe`. */
+  paymentProvider?: PaymentProvider;
 }
 
 export const toUserPublic = (u: UserRecord): UserPublic => ({
@@ -86,6 +93,13 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     quota: new QuotaService(store, clock),
     costs: new AiCostService(store, clock),
     access: new SeriesAccess(store),
+    billing: new BillingService(
+      store,
+      config.stripe,
+      config.stripe
+        ? (opts.paymentProvider ?? new StripePaymentProvider(config.stripe.secretKey, config.stripe.webhookSecret))
+        : undefined,
+    ),
   });
   app.decorateRequest('user', null);
   app.decorateRequest('sessionToken', null);
@@ -133,6 +147,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   registerPageRoutes(app);
   registerSeriesRoutes(app);
   registerWorkflowRoutes(app);
+  registerBillingRoutes(app);
 
   return app;
 }
