@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
+    "@manga/lettering": "^0.1.0",
     "@manga/shared": "^0.1.0",
     "zod": "^4.6.7"
   }

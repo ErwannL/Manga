@@ -8,6 +8,7 @@
   },
   "workspaces": [
     "packages/shared",
+    "packages/lettering",
     "packages/pipeline",
     "packages/series-memory",
     "apps/api",
