@@ -61,7 +61,7 @@ Chaque étape est une interface (`BubbleDetector`, `OcrEngine`, `Translator`, `C
   à brancher sur `AiCostService.record` (en ajoutant `userId`). Les tarifs par défaut (`DEFAULT_PRICING`) sont provisoires.
 
 `processChapter(pages, { targetLang })` traite les pages dans l'ordre et transmet les pages déjà traduites comme contexte ;
-`SeriesMemory` est un hook optionnel (interface seule, implémentation ultérieure). Le sens de lecture suit la langue
+`SeriesMemory` est un hook optionnel (implémenté par `SeriesMemoryService` de `@manga/series-memory`, voir plus bas). Le sens de lecture suit la langue
 (ja : droite→gauche ; ko, zh, en : gauche→droite ; surchargeable via `readingDirections`).
 Le nettoyage et le lettrage sont des no-op en v1.
 
