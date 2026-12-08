@@ -4,6 +4,8 @@ import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
+import { createPipeline } from '@manga/pipeline';
+import type { PipelineConfig, TranslationPipeline } from '@manga/pipeline';
 import type { UserPublic } from '@manga/shared';
 import type { AppConfig } from './config.js';
 import { AppError } from './errors.js';
@@ -14,6 +16,9 @@ import { QuotaService } from './services/quota.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerPageRoutes } from './routes/pages.js';
+import { registerSeriesRoutes } from './routes/series.js';
+
+export type PipelineFactory = (config: PipelineConfig) => TranslationPipeline;
 
 export const SESSION_COOKIE = 'sid';
 
@@ -32,6 +37,8 @@ declare module 'fastify' {
     services: Services;
     store: Store;
     appConfig: AppConfig;
+    /** Fabrique du pipeline de traduction (injectable en test). */
+    createPipeline: PipelineFactory;
     requireAuth: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
   }
 }
@@ -40,6 +47,8 @@ export interface BuildAppOptions {
   config: AppConfig;
   store: Store;
   clock?: () => Date;
+  /** Remplace `createPipeline` de @manga/pipeline (tests, e2e). */
+  pipelineFactory?: PipelineFactory;
 }
 
 export const toUserPublic = (u: UserRecord): UserPublic => ({
@@ -57,8 +66,9 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 
   await app.register(cookie, { secret: config.sessionSecret });
   await app.register(cors, {
-    origin: config.extensionOrigins,
-    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    origin: [...config.extensionOrigins, ...config.siteOrigins],
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type'],
     maxAge: 600,
   });
@@ -66,6 +76,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 
   app.decorate('store', store);
   app.decorate('appConfig', config);
+  app.decorate('createPipeline', opts.pipelineFactory ?? createPipeline);
   app.decorate('services', {
     auth: new AuthService(store, config.sessionTtlMs, clock),
     quota: new QuotaService(store, clock),
@@ -114,6 +125,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   registerAuthRoutes(app);
   registerMeRoutes(app);
   registerPageRoutes(app);
+  registerSeriesRoutes(app);
 
   return app;
 }

@@ -16,6 +16,23 @@ const envSchema = z
     COOKIE_SECURE: boolFromString.optional(),
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
     AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+    SITE_ORIGINS: z
+      .string()
+      .default('')
+      .transform((v) => v.split(',').map((o) => o.trim()).filter((o) => o !== ''))
+      .pipe(
+        z.array(
+          z
+            .string()
+            .regex(
+              /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/localhost(:\d{1,5})?)$/,
+              "origine attendue : https://<hôte> (ou http://localhost:<port> en développement), sans chemin ni '/' final",
+            ),
+        ),
+      ),
+    ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    PIPELINE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(90_000),
+    SERIES_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
     TERMS_VERSION: z.string().min(1).default('2026-12'),
     EXTENSION_ORIGINS: z
       .string()
@@ -44,7 +61,14 @@ export interface AppConfig {
   authRateLimitMax: number;
   authRateLimitWindowSeconds: number;
   termsVersion: string;
+  /** Clé du pipeline réel ; absente = pipeline factice. Serveur uniquement. */
+  anthropicApiKey: string | undefined;
+  pipelineTimeoutMs: number;
+  /** Requêtes par minute et par IP sur les routes /series. */
+  seriesRateLimitMax: number;
   extensionOrigins: string[];
+  /** Origines du site vitrine (fetch avec cookies) : CORS avec credentials. */
+  siteOrigins: string[];
 }
 
 /** Valide l'environnement ; lève une erreur lisible si invalide. Pas de secret par défaut. */
@@ -69,6 +93,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     authRateLimitMax: e.AUTH_RATE_LIMIT_MAX,
     authRateLimitWindowSeconds: e.AUTH_RATE_LIMIT_WINDOW_SECONDS,
     termsVersion: e.TERMS_VERSION,
+    anthropicApiKey: e.ANTHROPIC_API_KEY,
+    pipelineTimeoutMs: e.PIPELINE_TIMEOUT_MS,
+    seriesRateLimitMax: e.SERIES_RATE_LIMIT_MAX,
     extensionOrigins: e.EXTENSION_ORIGINS,
+    siteOrigins: e.SITE_ORIGINS,
   };
 }

@@ -1,7 +1,8 @@
 import pg from 'pg';
 import type { AiCostLog, PlanId } from '@manga/shared';
+import { PostgresSeriesMemoryStore, type Queryable } from '@manga/series-memory';
 import { EmailTakenError } from '../errors.js';
-import type { ConsumeSource, Store, UserRecord } from './types.js';
+import type { ChapterEntry, ChapterPageRecord, ConsumeSource, Store, UserRecord } from './types.js';
 
 interface UserRow {
   id: string;
@@ -45,6 +46,22 @@ const toCost = (r: CostRow): AiCostLog => ({
   outputUnits: r.output_units,
   costMicroEur: Number(r.cost_micro_eur),
   createdAt: r.created_at.toISOString(),
+});
+
+interface ChapterRow {
+  series_id: string | null;
+  chapter_id: string;
+  page_index: number;
+  entries: ChapterEntry[];
+  created_at: Date;
+}
+
+const toChapter = (r: ChapterRow): ChapterPageRecord => ({
+  seriesId: r.series_id,
+  chapterId: r.chapter_id,
+  pageIndex: r.page_index,
+  entries: r.entries,
+  createdAt: r.created_at,
 });
 
 const UNIQUE_VIOLATION = '23505';
@@ -191,6 +208,58 @@ export function createPostgresStore(connectionString: string): Store {
         return Number(rows[0]?.total ?? 0);
       },
     },
+    seriesOwners: {
+      async add(userId, seriesId) {
+        await pool.query('INSERT INTO series_owners (series_id, user_id) VALUES ($1, $2)', [seriesId, userId]);
+      },
+      async owns(userId, seriesId) {
+        const { rowCount } = await pool.query('SELECT 1 FROM series_owners WHERE series_id = $1 AND user_id = $2', [
+          seriesId,
+          userId,
+        ]);
+        return rowCount === 1;
+      },
+      async listIds(userId) {
+        const { rows } = await pool.query<{ series_id: string }>(
+          'SELECT series_id FROM series_owners WHERE user_id = $1 ORDER BY created_at, series_id',
+          [userId],
+        );
+        return rows.map((r) => r.series_id);
+      },
+    },
+    chapterPages: {
+      async list(userId, seriesId, chapterId, limit) {
+        const { rows } = await pool.query<ChapterRow>(
+          `SELECT series_id, chapter_id, page_index, entries, created_at FROM chapter_pages
+           WHERE user_id = $1 AND series_id IS NOT DISTINCT FROM $2 AND chapter_id = $3
+           ORDER BY page_index DESC LIMIT $4`,
+          [userId, seriesId, chapterId, limit],
+        );
+        return rows.map(toChapter).reverse();
+      },
+      async append(userId, seriesId, chapterId, entries, now) {
+        await pool.query(
+          `INSERT INTO chapter_pages (user_id, series_id, chapter_id, page_index, entries, created_at)
+           VALUES ($1, $2, $3, (SELECT COUNT(*) FROM chapter_pages
+                                WHERE user_id = $1 AND series_id IS NOT DISTINCT FROM $2 AND chapter_id = $3),
+                   $4::jsonb, $5)`,
+          [userId, seriesId, chapterId, JSON.stringify(entries), now],
+        );
+      },
+      async listForUser(userId) {
+        const { rows } = await pool.query<ChapterRow>(
+          `SELECT series_id, chapter_id, page_index, entries, created_at FROM chapter_pages
+           WHERE user_id = $1 ORDER BY series_id NULLS FIRST, chapter_id, page_index`,
+          [userId],
+        );
+        return rows.map(toChapter);
+      },
+      async deleteForSeries(seriesId) {
+        await pool.query('DELETE FROM chapter_pages WHERE series_id = $1', [seriesId]);
+      },
+    },
+    // Même pool : la mémoire de série partage la connexion (requêtes paramétrées côté package).
+    seriesMemory: new PostgresSeriesMemoryStore(pool as unknown as Queryable),
     close: () => pool.end(),
   };
 }

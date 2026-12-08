@@ -31,6 +31,9 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 | `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_SECONDS` | `10` / `60` | rate limiting des routes auth |
 | `TERMS_VERSION` | `2026-12` | version des CGU enregistrée au consentement |
 | `ANTHROPIC_API_KEY` | absent | clé du pipeline de traduction (serveur uniquement) ; absente = pipeline factice |
+| `PIPELINE_TIMEOUT_MS` | `90000` | délai maximal d'une traduction de page (au-delà : 502 et page remboursée) |
+| `SERIES_RATE_LIMIT_MAX` | `60` | requêtes par minute et par IP sur les routes `/series` |
+| `SITE_ORIGINS` | vide | origines du site vitrine autorisées en CORS **avec credentials** : `https://<hôte>` (ou `http://localhost:<port>` en dev), sans chemin |
 | `EXTENSION_ORIGINS` | vide | origines CORS autorisées, séparées par des virgules : `chrome-extension://<id de 32 lettres>` (aucune par défaut) |
 
 ## Scripts (racine)
@@ -42,7 +45,18 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 - `POST /auth/register` (email, password, `acceptTerms: true`), `POST /auth/login`, `POST /auth/logout`
 - `POST /auth/token` (email, password) : jeton Bearer opaque pour l'extension, stocké haché comme les sessions ; toutes les routes protégées acceptent le cookie OU `Authorization: Bearer <jeton>`
 - `GET /me`, `GET /me/usage` (quota + journal des coûts IA), `GET /me/export` (RGPD), `DELETE /me` (RGPD, confirmation par mot de passe)
-- `POST /pages/translate` : reçoit `{ image: { mimeType: png|jpeg|webp, data: <base64, 8 Mo max> }, sourceLang?, targetLang }` et renvoie `TranslatePageResponse` (`bubbles[{ bbox{x,y,w,h} relatifs 0..1, sourceText, translatedText }]`, quota). **Résultat fictif** tant que le pipeline n'est pas branché ; la page est décomptée du quota. 402 `QUOTA_EXCEEDED` quand quota et crédits sont épuisés
+- `POST /pages/translate` : reçoit `{ image: { mimeType: png|jpeg|webp, data: <base64, 8 Mo max> }, sourceLang?, targetLang, seriesId?, chapterId? }` et renvoie `TranslatePageResponse` (`bubbles[{ bbox{x,y,w,h} relatifs 0..1, sourceText, translatedText }]`, `quota`, `warnings?`).
+  Le vrai pipeline (`createPipeline`) est appelé : factice sans `ANTHROPIC_API_KEY`, réel (Anthropic) sinon. La page est réservée dans le quota avant l'appel et **remboursée** si le pipeline échoue ou dépasse `PIPELINE_TIMEOUT_MS` (502 `PIPELINE_FAILED`, message générique). Les coûts rapportés par le pipeline sont journalisés (`AiCostService.record`, avec l'utilisateur). 402 `QUOTA_EXCEEDED` quand quota et crédits sont épuisés.
+  - `chapterId` : les pages déjà traduites du chapitre (20 dernières, par utilisateur et par série) sont transmises comme contexte, puis la page courante est mémorisée.
+  - `seriesId` (UUID d'une série de l'utilisateur, sinon 404) : la mémoire de série est utilisée (rappel, glossaire verrouillé appliqué) et `warnings[{ bubbleIndex, term, expected, locked, resolution }]` renvoie les écarts de cohérence.
+- Séries et mémoire (authentifiées, rate limitées, chaque utilisateur ne voit que ses séries : 404 sinon) :
+  `GET/POST /series`, `GET/PUT/DELETE /series/:id`, puis pour `characters`, `glossary`, `expressions` : `GET/POST /series/:id/<type>` et `PUT/DELETE /series/:id/<type>/:itemId`.
+  Corps validés par les schémas zod de `@manga/series-memory` (sans `id` ni `seriesId`, attribués côté serveur) ; un terme de glossaire est unique par série (POST du même terme = mise à jour, PUT en doublon = 409). Plafonds : 100 séries par utilisateur, 2000 entrées par type et par série.
+- `GET /me/export` et `DELETE /me` couvrent aussi les séries (personnages, glossaire, expressions) et les pages traduites des chapitres.
+
+Base de données : `npm run migrate` applique d'abord `migrateSeriesMemory` (tables `sm_*` de `@manga/series-memory`) puis `apps/api/migrations/*.sql` (dont `002` : `series_owners`, `chapter_pages`).
+
+**CORS / site vitrine** : `EXTENSION_ORIGINS` et `SITE_ORIGINS` sont autorisées avec `credentials: true` ; le site appelle l'API en `fetch(..., { credentials: 'include' })`. Le cookie de session reste `sameSite=strict` : le site et l'API doivent donc partager le même domaine enregistrable (ex. `www.exemple.com` et `api.exemple.com`).
 
 Plans : `free`, `monthly`, `annual` (+ packs de crédits), voir `packages/shared/src/plans.ts`.
 Les volumes sont provisoires. Sessions : jeton opaque stocké haché (SHA-256), cookie httpOnly, sameSite strict, signé.
@@ -91,7 +105,7 @@ Notez l'ID affiché, puis lancez l'API avec `EXTENSION_ORIGINS=chrome-extension:
 
 **Permissions** : `activeTab`, `contextMenus`, `storage`, `scripting` ; `host_permissions` : `http://localhost/*` uniquement ; autres hôtes (https) en `optional_host_permissions`, demandés quand l'URL d'API change. Pas de content script permanent : il est injecté à la demande. Le jeton Bearer est stocké dans `chrome.storage.session` (effacé à la fermeture du navigateur), les réglages dans `chrome.storage.local`.
 
-**Page de test** : `apps/extension/test-page/index.html` (image SVG générée par le projet, libre de droits, aucun scan), à servir en HTTP local, par ex. `npx http-server apps/extension/test-page` ou `python3 -m http.server -d apps/extension/test-page 8080`, puis ouvrir `http://localhost:8080`. Les bulles renvoyées sont pour l'instant fictives (stub de l'API).
+**Page de test** : `apps/extension/test-page/index.html` (image SVG générée par le projet, libre de droits, aucun scan), à servir en HTTP local, par ex. `npx http-server apps/extension/test-page` ou `python3 -m http.server -d apps/extension/test-page 8080`, puis ouvrir `http://localhost:8080`. Sans `ANTHROPIC_API_KEY`, l'API renvoie les bulles du pipeline factice (le test e2e injecte un pipeline déterministe).
 
 **Tests** : `npm test` (vitest : positionnement de l'overlay, client API avec `fetch` mocké, validation du manifest). E2E Playwright : `npm run e2e` (construit l'extension, lance l'API en mémoire, charge l'extension dans Chromium en mode headless « new », ouvre la page de test et vérifie l'overlay). Prérequis : `npx playwright install chromium` ; avec un Chromium déjà installé : `PW_CHROMIUM_PATH=/chemin/vers/chrome npm run e2e`. Le headless nouveau mode ne demande pas d'écran ; si besoin (autre configuration), préfixer avec `xvfb-run --auto-servernum`. La CI exécute ce job (`e2e-extension`) sous `xvfb-run`.
 
@@ -100,7 +114,7 @@ Notez l'ID affiché, puis lancez l'API avec `EXTENSION_ORIGINS=chrome-extension:
 Package autonome (zod + `pg`, aucune dépendance à Fastify ni au pipeline) : fiches personnages, glossaire et expressions récurrentes d'une série, réutilisés à chaque traduction pour garder des termes constants d'un chapitre à l'autre. Conçu pour être réutilisé tel quel hors Manga (Kalyos Localize).
 
 - **Modèle** (zod) : `Series`, `Character` (nom source, nom traduit par langue, alias, genre/pronoms, registre tutoiement/vouvoiement, tics verbaux, notes), `GlossaryEntry` (terme source, traduction par langue, catégorie, `locked`, rendus à proscrire `avoid`, notes), `RecurringExpression`.
-- **Stockage** : interface `SeriesMemoryStore` ; `InMemorySeriesMemoryStore` et `PostgresSeriesMemoryStore` (requêtes paramétrées). Migration idempotente : `packages/series-memory/migrations/001_series_memory.sql`, applicable via `migrateSeriesMemory(pool)`. Pas encore branché dans `apps/api`.
+- **Stockage** : interface `SeriesMemoryStore` ; `InMemorySeriesMemoryStore` et `PostgresSeriesMemoryStore` (requêtes paramétrées). Migration idempotente : `packages/series-memory/migrations/001_series_memory.sql`, applicable via `migrateSeriesMemory(pool)`. Branché dans `apps/api` (routes `/series`, `seriesId` de `/pages/translate`).
 - **Rappel** : `SeriesMemoryService.recall` renvoie les entrées présentes dans les textes de la page (exact, insensible à la casse, alias de personnages inclus), bornées par `maxEntries` / `maxChars`, termes verrouillés en premier. Il implémente l'interface `SeriesMemory` du pipeline.
 - **Cohérence** : après traduction, `enforce` vérifie que chaque terme du glossaire présent dans la source apparaît sous sa traduction imposée. Terme non verrouillé : avertissement. Terme verrouillé : re-traduction ciblée (via le traducteur) puis, à défaut, remplacement des rendus listés dans `avoid` ; sinon avertissement `unresolved`.
 - **Apprentissage** : `learn(texts)` propose des termes candidats (katakana, noms propres répétés) sans rien enregistrer.

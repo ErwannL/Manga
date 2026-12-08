@@ -89,6 +89,16 @@ export const translatePageRequestSchema = z.object({
   }),
   sourceLang: z.enum(LANGS).default('ja'),
   targetLang: z.enum(['fr', 'en']),
+  /** Série (mémoire de série : personnages, glossaire, expressions) à appliquer ; doit appartenir à l'utilisateur. */
+  seriesId: z.string().uuid().optional(),
+  /** Chapitre en cours : les pages déjà traduites du chapitre servent de contexte aux suivantes. */
+  chapterId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[\w.:-]+$/, 'identifiant de chapitre invalide')
+    .optional(),
 });
 export type TranslatePageRequest = z.input<typeof translatePageRequestSchema>;
 
@@ -108,11 +118,24 @@ export const bubbleSchema = z.object({
 });
 export type Bubble = z.infer<typeof bubbleSchema>;
 
+/** Écart de cohérence avec la mémoire de série (terme du glossaire non respecté ou corrigé). */
+export const seriesWarningSchema = z.object({
+  /** Indice de la bulle concernée dans `bubbles`. */
+  bubbleIndex: z.number().int().nonnegative(),
+  term: z.string(),
+  expected: z.string(),
+  locked: z.boolean(),
+  resolution: z.enum(['warned', 'retranslated', 'replaced', 'unresolved']),
+});
+export type SeriesWarningDto = z.infer<typeof seriesWarningSchema>;
+
 export const translatePageResponseSchema = z.object({
   jobId: z.string(),
   /** Origine de la page consommée. */
   source: z.enum(['plan', 'credit']),
   bubbles: z.array(bubbleSchema),
   quota: quotaStatusSchema,
+  /** Présent uniquement quand `seriesId` est fourni. */
+  warnings: z.array(seriesWarningSchema).optional(),
 });
 export type TranslatePageResponse = z.infer<typeof translatePageResponseSchema>;

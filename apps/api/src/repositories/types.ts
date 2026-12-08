@@ -1,4 +1,5 @@
 import type { AiCostLog, PlanId } from '@manga/shared';
+import type { SeriesMemoryStore } from '@manga/series-memory';
 
 export interface UserRecord {
   id: string;
@@ -65,10 +66,48 @@ export interface CostLogRepository {
   totalMicroEur(userId: string): Promise<number>;
 }
 
+/** Propriétaire des séries : la mémoire de série (@manga/series-memory) ne connaît pas les utilisateurs. */
+export interface SeriesOwnerRepository {
+  add(userId: string, seriesId: string): Promise<void>;
+  owns(userId: string, seriesId: string): Promise<boolean>;
+  listIds(userId: string): Promise<string[]>;
+}
+
+export interface ChapterEntry {
+  source: string;
+  translation: string;
+  sourceLang: string;
+}
+
+/** Page déjà traduite d'un chapitre (contexte des pages suivantes). */
+export interface ChapterPageRecord {
+  seriesId: string | null;
+  chapterId: string;
+  /** Position dans le chapitre (ordre de traduction, 0 = première). */
+  pageIndex: number;
+  /** Dans l'ordre de lecture. */
+  entries: ChapterEntry[];
+  createdAt: Date;
+}
+
+export interface ChapterPageRepository {
+  /** Les `limit` dernières pages du chapitre de l'utilisateur, de la plus ancienne à la plus récente. */
+  list(userId: string, seriesId: string | null, chapterId: string, limit: number): Promise<ChapterPageRecord[]>;
+  /** Ajoute une page au chapitre (index = nombre de pages déjà enregistrées). */
+  append(userId: string, seriesId: string | null, chapterId: string, entries: ChapterEntry[], now: Date): Promise<void>;
+  /** Toutes les pages de l'utilisateur (export RGPD). */
+  listForUser(userId: string): Promise<ChapterPageRecord[]>;
+  deleteForSeries(seriesId: string): Promise<void>;
+}
+
 export interface Store {
   users: UserRepository;
   sessions: SessionRepository;
   quotas: QuotaRepository;
   costs: CostLogRepository;
+  seriesOwners: SeriesOwnerRepository;
+  chapterPages: ChapterPageRepository;
+  /** Mémoire de série (personnages, glossaire, expressions) ; l'accès par utilisateur passe par `seriesOwners`. */
+  seriesMemory: SeriesMemoryStore;
   close(): Promise<void>;
 }
