@@ -31,3 +31,12 @@ textarea { min-height: 4.5em; resize: vertical; }
 .source { margin: 0 0 4px; color: #333333; font-size: 13px; }
 .hint { margin: 0 0 8px; color: #333333; font-size: 13px; }
 [hidden] { display: none !important; }
+.workflow { margin: 12px 16px 0; padding: 10px 14px; background: #ffffff; border: 1px solid #555555; border-radius: 6px; }
+.wf-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.wf-row > div { flex: 1 1 140px; }
+select { width: 100%; font: inherit; color: #111111; background: #ffffff; border: 1px solid #555555; border-radius: 4px; padding: 5px 6px; }
+select:focus-visible { outline: 3px solid #0050c8; outline-offset: 2px; }
+h3 { font-size: 14px; margin: 12px 0 4px; }
+#wf-state { margin: 8px 0; font-weight: 600; }
+#wf-state.error { color: #b00020; }
+.wf-history { max-height: 160px; overflow: auto; font-size: 13px; gap: 4px; }

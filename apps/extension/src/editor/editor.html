@@ -17,6 +17,38 @@
       </div>
       <p id="status" role="status" aria-live="polite"></p>
     </header>
+    <section id="workflow" class="workflow" aria-labelledby="wf-title" hidden>
+      <h2 id="wf-title">Workflow traducteur → correcteur</h2>
+      <form id="wf-link-form" class="wf-row">
+        <div>
+          <label for="wf-series">Série</label>
+          <select id="wf-series" required></select>
+        </div>
+        <div>
+          <label for="wf-chapter">Chapitre</label>
+          <input id="wf-chapter" type="text" maxlength="128" required />
+        </div>
+        <div>
+          <label for="wf-page">Page n°</label>
+          <input id="wf-page" type="number" min="1" max="10000" step="1" value="1" required />
+        </div>
+        <button type="submit" class="secondary">Lier à cette page</button>
+      </form>
+      <p id="wf-state" role="status" aria-live="polite"></p>
+      <div id="wf-panel" hidden>
+        <label for="wf-comment">Commentaire (obligatoire pour demander des changements)</label>
+        <textarea id="wf-comment" maxlength="2000"></textarea>
+        <div class="actions" role="group" aria-label="Actions du workflow">
+          <button type="button" id="wf-save" class="secondary">Enregistrer sur le serveur</button>
+          <button type="button" id="wf-load" class="secondary">Charger le texte du serveur</button>
+          <button type="button" id="wf-submit" class="primary" hidden>Soumettre en relecture</button>
+          <button type="button" id="wf-request_changes" class="secondary" hidden>Demander des changements</button>
+          <button type="button" id="wf-approve" class="primary" hidden>Approuver</button>
+        </div>
+        <h3 id="wf-history-title">Historique</h3>
+        <ol id="wf-history" aria-labelledby="wf-history-title" class="wf-history"></ol>
+      </div>
+    </section>
     <main class="layout">
       <section class="preview" aria-labelledby="preview-title">
         <h2 id="preview-title">Aperçu de la page localisée</h2>

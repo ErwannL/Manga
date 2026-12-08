@@ -1,6 +1,23 @@
 import { z } from 'zod';
-import { quotaStatusSchema, tokenResponseSchema, translatePageResponseSchema } from '@manga/shared';
-import type { QuotaStatus, TokenResponse, TranslatePageRequest, TranslatePageResponse } from '@manga/shared';
+import {
+  historyEventSchema,
+  quotaStatusSchema,
+  seriesRoleSchema,
+  tokenResponseSchema,
+  translatePageResponseSchema,
+  workPageSchema,
+} from '@manga/shared';
+import type {
+  HistoryEvent,
+  PageAction,
+  QuotaStatus,
+  SeriesRole,
+  TokenResponse,
+  TranslatePageRequest,
+  TranslatePageResponse,
+  WorkBubble,
+  WorkPage,
+} from '@manga/shared';
 
 export class ApiError extends Error {
   constructor(
@@ -14,6 +31,10 @@ export class ApiError extends Error {
 }
 
 const usageSchema = z.object({ quota: quotaStatusSchema });
+const seriesListSchema = z.object({ series: z.array(z.object({ id: z.string(), name: z.string(), role: seriesRoleSchema })) });
+const seriesRoleResponseSchema = z.object({ role: seriesRoleSchema });
+const pageResponseSchema = z.object({ page: workPageSchema });
+const historyResponseSchema = z.object({ history: z.array(historyEventSchema) });
 
 export interface ApiClientOptions {
   baseUrl: string;
@@ -72,6 +93,48 @@ export class ApiClient {
 
   translate(req: TranslatePageRequest): Promise<TranslatePageResponse> {
     return this.request('POST', '/pages/translate', translatePageResponseSchema, req);
+  }
+
+  /** Séries accessibles (possédées ou partagées) avec le rôle de l'utilisateur. */
+  async listSeries(): Promise<Array<{ id: string; name: string; role: SeriesRole }>> {
+    return (await this.request('GET', '/series', seriesListSchema)).series;
+  }
+
+  async seriesRole(seriesId: string): Promise<SeriesRole> {
+    return (await this.request('GET', `/series/${encodeURIComponent(seriesId)}`, seriesRoleResponseSchema)).role;
+  }
+
+  private pagePath(seriesId: string, chapterId: string, pageIndex: number): string {
+    return `/series/${encodeURIComponent(seriesId)}/chapters/${encodeURIComponent(chapterId)}/pages/${pageIndex}`;
+  }
+
+  /** Page de travail liée au serveur, ou undefined si elle n'existe pas encore (404). */
+  async getWorkPage(seriesId: string, chapterId: string, pageIndex: number): Promise<WorkPage | undefined> {
+    try {
+      return (await this.request('GET', this.pagePath(seriesId, chapterId, pageIndex), pageResponseSchema)).page;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return undefined;
+      throw e;
+    }
+  }
+
+  async saveWorkPage(seriesId: string, chapterId: string, pageIndex: number, bubbles: WorkBubble[]): Promise<WorkPage> {
+    return (await this.request('PUT', this.pagePath(seriesId, chapterId, pageIndex), pageResponseSchema, { bubbles })).page;
+  }
+
+  async transitionWorkPage(
+    seriesId: string,
+    chapterId: string,
+    pageIndex: number,
+    action: PageAction,
+    comment?: string,
+  ): Promise<WorkPage> {
+    const path = `${this.pagePath(seriesId, chapterId, pageIndex)}/${action.replace('_', '-')}`;
+    return (await this.request('POST', path, pageResponseSchema, comment ? { comment } : {})).page;
+  }
+
+  async workPageHistory(seriesId: string, chapterId: string, pageIndex: number): Promise<HistoryEvent[]> {
+    return (await this.request('GET', `${this.pagePath(seriesId, chapterId, pageIndex)}/history?limit=50`, historyResponseSchema)).history;
   }
 
   async logout(): Promise<void> {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { base64ToBlob } from '../image-capture.js';
 import type { FetchImageReply } from '../messages.js';
 import { renderPage } from './canvas-surface.js';
+import { initWorkflow } from './workflow.js';
 import { clearEdits, loadEdits, saveEdits } from './storage.js';
 import { boxToPx, docFromApi, History, normalizeFontSize, setBoxPx, updateBubble } from './state.js';
 import type { EditBubble, EditDoc } from './state.js';
@@ -275,6 +276,23 @@ async function main(): Promise<void> {
   exportBtn.disabled = false;
   const n = history.present.bubbles.length;
   setStatus(n === 0 ? 'Aucune bulle à éditer' : `${n} bulle${n > 1 ? 's' : ''} à éditer`);
+
+  // Workflow traducteur → correcteur (facultatif : seulement si connecté et membre d'au moins une série).
+  void initWorkflow({
+    imageUrl,
+    getBubbles: () => history.present.bubbles.map((b) => ({ sourceText: b.sourceText, translatedText: b.text })),
+    applyTexts: (texts) => {
+      if (texts.length !== history.present.bubbles.length) return false;
+      history.seal();
+      history.commit({ bubbles: history.present.bubbles.map((b, i) => ({ ...b, text: texts[i] ?? b.text })) }, 'server-text');
+      history.seal();
+      syncFields();
+      syncButtons();
+      redraw();
+      persist();
+      return true;
+    },
+  }).catch(() => undefined);
 }
 
 main().catch((e: unknown) => setStatus(e instanceof Error ? e.message : 'Erreur inattendue', true));
