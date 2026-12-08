@@ -1,0 +1,50 @@
+# Render Blueprint : API Manga (Fastify).
+# Le Blueprint se connecte au repo GitHub depuis le tableau de bord Render (New > Blueprint) ;
+# aucun workflow GitHub Actions ne déploie. Voir « Déploiement » dans le README.
+# Les variables `sync: false` sont à saisir à la création du Blueprint (jamais dans ce fichier).
+services:
+  - type: web
+    name: manga-api
+    runtime: node
+    region: frankfurt # UE
+    plan: starter # preDeployCommand n'est pas disponible sur le plan gratuit
+    autoDeploy: true # redéploie à chaque push sur la branche suivie
+    branch: main
+    buildCommand: >-
+      npm ci --include=dev
+      && npm run build -w @manga/shared -w @manga/lettering -w @manga/pipeline -w @manga/series-memory -w @manga/api
+    # Migrations avant la bascule du trafic (utilise DATABASE_URL_DIRECT si définie, sinon DATABASE_URL).
+    preDeployCommand: npm run migrate -w @manga/api
+    startCommand: node apps/api/dist/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      # Render injecte PORT ; l'API doit écouter sur toutes les interfaces.
+      - key: HOST
+        value: 0.0.0.0
+      # Render est un reverse proxy de confiance : IP client réelle pour le rate limiting.
+      - key: TRUST_PROXY
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      # --- Secrets (saisis dans le tableau de bord) ---
+      - key: DATABASE_URL # Neon, URL POOLÉE (hôte -pooler), ...?sslmode=require
+        sync: false
+      - key: DATABASE_URL_DIRECT # Neon, URL DIRECTE (sans -pooler), utilisée par les migrations
+        sync: false
+      - key: SESSION_SECRET # openssl rand -base64 48
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      # --- Configuration non secrète, mais propre à chaque déploiement ---
+      - key: SITE_ORIGINS # ex. https://exemple.com
+        sync: false
+      - key: EXTENSION_ORIGINS # ex. chrome-extension://<id de 32 lettres>
+        sync: false

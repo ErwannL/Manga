@@ -213,5 +213,7 @@ export interface Store {
   workflow: WorkflowRepository;
   /** Mémoire de série (personnages, glossaire, expressions) ; l'accès par utilisateur passe par `seriesOwners`. */
   seriesMemory: SeriesMemoryStore;
+  /** Vérifie la connexion à la base (health check) ; rejette si injoignable. */
+  ping(): Promise<void>;
   close(): Promise<void>;
 }

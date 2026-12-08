@@ -15,13 +15,29 @@ async function main(): Promise<void> {
   }
   const app = await buildApp({ config, store });
 
-  const shutdown = async (): Promise<void> => {
-    await app.close();
-    await store.close();
-    process.exit(0);
+  // Arrêt propre (Render envoie SIGTERM à chaque déploiement) : on cesse d'accepter les requêtes,
+  // on laisse les requêtes en cours se terminer, puis on ferme le pool pg. Garde-fou à 25 s.
+  let stopping = false;
+  const shutdown = async (signal: string): Promise<void> => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`${signal} reçu : arrêt en cours`);
+    const force = setTimeout(() => {
+      console.error('arrêt forcé : délai dépassé');
+      process.exit(1);
+    }, 25_000);
+    force.unref();
+    try {
+      await app.close();
+      await store.close();
+      process.exit(0);
+    } catch (err) {
+      console.error(err);
+      process.exit(1);
+    }
   };
-  process.on('SIGTERM', () => void shutdown());
-  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
 
   await app.listen({ host: config.host, port: config.port });
 }
