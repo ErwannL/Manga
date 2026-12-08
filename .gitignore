@@ -5,3 +5,6 @@ coverage/
 .env.*
 !.env.example
 *.log
+
+# Copies de travail des sous-agents
+.claude/worktrees/
