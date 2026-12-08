@@ -5,7 +5,7 @@ Monorepo npm workspaces : `packages/shared` (schémas zod et types partagés), `
 
 ## Installation
 
-Node 20+ (voir `.nvmrc`).
+Node 22+ (requis par Astro) (voir `.nvmrc`).
 
 ```bash
 npm ci            # ou npm install
