@@ -66,6 +66,8 @@ export interface PaymentProvider {
   createCustomer(input: { userId: string; email: string }): Promise<{ id: string }>;
   createCheckoutSession(input: CheckoutSessionInput): Promise<CheckoutSession>;
   createPortalSession(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
+  /** Annule immédiatement un abonnement (suppression de compte). Un abonnement déjà inexistant n'est pas une erreur. */
+  cancelSubscription(subscriptionId: string): Promise<void>;
   /**
    * Vérifie la signature du corps BRUT et normalise l'événement.
    * Lève `InvalidSignatureError` si la signature est absente, invalide ou expirée.

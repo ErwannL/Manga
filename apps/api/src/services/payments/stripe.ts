@@ -100,6 +100,16 @@ export class StripePaymentProvider implements PaymentProvider {
     return { url: s.url };
   }
 
+  async cancelSubscription(subscriptionId: string): Promise<void> {
+    try {
+      await this.stripe.subscriptions.cancel(subscriptionId);
+    } catch (err) {
+      // Déjà supprimé côté Stripe : l'objectif (plus d'abonnement actif) est atteint.
+      if (err instanceof Stripe.errors.StripeError && err.code === 'resource_missing') return;
+      throw err;
+    }
+  }
+
   parseWebhook(rawBody: Buffer, signatureHeader: string | undefined): BillingEvent {
     return parseStripeWebhook(rawBody, signatureHeader, this.webhookSecret);
   }

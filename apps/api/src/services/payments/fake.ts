@@ -12,6 +12,10 @@ export class FakePaymentProvider implements PaymentProvider {
   readonly checkouts: Array<CheckoutSessionInput & { id: string }> = [];
   readonly portals: Array<{ customerId: string; returnUrl: string }> = [];
 
+  readonly cancelled: string[] = [];
+  /** Test : fait échouer `cancelSubscription` (erreur Stripe simulée). */
+  failCancel = false;
+
   constructor(private readonly webhookSecret: string) {}
 
   createCustomer(input: { userId: string; email: string }): Promise<{ id: string }> {
@@ -29,6 +33,12 @@ export class FakePaymentProvider implements PaymentProvider {
   createPortalSession(input: { customerId: string; returnUrl: string }): Promise<{ url: string }> {
     this.portals.push(input);
     return Promise.resolve({ url: `https://billing.stripe.test/p/session/${input.customerId}` });
+  }
+
+  cancelSubscription(subscriptionId: string): Promise<void> {
+    if (this.failCancel) return Promise.reject(new Error('stripe unavailable'));
+    this.cancelled.push(subscriptionId);
+    return Promise.resolve();
   }
 
   parseWebhook(rawBody: Buffer, signatureHeader: string | undefined): BillingEvent {

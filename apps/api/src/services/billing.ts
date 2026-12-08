@@ -83,6 +83,21 @@ export class BillingService {
     return { url: session.url };
   }
 
+  /**
+   * Suppression de compte : annule l'abonnement actif chez le prestataire AVANT toute suppression locale.
+   * Sans paiement configuré ou sans abonnement actif : ne fait rien. Échec du prestataire : 502, rien n'est supprimé.
+   */
+  async cancelForAccountDeletion(userId: string): Promise<void> {
+    if (!this.config || !this.provider) return;
+    const account = await this.store.billing.get(userId);
+    if (!account?.subscriptionId || !account.subscriptionStatus || ENDED_STATUSES.has(account.subscriptionStatus)) return;
+    try {
+      await this.provider.cancelSubscription(account.subscriptionId);
+    } catch {
+      throw new AppError(502, 'PAYMENT_PROVIDER_ERROR', 'Impossible d’annuler l’abonnement pour le moment, réessayez plus tard');
+    }
+  }
+
   async createPortal(user: UserRecord): Promise<{ url: string }> {
     const { config, provider } = this.ready();
     const customerId = (await this.store.billing.get(user.id))?.customerId;

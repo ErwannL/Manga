@@ -85,6 +85,8 @@ export function registerMeRoutes(app: FastifyInstance): void {
     const input = deleteAccountInputSchema.parse(request.body);
     const confirmed = await app.services.auth.authenticate(user.email, input.password);
     if (!confirmed) throw new AppError(401, 'INVALID_CREDENTIALS', 'Mot de passe incorrect');
+    // L'abonnement payant est annulé chez le prestataire d'abord : en cas d'échec (502), rien n'est supprimé.
+    await app.services.billing.cancelForAccountDeletion(user.id);
     // Suppression atomique côté store : séries possédées (mémoire, membres, pages, historique) puis compte.
     // Les adhésions sont retirées avec le compte ; l'historique des séries des autres reste, auteur anonymisé.
     await app.store.users.delete(user.id);
