@@ -1,0 +1,458 @@
+{
+  "pipeline": "anthropic",
+  "targetLang": "fr",
+  "models": [
+    "claude-sonnet-5-5"
+  ],
+  "maxCostMicroEur": 200000,
+  "totals": {
+    "pages": 4,
+    "calls": 8,
+    "inputTokens": 7038,
+    "outputTokens": 1378,
+    "costMicroEur": 41784,
+    "meanSimilarity": 1
+  },
+  "pages": [
+    {
+      "name": "page-01-ja",
+      "pageIndex": 0,
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 235,
+            "y": 45,
+            "width": 330,
+            "height": 171
+          },
+          "readingOrder": 0
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 39,
+            "y": 216,
+            "width": 321,
+            "height": 171
+          },
+          "readingOrder": 1
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 30,
+            "y": 594,
+            "width": 249,
+            "height": 144
+          },
+          "readingOrder": 2
+        }
+      ],
+      "ocr": [
+        {
+          "bubbleId": "b1",
+          "text": "おはよう！\n今日はいい天気だね。",
+          "sourceLang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "bubbleId": "b2",
+          "text": "うん、公園に\n行こう！",
+          "sourceLang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "bubbleId": "b3",
+          "text": "お弁当も\n持っていくよ。",
+          "sourceLang": "ja",
+          "confidence": 0.97
+        }
+      ],
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Salut !\nIl fait beau aujourd'hui, hein ?",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Ouais, allons\nau parc !",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b3",
+          "text": "J'emporterai\naussi un bento.",
+          "targetLang": "fr"
+        }
+      ],
+      "output": {
+        "width": 600,
+        "height": 900,
+        "mediaType": "image/png"
+      },
+      "sourceLang": "ja",
+      "detectedBubbles": 3,
+      "expectedBubbles": 3,
+      "evaluation": [
+        {
+          "expectedIndex": 0,
+          "expected": "おはよう！今日はいい天気だね。",
+          "bubbleId": "b1",
+          "ocr": "おはよう！\n今日はいい天気だね。",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 1,
+          "expected": "うん、公園に行こう！",
+          "bubbleId": "b2",
+          "ocr": "うん、公園に\n行こう！",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 2,
+          "expected": "お弁当も持っていくよ。",
+          "bubbleId": "b3",
+          "ocr": "お弁当も\n持っていくよ。",
+          "similarity": 1
+        }
+      ],
+      "usage": {
+        "calls": 2,
+        "inputTokens": 1502,
+        "outputTokens": 349,
+        "costMicroEur": 9741
+      }
+    },
+    {
+      "name": "page-02-ko",
+      "pageIndex": 1,
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 234,
+            "y": 45,
+            "width": 330,
+            "height": 171
+          },
+          "readingOrder": 0
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 39,
+            "y": 216,
+            "width": 321,
+            "height": 171
+          },
+          "readingOrder": 1
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 29,
+            "y": 567,
+            "width": 252,
+            "height": 171
+          },
+          "readingOrder": 2
+        }
+      ],
+      "ocr": [
+        {
+          "bubbleId": "b1",
+          "text": "안녕! 오늘\n날씨가 좋네.",
+          "sourceLang": "ko",
+          "confidence": 0.97
+        },
+        {
+          "bubbleId": "b2",
+          "text": "응, 공원에\n가자!",
+          "sourceLang": "ko",
+          "confidence": 0.97
+        },
+        {
+          "bubbleId": "b3",
+          "text": "도시락도\n챙겼어.",
+          "sourceLang": "ko",
+          "confidence": 0.97
+        }
+      ],
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Salut !\nIl fait beau aujourd'hui, hein ?",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Ouais, allons\nau parc !",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b3",
+          "text": "J'ai aussi pris\nun bento.",
+          "targetLang": "fr"
+        }
+      ],
+      "output": {
+        "width": 600,
+        "height": 900,
+        "mediaType": "image/png"
+      },
+      "sourceLang": "ko",
+      "detectedBubbles": 3,
+      "expectedBubbles": 3,
+      "evaluation": [
+        {
+          "expectedIndex": 0,
+          "expected": "안녕! 오늘 날씨가 좋네.",
+          "bubbleId": "b1",
+          "ocr": "안녕! 오늘\n날씨가 좋네.",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 1,
+          "expected": "응, 공원에 가자!",
+          "bubbleId": "b2",
+          "ocr": "응, 공원에\n가자!",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 2,
+          "expected": "도시락도 챙겼어.",
+          "bubbleId": "b3",
+          "ocr": "도시락도\n챙겼어.",
+          "similarity": 1
+        }
+      ],
+      "usage": {
+        "calls": 2,
+        "inputTokens": 1676,
+        "outputTokens": 349,
+        "costMicroEur": 10263
+      }
+    },
+    {
+      "name": "page-03-zh",
+      "pageIndex": 2,
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 234,
+            "y": 45,
+            "width": 330,
+            "height": 171
+          },
+          "readingOrder": 0
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 39,
+            "y": 216,
+            "width": 321,
+            "height": 171
+          },
+          "readingOrder": 1
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 30,
+            "y": 567,
+            "width": 252,
+            "height": 171
+          },
+          "readingOrder": 2
+        }
+      ],
+      "ocr": [
+        {
+          "bubbleId": "b1",
+          "text": "早上好!\n今天天气真好。",
+          "sourceLang": "zh",
+          "confidence": 0.97
+        },
+        {
+          "bubbleId": "b2",
+          "text": "是啊,我们\n去公园吧!",
+          "sourceLang": "zh",
+          "confidence": 0.96
+        },
+        {
+          "bubbleId": "b3",
+          "text": "我还带了\n便当。",
+          "sourceLang": "zh",
+          "confidence": 0.96
+        }
+      ],
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Salut !\nIl fait vraiment beau aujourd'hui.",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Ouais, allons\nau parc !",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b3",
+          "text": "J'ai aussi apporté\nun bento.",
+          "targetLang": "fr"
+        }
+      ],
+      "output": {
+        "width": 600,
+        "height": 900,
+        "mediaType": "image/png"
+      },
+      "sourceLang": "zh",
+      "detectedBubbles": 3,
+      "expectedBubbles": 3,
+      "evaluation": [
+        {
+          "expectedIndex": 0,
+          "expected": "早上好！今天天气真好。",
+          "bubbleId": "b1",
+          "ocr": "早上好!\n今天天气真好。",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 1,
+          "expected": "是啊，我们去公园吧！",
+          "bubbleId": "b2",
+          "ocr": "是啊,我们\n去公园吧!",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 2,
+          "expected": "我还带了便当。",
+          "bubbleId": "b3",
+          "ocr": "我还带了\n便当。",
+          "similarity": 1
+        }
+      ],
+      "usage": {
+        "calls": 2,
+        "inputTokens": 1849,
+        "outputTokens": 343,
+        "costMicroEur": 10692
+      }
+    },
+    {
+      "name": "page-04-en",
+      "pageIndex": 3,
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 235,
+            "y": 44,
+            "width": 330,
+            "height": 171
+          },
+          "readingOrder": 0
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 39,
+            "y": 216,
+            "width": 321,
+            "height": 171
+          },
+          "readingOrder": 1
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 29,
+            "y": 565,
+            "width": 252,
+            "height": 153
+          },
+          "readingOrder": 2
+        }
+      ],
+      "ocr": [
+        {
+          "bubbleId": "b1",
+          "text": "Good morning! Nice weather today.",
+          "sourceLang": "en",
+          "confidence": 0.98
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Yes, let's go to the park!",
+          "sourceLang": "en",
+          "confidence": 0.98
+        },
+        {
+          "bubbleId": "b3",
+          "text": "I packed a lunch too.",
+          "sourceLang": "en",
+          "confidence": 0.98
+        }
+      ],
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Salut !\nIl fait beau aujourd'hui, hein ?",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Ouais, allons\nau parc !",
+          "targetLang": "fr"
+        },
+        {
+          "bubbleId": "b3",
+          "text": "J'ai aussi préparé\nun bento.",
+          "targetLang": "fr"
+        }
+      ],
+      "output": {
+        "width": 600,
+        "height": 900,
+        "mediaType": "image/png"
+      },
+      "sourceLang": "en",
+      "detectedBubbles": 3,
+      "expectedBubbles": 3,
+      "evaluation": [
+        {
+          "expectedIndex": 0,
+          "expected": "Good morning! Nice weather today.",
+          "bubbleId": "b1",
+          "ocr": "Good morning! Nice weather today.",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 1,
+          "expected": "Yes, let's go to the park!",
+          "bubbleId": "b2",
+          "ocr": "Yes, let's go to the park!",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 2,
+          "expected": "I packed a lunch too.",
+          "bubbleId": "b3",
+          "ocr": "I packed a lunch too.",
+          "similarity": 1
+        }
+      ],
+      "usage": {
+        "calls": 2,
+        "inputTokens": 2011,
+        "outputTokens": 337,
+        "costMicroEur": 11088
+      }
+    }
+  ]
+}
