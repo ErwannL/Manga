@@ -272,7 +272,7 @@ Fichiers de configuration : `render.yaml` (Blueprint Render), `apps/site/vercel.
 | `DATABASE_URL_DIRECT` | URL Neon **directe**, `?sslmode=require` (migrations) | oui |
 | `SESSION_SECRET` | `openssl rand -base64 48` | oui |
 | `ANTHROPIC_API_KEY` | clé du pipeline ; absente = pipeline factice | oui |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | paiement ; noms à aligner avec la section facturation une fois celle-ci mergée | oui |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`, `SITE_URL` | paiement (voir la section « Paiement ») | oui |
 | `SITE_ORIGINS` | `https://<domaine>` (origine du site, sans chemin ni `/` final ; plusieurs séparées par des virgules) | non |
 | `EXTENSION_ORIGINS` | `chrome-extension://<id de 32 lettres>` (voir étape 4) | non |
 
