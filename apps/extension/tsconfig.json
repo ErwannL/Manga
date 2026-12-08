@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["chrome", "node"],
+    "paths": { "@manga/shared": ["../../packages/shared/src/index.ts"] }
+  },
+  "include": ["src", "test", "e2e", "vitest.config.ts", "playwright.config.ts"]
+}

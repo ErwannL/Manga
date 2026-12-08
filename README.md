@@ -31,6 +31,7 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 | `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_SECONDS` | `10` / `60` | rate limiting des routes auth |
 | `TERMS_VERSION` | `2026-12` | version des CGU enregistrée au consentement |
 | `ANTHROPIC_API_KEY` | absent | clé du pipeline de traduction (serveur uniquement) ; absente = pipeline factice |
+| `EXTENSION_ORIGINS` | vide | origines CORS autorisées, séparées par des virgules : `chrome-extension://<id de 32 lettres>` (aucune par défaut) |
 
 ## Scripts (racine)
 
@@ -39,8 +40,9 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 ## API
 
 - `POST /auth/register` (email, password, `acceptTerms: true`), `POST /auth/login`, `POST /auth/logout`
+- `POST /auth/token` (email, password) : jeton Bearer opaque pour l'extension, stocké haché comme les sessions ; toutes les routes protégées acceptent le cookie OU `Authorization: Bearer <jeton>`
 - `GET /me`, `GET /me/usage` (quota + journal des coûts IA), `GET /me/export` (RGPD), `DELETE /me` (RGPD, confirmation par mot de passe)
-- `POST /pages/translate` : stub, renvoie 202, ou 402 `QUOTA_EXCEEDED` quand quota du plan et crédits sont épuisés
+- `POST /pages/translate` : reçoit `{ image: { mimeType: png|jpeg|webp, data: <base64, 8 Mo max> }, sourceLang?, targetLang }` et renvoie `TranslatePageResponse` (`bubbles[{ bbox{x,y,w,h} relatifs 0..1, sourceText, translatedText }]`, quota). **Résultat fictif** tant que le pipeline n'est pas branché ; la page est décomptée du quota. 402 `QUOTA_EXCEEDED` quand quota et crédits sont épuisés
 
 Plans : `free`, `monthly`, `annual` (+ packs de crédits), voir `packages/shared/src/plans.ts`.
 Les volumes sont provisoires. Sessions : jeton opaque stocké haché (SHA-256), cookie httpOnly, sameSite strict, signé.
@@ -71,3 +73,24 @@ npm run pipeline:snapshot -w @manga/pipeline            # fake -> fixtures/resul
 ANTHROPIC_API_KEY=... npm run pipeline:snapshot -w @manga/pipeline   # réel -> fixtures/results/anthropic-fr.json
 ```
 `TARGET_LANG=en` pour traduire vers l'anglais.
+## Extension navigateur (`apps/extension`)
+
+Extension Manifest V3 (Chrome, Brave, Edge, Opera) : traduit une image de la page et affiche le résultat en superposition (Shadow DOM, un bloc par bulle, bouton masquer/afficher). Aucun secret dans l'extension : la clé IA, les quotas et la facturation restent côté API.
+
+```bash
+npm install
+npm run build -w @manga/extension   # produit apps/extension/dist
+```
+
+**Chargement « unpacked »** : `chrome://extensions` (ou `brave://`, `edge://`, `opera://extensions`) → activer le mode développeur → « Charger l'extension non empaquetée » → choisir `apps/extension/dist`.
+Notez l'ID affiché, puis lancez l'API avec `EXTENSION_ORIGINS=chrome-extension://<id>` (pour un `fetch` depuis une page de l'extension ; le service worker et la popup passent aussi par leurs host permissions).
+
+**Utilisation** : popup → Paramètres (URL de l'API, défaut `http://localhost:3000` ; `https` obligatoire hors localhost, l'accès à l'hôte est demandé à l'enregistrement) → connexion email / mot de passe → langue cible FR/EN, quota affiché.
+- Clic droit sur une image → « Traduire cette image ».
+- Popup → « Sélectionner une image de la page » : survol puis clic, ou flèches / Tab puis Entrée au clavier ; Échap annule.
+
+**Permissions** : `activeTab`, `contextMenus`, `storage`, `scripting` ; `host_permissions` : `http://localhost/*` uniquement ; autres hôtes (https) en `optional_host_permissions`, demandés quand l'URL d'API change. Pas de content script permanent : il est injecté à la demande. Le jeton Bearer est stocké dans `chrome.storage.session` (effacé à la fermeture du navigateur), les réglages dans `chrome.storage.local`.
+
+**Page de test** : `apps/extension/test-page/index.html` (image SVG générée par le projet, libre de droits, aucun scan), à servir en HTTP local, par ex. `npx http-server apps/extension/test-page` ou `python3 -m http.server -d apps/extension/test-page 8080`, puis ouvrir `http://localhost:8080`. Les bulles renvoyées sont pour l'instant fictives (stub de l'API).
+
+**Tests** : `npm test` (vitest : positionnement de l'overlay, client API avec `fetch` mocké, validation du manifest). E2E Playwright : `npm run e2e` (construit l'extension, lance l'API en mémoire, charge l'extension dans Chromium en mode headless « new », ouvre la page de test et vérifie l'overlay). Prérequis : `npx playwright install chromium` ; avec un Chromium déjà installé : `PW_CHROMIUM_PATH=/chemin/vers/chrome npm run e2e`. Le headless nouveau mode ne demande pas d'écran ; si besoin (autre configuration), préfixer avec `xvfb-run --auto-servernum`. La CI exécute ce job (`e2e-extension`) sous `xvfb-run`.

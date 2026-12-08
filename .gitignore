@@ -8,3 +8,5 @@ coverage/
 
 # Copies de travail des sous-agents
 .claude/worktrees/
+test-results/
+playwright-report/

@@ -49,6 +49,16 @@ export function registerAuthRoutes(app: FastifyInstance): void {
     return reply.status(200).send({ user: toUserPublic(user) });
   });
 
+  // Jeton Bearer pour l'extension : même table de sessions, jeton opaque stocké haché.
+  app.post('/auth/token', { config: { rateLimit } }, async (request, reply) => {
+    const input = loginInputSchema.parse(request.body);
+    const user = await app.services.auth.authenticate(input.email, input.password);
+    if (!user) throw new AppError(401, 'INVALID_CREDENTIALS', 'Email ou mot de passe incorrect');
+    const token = await app.services.auth.createSession(user.id);
+    const expiresAt = new Date(Date.now() + app.appConfig.sessionTtlMs).toISOString();
+    return reply.status(200).send({ token, expiresAt, user: toUserPublic(user) });
+  });
+
   app.post('/auth/logout', { config: { rateLimit }, preHandler: app.requireAuth }, async (request, reply) => {
     if (request.sessionToken) await app.services.auth.destroySession(request.sessionToken);
     void reply.clearCookie(SESSION_COOKIE, { path: '/' });

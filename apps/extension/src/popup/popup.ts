@@ -1,0 +1,119 @@
+import { ApiClient, ApiError } from '../api-client.js';
+import { hostPermissionPattern, normalizeApiUrl } from '../api-url.js';
+import type { SimpleReply } from '../messages.js';
+import { getEmail, getSettings, getToken, saveSettings, setSession } from '../settings.js';
+import type { TargetLang } from '../settings.js';
+
+const $ = <T extends HTMLElement>(id: string): T => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`#${id} introuvable`);
+  return el as T;
+};
+
+const message = $('message');
+const say = (text: string, isError = false): void => {
+  message.textContent = text;
+  message.classList.toggle('error', isError);
+};
+const errorText = (e: unknown): string => (e instanceof ApiError || e instanceof Error ? e.message : 'Erreur inattendue');
+
+/** Demande (au clic de l'utilisateur) l'accès à l'hôte de l'API s'il n'est pas déjà couvert. */
+async function ensureHostAccess(apiUrl: string): Promise<boolean> {
+  const origins = [hostPermissionPattern(apiUrl)];
+  if (await chrome.permissions.contains({ origins })) return true;
+  return chrome.permissions.request({ origins });
+}
+
+async function refreshQuota(apiUrl: string, token: string): Promise<void> {
+  const quotaEl = $('quota');
+  try {
+    const q = await new ApiClient({ baseUrl: apiUrl, token }).usage();
+    quotaEl.textContent = `Quota : ${q.pagesRemaining} page(s) restante(s) sur ${q.pagesPerPeriod} (plan ${q.plan}), crédits : ${q.credits}`;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      await setSession(undefined);
+      await render();
+      say('Session expirée, reconnectez-vous', true);
+      return;
+    }
+    quotaEl.textContent = `Quota indisponible : ${errorText(e)}`;
+  }
+}
+
+async function render(): Promise<void> {
+  const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
+  $<HTMLInputElement>('api-url').value = settings.apiUrl;
+  $<HTMLSelectElement>('target-lang').value = settings.targetLang;
+  const loggedIn = token !== undefined;
+  $('login-view').hidden = loggedIn;
+  $('main-view').hidden = !loggedIn;
+  if (loggedIn) {
+    $('user-email').textContent = email ?? '';
+    await refreshQuota(settings.apiUrl, token);
+  }
+}
+
+$<HTMLFormElement>('login-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  void (async () => {
+    say('Connexion…');
+    try {
+      const { apiUrl } = await getSettings();
+      if (!(await ensureHostAccess(apiUrl))) throw new Error("Accès à l'API refusé");
+      const email = $<HTMLInputElement>('email').value.trim();
+      const res = await new ApiClient({ baseUrl: apiUrl }).login(email, $<HTMLInputElement>('password').value);
+      await setSession({ token: res.token, email: res.user.email });
+      $<HTMLInputElement>('password').value = '';
+      say('');
+      await render();
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  })();
+});
+
+$<HTMLFormElement>('settings-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  void (async () => {
+    try {
+      const apiUrl = normalizeApiUrl($<HTMLInputElement>('api-url').value);
+      if (!(await ensureHostAccess(apiUrl))) throw new Error("Accès à l'API refusé");
+      await saveSettings({ apiUrl });
+      // Un jeton émis par une autre API n'est pas valable ici.
+      await setSession(undefined);
+      say('URL enregistrée, reconnectez-vous');
+      await render();
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  })();
+});
+
+$<HTMLSelectElement>('target-lang').addEventListener('change', (ev) => {
+  const value = (ev.target as HTMLSelectElement).value;
+  void saveSettings({ targetLang: (value === 'en' ? 'en' : 'fr') satisfies TargetLang });
+});
+
+$('logout').addEventListener('click', () => {
+  void (async () => {
+    const [{ apiUrl }, token] = await Promise.all([getSettings(), getToken()]);
+    if (token) await new ApiClient({ baseUrl: apiUrl, token }).logout().catch(() => undefined);
+    await setSession(undefined);
+    say('');
+    await render();
+  })();
+});
+
+$('select-image').addEventListener('click', () => {
+  void (async () => {
+    // Quand la popup est ouverte dans un onglet (tests), `tabId` peut être passé en paramètre d'URL.
+    const forced = Number(new URLSearchParams(location.search).get('tabId'));
+    const tabId = Number.isInteger(forced) && forced > 0 ? forced : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+    if (tabId === undefined) return say('Aucun onglet actif', true);
+    const reply = (await chrome.runtime.sendMessage({ type: 'start-selection', tabId })) as SimpleReply | undefined;
+    if (reply?.ok) window.close();
+    else say(reply?.message ?? 'Échec', true);
+  })();
+});
+
+void render();

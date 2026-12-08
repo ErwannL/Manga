@@ -17,6 +17,15 @@ const envSchema = z
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
     AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
     TERMS_VERSION: z.string().min(1).default('2026-12'),
+    EXTENSION_ORIGINS: z
+      .string()
+      .default('')
+      .transform((v) => v.split(',').map((o) => o.trim()).filter((o) => o !== ''))
+      .pipe(
+        z.array(
+          z.string().regex(/^chrome-extension:\/\/[a-p]{32}$/, 'origine attendue : chrome-extension://<id de 32 lettres a-p>'),
+        ),
+      ),
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.DATABASE_URL !== undefined, {
     message: 'DATABASE_URL est obligatoire en production (le stockage mémoire est réservé au développement)',
@@ -35,6 +44,7 @@ export interface AppConfig {
   authRateLimitMax: number;
   authRateLimitWindowSeconds: number;
   termsVersion: string;
+  extensionOrigins: string[];
 }
 
 /** Valide l'environnement ; lève une erreur lisible si invalide. Pas de secret par défaut. */
@@ -59,5 +69,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     authRateLimitMax: e.AUTH_RATE_LIMIT_MAX,
     authRateLimitWindowSeconds: e.AUTH_RATE_LIMIT_WINDOW_SECONDS,
     termsVersion: e.TERMS_VERSION,
+    extensionOrigins: e.EXTENSION_ORIGINS,
   };
 }

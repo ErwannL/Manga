@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200" viewBox="0 0 800 1200">
+  <title>Page de test générée (libre de droits, CC0)</title>
+  <rect width="800" height="1200" fill="#ffffff"/>
+  <!-- Cases -->
+  <rect x="30" y="30" width="740" height="480" fill="#e8eef7" stroke="#111" stroke-width="6"/>
+  <rect x="30" y="540" width="360" height="630" fill="#f7efe3" stroke="#111" stroke-width="6"/>
+  <rect x="410" y="540" width="360" height="630" fill="#e9f3e8" stroke="#111" stroke-width="6"/>
+  <!-- Case 1 : personnage géométrique -->
+  <circle cx="560" cy="330" r="90" fill="#f3d2b3" stroke="#111" stroke-width="5"/>
+  <circle cx="530" cy="315" r="9" fill="#111"/>
+  <circle cx="590" cy="315" r="9" fill="#111"/>
+  <path d="M525 360 Q560 390 595 360" fill="none" stroke="#111" stroke-width="5"/>
+  <path d="M470 270 L560 200 L650 270 Z" fill="#222"/>
+  <!-- Bulle 1 : bbox relative (0.08, 0.06, 0.34, 0.18) -->
+  <rect x="64" y="72" width="272" height="216" rx="40" fill="#ffffff" stroke="#111" stroke-width="5"/>
+  <path d="M300 288 L360 340 L330 280 Z" fill="#ffffff" stroke="#111" stroke-width="5"/>
+  <text x="200" y="195" font-family="sans-serif" font-size="44" text-anchor="middle" fill="#111">テスト１</text>
+  <!-- Case 2 : personnage -->
+  <rect x="120" y="900" width="160" height="220" rx="30" fill="#7a9ccc" stroke="#111" stroke-width="5"/>
+  <circle cx="200" cy="860" r="60" fill="#f3d2b3" stroke="#111" stroke-width="5"/>
+  <!-- Bulle 2 : bbox relative (0.55, 0.5, 0.36, 0.2) -->
+  <rect x="440" y="600" width="288" height="240" rx="40" fill="#ffffff" stroke="#111" stroke-width="5"/>
+  <text x="584" y="730" font-family="sans-serif" font-size="44" text-anchor="middle" fill="#111">テスト２</text>
+  <circle cx="590" cy="1000" r="70" fill="#d9a441" stroke="#111" stroke-width="5"/>
+  <text x="400" y="1190" font-family="sans-serif" font-size="14" text-anchor="middle" fill="#555">Image de test générée par le projet (CC0)</text>
+</svg>
