@@ -341,13 +341,28 @@ export function createPostgresStore(connectionString: string): Store {
         return rows.map(toChapter).reverse();
       },
       async append(userId, seriesId, chapterId, entries, now) {
-        await pool.query(
-          `INSERT INTO chapter_pages (user_id, series_id, chapter_id, page_index, entries, created_at)
-           VALUES ($1, $2, $3, (SELECT COUNT(*) FROM chapter_pages
-                                WHERE user_id = $1 AND series_id IS NOT DISTINCT FROM $2 AND chapter_id = $3),
-                   $4::jsonb, $5)`,
-          [userId, seriesId, chapterId, JSON.stringify(entries), now],
-        );
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          // Sérialise les ajouts concurrents au même chapitre : sans verrou, deux transactions lisent le
+          // même COUNT(*) et écrivent le même page_index (aucune contrainte d'unicité en base).
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+            JSON.stringify([userId, seriesId, chapterId]),
+          ]);
+          await client.query(
+            `INSERT INTO chapter_pages (user_id, series_id, chapter_id, page_index, entries, created_at)
+             VALUES ($1, $2, $3, (SELECT COUNT(*) FROM chapter_pages
+                                  WHERE user_id = $1 AND series_id IS NOT DISTINCT FROM $2 AND chapter_id = $3),
+                     $4::jsonb, $5)`,
+            [userId, seriesId, chapterId, JSON.stringify(entries), now],
+          );
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK');
+          throw err;
+        } finally {
+          client.release();
+        }
       },
       async listForUser(userId) {
         const { rows } = await pool.query<ChapterRow>(

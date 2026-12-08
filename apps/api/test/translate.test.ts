@@ -12,8 +12,7 @@ import { translatePageResponseSchema } from '@manga/shared';
 import type { TranslatePageResponse } from '@manga/shared';
 import { buildApp } from '../src/app.js';
 import type { PipelineFactory } from '../src/app.js';
-import { MemoryStore } from '../src/repositories/memory.js';
-import { exhaustPlanQuota, makeApp, postTranslate, register, testConfig, translate } from './helpers.js';
+import { exhaustPlanQuota, makeApp, makeStore, postTranslate, register, testConfig, translate } from './helpers.js';
 
 type App = Awaited<ReturnType<typeof makeApp>>;
 
@@ -25,7 +24,7 @@ const usageOf = async (app: App, cookie: string) =>
   }>();
 
 async function appWith(pipelineFactory: PipelineFactory, overrides = {}): Promise<App> {
-  return buildApp({ config: testConfig(overrides), store: new MemoryStore(), pipelineFactory });
+  return buildApp({ config: testConfig(overrides), store: makeStore(), pipelineFactory });
 }
 
 const failing: TranslationPipeline = {

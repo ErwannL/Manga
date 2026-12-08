@@ -40,6 +40,16 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 
 `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` couvrent tous les workspaces.
 
+### Tests d'intégration Postgres
+
+`npm run test:integration` (config `apps/api/vitest.integration.config.ts`) exécute les stores Postgres sur une vraie base. Il n'agit que si `DATABASE_URL_TEST` est défini (ex. `postgres://postgres:postgres@localhost:5432/manga_test`) ; sinon un test « skip » l'indique explicitement et la commande réussit.
+
+- Pour chaque fichier de test : création d'un schéma isolé (`it_<hex>`, `search_path` forcé sur les connexions), application de **toutes** les migrations (`apps/api/migrations` + `migrateSeriesMemory`) **deux fois** (la seconde ne doit rien rejouer : idempotence), tables vidées entre les tests, schéma supprimé à la fin. La base pointée par `DATABASE_URL_TEST` n'est donc jamais modifiée hors de ces schémas temporaires ; utilisez tout de même une base dédiée aux tests.
+- Les suites de `apps/api/test/` (auth, sessions, jetons Bearer, quota bloquant y compris N+15 requêtes concurrentes, crédits, remboursement, journal des coûts, export/suppression RGPD, séries et mémoire de série, pages de chapitre) sont rejouées telles quelles sur Postgres : `makeStore()` (`test/helpers.ts`) renvoie le store Postgres quand le setup d'intégration l'a installé, sinon `MemoryStore`.
+- `apps/api/test-integration/*.it.test.ts` : tests propres à Postgres (contraintes, cascade, concurrence réelle sur `SELECT … FOR UPDATE`, unicité insensible à la casse du glossaire, index de pages de chapitre).
+- Local : `docker run --rm -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=manga_test -p 5432:5432 postgres:16`, puis `DATABASE_URL_TEST=postgres://postgres:postgres@localhost:5432/manga_test npm run test:integration`.
+- CI : job `integration-postgres` (service `postgres:16` avec healthcheck, Node 22).
+
 ## API
 
 - `POST /auth/register` (email, password, `acceptTerms: true`), `POST /auth/login`, `POST /auth/logout`

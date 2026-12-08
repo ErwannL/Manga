@@ -66,11 +66,14 @@ export class PostgresSeriesMemoryStore implements SeriesMemoryStore {
 
   async upsertCharacter(input: Parameters<SeriesMemoryStore['upsertCharacter']>[0]): Promise<Character> {
     const c = parseCharacter(input);
-    await this.db.query(
+    const r = await this.db.query(
       `INSERT INTO sm_characters (id, series_id, data) VALUES ($1, $2, $3::jsonb)
-       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now() WHERE sm_characters.series_id = EXCLUDED.series_id`,
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now() WHERE sm_characters.series_id = EXCLUDED.series_id
+       RETURNING id`,
       [c.id, c.seriesId, JSON.stringify(c)],
     );
+    // Aucune ligne : l'id appartient à une autre série (garde du WHERE) — ne pas prétendre avoir enregistré.
+    if (!r.rows[0]) throw new Error(`personnage ${c.id} : id déjà utilisé par une autre série`);
     return c;
   }
 
@@ -116,11 +119,13 @@ export class PostgresSeriesMemoryStore implements SeriesMemoryStore {
 
   async upsertExpression(input: Parameters<SeriesMemoryStore['upsertExpression']>[0]): Promise<RecurringExpression> {
     const e = parseExpression(input);
-    await this.db.query(
+    const r = await this.db.query(
       `INSERT INTO sm_expressions (id, series_id, data) VALUES ($1, $2, $3::jsonb)
-       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now() WHERE sm_expressions.series_id = EXCLUDED.series_id`,
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now() WHERE sm_expressions.series_id = EXCLUDED.series_id
+       RETURNING id`,
       [e.id, e.seriesId, JSON.stringify(e)],
     );
+    if (!r.rows[0]) throw new Error(`expression ${e.id} : id déjà utilisé par une autre série`);
     return e;
   }
 
