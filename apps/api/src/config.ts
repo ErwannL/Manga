@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import { CREDIT_PACKS } from '@manga/shared';
+
+const PRICE_ID = /^price_[A-Za-z0-9_]+$/;
+const PRICE_ID_MSG = 'identifiant de prix attendu : price_…';
+
+/** Nom de la variable portant l'identifiant de prix d'un pack (`pack_50` -> `STRIPE_PRICE_CREDITS_PACK_50`). */
+export const creditPriceEnvName = (packId: string): string => `STRIPE_PRICE_CREDITS_${packId.toUpperCase()}`;
 
 const boolFromString = z
   .enum(['true', 'false'])
@@ -34,6 +41,23 @@ const envSchema = z
     PIPELINE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(90_000),
     SERIES_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
     TERMS_VERSION: z.string().min(1).default('2026-12'),
+    STRIPE_SECRET_KEY: z
+      .string()
+      .regex(/^(sk|rk)_(test|live)_[A-Za-z0-9_]+$/, 'STRIPE_SECRET_KEY attendue : sk_test_… (sk_live_… exige STRIPE_ALLOW_LIVE=true)')
+      .optional(),
+    STRIPE_WEBHOOK_SECRET: z.string().regex(/^whsec_\S+$/, 'STRIPE_WEBHOOK_SECRET attendu : whsec_…').optional(),
+    STRIPE_ALLOW_LIVE: boolFromString.default(false),
+    STRIPE_PRICE_MONTHLY: z.string().regex(PRICE_ID, PRICE_ID_MSG).optional(),
+    STRIPE_PRICE_ANNUAL: z.string().regex(PRICE_ID, PRICE_ID_MSG).optional(),
+    /** URL publique du site vitrine (retours Checkout / portail), sans chemin. */
+    SITE_URL: z
+      .string()
+      .regex(
+        /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/localhost(:\d{1,5})?)$/,
+        'SITE_URL attendue : https://<hôte> (ou http://localhost:<port>), sans chemin',
+      )
+      .optional(),
+    BILLING_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
     EXTENSION_ORIGINS: z
       .string()
       .default('')
@@ -44,10 +68,34 @@ const envSchema = z
         ),
       ),
   })
+  .refine((e) => e.STRIPE_SECRET_KEY === undefined || e.STRIPE_WEBHOOK_SECRET !== undefined, {
+    message: 'STRIPE_WEBHOOK_SECRET est obligatoire quand STRIPE_SECRET_KEY est définie',
+    path: ['STRIPE_WEBHOOK_SECRET'],
+  })
+  .refine((e) => e.STRIPE_SECRET_KEY === undefined || e.SITE_URL !== undefined, {
+    message: 'SITE_URL est obligatoire quand STRIPE_SECRET_KEY est définie (URL de retour de Checkout)',
+    path: ['SITE_URL'],
+  })
+  .refine((e) => e.STRIPE_SECRET_KEY === undefined || !e.STRIPE_SECRET_KEY.includes('_live_') || e.STRIPE_ALLOW_LIVE, {
+    message: 'clé Stripe de production (live) refusée : mode test uniquement tant que STRIPE_ALLOW_LIVE n’est pas « true »',
+    path: ['STRIPE_SECRET_KEY'],
+  })
   .refine((e) => e.NODE_ENV !== 'production' || e.DATABASE_URL !== undefined, {
     message: 'DATABASE_URL est obligatoire en production (le stockage mémoire est réservé au développement)',
     path: ['DATABASE_URL'],
   });
+
+/** Configuration du paiement ; absente (`undefined`) = routes de paiement en 503 PAYMENTS_DISABLED. */
+export interface StripeConfig {
+  secretKey: string;
+  webhookSecret: string;
+  /** Identifiants de prix Stripe ; un type sans prix configuré n'est pas proposé. */
+  priceMonthly: string | undefined;
+  priceAnnual: string | undefined;
+  /** packId (CREDIT_PACKS) -> identifiant de prix. */
+  creditPrices: Record<string, string>;
+  siteUrl: string;
+}
 
 export interface AppConfig {
   nodeEnv: 'development' | 'test' | 'production';
@@ -69,6 +117,8 @@ export interface AppConfig {
   extensionOrigins: string[];
   /** Origines du site vitrine (fetch avec cookies) : CORS avec credentials. */
   siteOrigins: string[];
+  stripe: StripeConfig | undefined;
+  billingRateLimitMax: number;
 }
 
 /** Valide l'environnement ; lève une erreur lisible si invalide. Pas de secret par défaut. */
@@ -81,6 +131,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Configuration invalide : ${details}`);
   }
   const e = parsed.data;
+  const creditPrices: Record<string, string> = {};
+  for (const pack of CREDIT_PACKS) {
+    const name = creditPriceEnvName(pack.id);
+    const value = cleaned[name];
+    if (value === undefined) continue;
+    if (!PRICE_ID.test(value)) throw new Error(`Configuration invalide : ${name}: ${PRICE_ID_MSG}`);
+    creditPrices[pack.id] = value;
+  }
   return {
     nodeEnv: e.NODE_ENV,
     host: e.HOST,
@@ -98,5 +156,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     seriesRateLimitMax: e.SERIES_RATE_LIMIT_MAX,
     extensionOrigins: e.EXTENSION_ORIGINS,
     siteOrigins: e.SITE_ORIGINS,
+    stripe:
+      e.STRIPE_SECRET_KEY && e.STRIPE_WEBHOOK_SECRET && e.SITE_URL
+        ? {
+            secretKey: e.STRIPE_SECRET_KEY,
+            webhookSecret: e.STRIPE_WEBHOOK_SECRET,
+            priceMonthly: e.STRIPE_PRICE_MONTHLY,
+            priceAnnual: e.STRIPE_PRICE_ANNUAL,
+            creditPrices,
+            siteUrl: e.SITE_URL,
+          }
+        : undefined,
+    billingRateLimitMax: e.BILLING_RATE_LIMIT_MAX,
   };
 }

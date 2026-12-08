@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { planIdSchema } from './plans.js';
+import type { PlanId } from './plans.js';
 
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
 export const passwordSchema = z.string().min(10).max(128);
@@ -21,6 +22,25 @@ export type LoginInput = z.infer<typeof loginInputSchema>;
 export const deleteAccountInputSchema = z.object({
   password: z.string().min(1).max(128),
 });
+
+/** Paiement : le client ne choisit que le TYPE d'achat (et l'identifiant du pack) ; jamais un prix ni une quantité. */
+export const checkoutInputSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('monthly') }).strict(),
+  z.object({ kind: z.literal('annual') }).strict(),
+  z.object({ kind: z.literal('credits'), pack: z.string().min(1).max(64) }).strict(),
+]);
+export type CheckoutInput = z.infer<typeof checkoutInputSchema>;
+
+/** Réponse de `GET /billing/status`. */
+export interface BillingStatus {
+  plan: PlanId;
+  credits: number;
+  subscription: { status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
+  /** Vrai si un client Stripe existe (portail disponible). */
+  canManage: boolean;
+  /** Ce qui est réellement achetable avec la configuration courante. */
+  available: { monthly: boolean; annual: boolean; credits: string[] };
+}
 
 export const userPublicSchema = z.object({
   id: z.string().uuid(),

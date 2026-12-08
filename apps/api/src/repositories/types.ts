@@ -31,6 +31,8 @@ export interface UserRepository {
    */
   delete(id: string): Promise<void>;
   addCredits(id: string, pages: number): Promise<void>;
+  /** Plan courant (piloté par les événements de paiement vérifiés). */
+  setPlan(id: string, plan: PlanId): Promise<void>;
 }
 
 export interface SessionRepository {
@@ -202,6 +204,38 @@ export interface WorkflowRepository {
   deleteForSeries(seriesId: string): Promise<void>;
 }
 
+/** Lien utilisateur / paiement : identifiants du prestataire et état de l'abonnement (aucune donnée de carte). */
+export interface BillingAccountRecord {
+  userId: string;
+  customerId: string | null;
+  subscriptionId: string | null;
+  subscriptionStatus: string | null;
+  subscriptionPriceId: string | null;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+  /** `created` du dernier événement appliqué à l'abonnement (écarte les événements en retard). */
+  subscriptionEventAt: Date | null;
+}
+
+export type SubscriptionState = Pick<
+  BillingAccountRecord,
+  'subscriptionId' | 'subscriptionStatus' | 'subscriptionPriceId' | 'currentPeriodEnd' | 'cancelAtPeriodEnd' | 'subscriptionEventAt'
+>;
+
+export interface BillingRepository {
+  get(userId: string): Promise<BillingAccountRecord | undefined>;
+  findByCustomerId(customerId: string): Promise<BillingAccountRecord | undefined>;
+  findBySubscriptionId(subscriptionId: string): Promise<BillingAccountRecord | undefined>;
+  /** Associe le client au compte s'il n'en a pas encore ; renvoie l'identifiant retenu (le premier gagne). */
+  setCustomerIfAbsent(userId: string, customerId: string): Promise<string>;
+  /** Remplace l'état d'abonnement (crée la ligne si besoin). */
+  saveSubscription(userId: string, state: SubscriptionState): Promise<void>;
+  /** Marque l'événement comme traité ; faux s'il l'était déjà (idempotence atomique). */
+  claimEvent(eventId: string, type: string): Promise<boolean>;
+  /** Annule la marque (échec du traitement : le prestataire réessaiera). */
+  releaseEvent(eventId: string): Promise<void>;
+}
+
 export interface Store {
   users: UserRepository;
   sessions: SessionRepository;
@@ -211,6 +245,7 @@ export interface Store {
   chapterPages: ChapterPageRepository;
   seriesMembers: SeriesMemberRepository;
   workflow: WorkflowRepository;
+  billing: BillingRepository;
   /** Mémoire de série (personnages, glossaire, expressions) ; l'accès par utilisateur passe par `seriesOwners`. */
   seriesMemory: SeriesMemoryStore;
   close(): Promise<void>;
