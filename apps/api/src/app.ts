@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest, FastifyServerOptions } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -82,9 +82,41 @@ export const LOG_REDACTION = {
     'headers["x-api-key"]',
     'headers.cookie',
     'res.headers["set-cookie"]',
+    // Corps jamais journalisés ; filet de sécurité si un code futur en loggue un.
+    '*.password',
+    '*.secret',
+    '*.token',
+    '*.body.password',
   ],
   censor: '[Redacted]',
 };
+
+/**
+ * Sérialiseurs minimaux : jamais d'en-têtes, de corps, d'IP ni de query string (elle peut porter des jetons
+ * ou des e-mails). Les erreurs gardent type, code et message, sans propriétés additionnelles (ex. `detail` pg).
+ */
+export const LOG_SERIALIZERS = {
+  req: (req: FastifyRequest) => ({
+    method: req.method,
+    url: req.url.split('?')[0] ?? '',
+  }),
+  res: (res: { statusCode?: number | string }) => ({ statusCode: res.statusCode }),
+  err: (err: Error) => ({
+    type: err.name,
+    message: err.message,
+    ...(typeof (err as { code?: unknown }).code === 'string' ? { code: (err as unknown as { code: string }).code } : {}),
+    stack: err.stack ?? '',
+  }),
+};
+
+/** Production : JSON sur stdout (collecté par Render). Test : désactivé, sauf flux de capture explicite. */
+function loggerOptions(config: AppConfig, stream: BuildAppOptions['logStream']): FastifyServerOptions['logger'] {
+  const common = { level: config.logLevel, redact: LOG_REDACTION, serializers: LOG_SERIALIZERS };
+  if (stream) return { ...common, stream };
+  if (config.nodeEnv === 'production') return { ...common, base: null };
+  if (config.nodeEnv === 'development') return { redact: LOG_REDACTION };
+  return false;
+}
 
 export const toUserPublic = (u: UserRecord): UserPublic => ({
   id: u.id,
@@ -98,11 +130,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   const { config, store } = opts;
   const clock = opts.clock ?? (() => new Date());
   const app = Fastify({
-    logger: opts.logStream
-      ? { level: 'info', stream: opts.logStream, redact: LOG_REDACTION }
-      : config.nodeEnv === 'development'
-        ? { redact: LOG_REDACTION }
-        : false,
+    logger: loggerOptions(config, opts.logStream),
     trustProxy: config.trustProxy,
   });
 

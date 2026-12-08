@@ -25,5 +25,8 @@
     "stripe": "^23.2.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@seriousme/openapi-schema-validator": "^2.12.0"
   }
 }

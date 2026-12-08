@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { parse } from 'yaml';
+import { Validator } from '@seriousme/openapi-schema-validator';
 import { buildApp } from '../src/app.js';
 import type { PipelineFactory } from '../src/app.js';
 import { OPENAPI_PATH } from '../src/routes/v1.js';
@@ -331,6 +332,11 @@ describe('documentation OpenAPI', () => {
     expect(json.statusCode).toBe(200);
     const spec = json.json<Spec>();
     expect(spec.openapi).toMatch(/^3\.1\./);
+
+    // Validation stricte contre le méta-schéma OpenAPI 3.1 (hors réseau : schémas embarqués).
+    const verdict = await new Validator().validate(readFileSync(OPENAPI_PATH, 'utf8'));
+    expect(verdict.errors).toBeUndefined();
+    expect(verdict.valid).toBe(true);
 
     const fromFile = parse(readFileSync(OPENAPI_PATH, 'utf8')) as Spec;
     expect(spec).toEqual(fromFile);

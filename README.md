@@ -23,7 +23,8 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 |---|---|---|
 | `SESSION_SECRET` | requis (32+ car.) | signature des cookies de session |
 | `DATABASE_URL` | absent | Postgres ; obligatoire si `NODE_ENV=production`, avec `sslmode=require` (sauf hôte local) |
-| `DATABASE_URL_DIRECT` | absent | optionnelle : URL Postgres **directe** (sans pooler) utilisée par `npm run migrate` si présente ; l'API utilise toujours `DATABASE_URL` (voir « Déploiement ») |
+| `DATABASE_URL_DIRECT` | absent | optionnelle : URL Postgres **directe** (sans pooler) utilisée par `npm run migrate` si présente ; l'API utilise toujours `DATABASE_URL` (voir « Déploiement »). En production, même exigence `sslmode` que `DATABASE_URL` (sauf hôte local) |
+| `LOG_LEVEL` | `info` | niveau des journaux JSON en production : `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` |
 | `NODE_ENV` | `development` | `development`, `test`, `production` |
 | `HOST` / `PORT` | `127.0.0.1` / `3000` | écoute |
 | `SESSION_TTL_HOURS` | `336` | durée de session |
@@ -263,10 +264,12 @@ Fichiers de configuration : `render.yaml` (Blueprint Render), `apps/site/vercel.
 2. Dans « Connection details », relever **deux** URL (toutes deux avec `?sslmode=require`) :
    - **poolée** (hôte `…-pooler…`, PgBouncer en mode transaction) : c'est `DATABASE_URL`, utilisée par l'API (beaucoup de connexions courtes). L'API n'emploie ni instruction préparée nommée ni état de session (son seul verrou, `pg_advisory_xact_lock`, est limité à la transaction) : elle est compatible avec ce mode ;
    - **directe** (hôte sans `-pooler`) : c'est `DATABASE_URL_DIRECT`, utilisée uniquement par `npm run migrate` (DDL et transactions). Si elle est absente, `migrate` retombe sur `DATABASE_URL`.
-3. SSL obligatoire : en `NODE_ENV=production`, l'API refuse de démarrer si `DATABASE_URL` n'a pas `sslmode=require` (ou `verify-ca` / `verify-full`), sauf hôte local. Le pool `pg` lit `sslmode` dans l'URL ; il ne plante pas si Neon coupe une connexion inactive.
+3. SSL obligatoire : en `NODE_ENV=production`, l'API refuse de démarrer si `DATABASE_URL` (ou `DATABASE_URL_DIRECT`, quand elle est définie) n'a pas `sslmode=require` (ou `verify-ca` / `verify-full`), sauf hôte local. Le pool `pg` lit `sslmode` dans l'URL ; il ne plante pas si Neon coupe une connexion inactive.
 4. Les migrations sont appliquées automatiquement à chaque déploiement Render (`preDeployCommand`). Pour une base de test : `DATABASE_URL_DIRECT=… npm run migrate -w @manga/api` (après `npm run build`).
 
 ### 2. Render (API)
+
+**Journaux** : en production, l'API écrit des journaux JSON (pino) sur stdout, que Render collecte (onglet Logs). Niveau réglé par `LOG_LEVEL` (défaut `info`). Chaque requête produit un enregistrement minimal : méthode, chemin sans query string, statut, durée et identifiant de requête. Les en-têtes `Authorization`, `X-Api-Key`, `Cookie` et `Set-Cookie` sont masqués (`[Redacted]`), les corps de requête ne sont jamais journalisés et aucune donnée personnelle (e-mail…) n'est écrite. Les erreurs 500 sont journalisées côté serveur avec leur pile ; la réponse client reste générique.
 
 1. Render → New → **Blueprint** → choisir le dépôt GitHub et la branche `main` : Render lit `render.yaml` (service `manga-api`, Node 22, région **Frankfurt**, plan `starter` : `preDeployCommand` n'existe pas sur le plan gratuit).
 2. Saisir les variables `sync: false` demandées (tableau ci-dessous).

@@ -115,4 +115,22 @@ describe('config', () => {
     expect(loadConfig({ NODE_ENV: 'development', SESSION_SECRET: secret }).databaseUrl).toBeUndefined();
     expect(loadConfig({ NODE_ENV: 'production', SESSION_SECRET: secret, DATABASE_URL: 'postgres://h/db?sslmode=require' }).cookieSecure).toBe(true);
   });
+  it('exige sslmode sécurisé sur DATABASE_URL_DIRECT en production (sauf hôte local)', () => {
+    const prod = { NODE_ENV: 'production', SESSION_SECRET: 'y'.repeat(40), DATABASE_URL: 'postgres://h/db?sslmode=require' };
+    expect(() => loadConfig({ ...prod, DATABASE_URL_DIRECT: 'postgres://h/db' })).toThrow(/DATABASE_URL_DIRECT/);
+    expect(() => loadConfig({ ...prod, DATABASE_URL_DIRECT: 'postgres://h/db?sslmode=disable' })).toThrow(/DATABASE_URL_DIRECT/);
+    for (const mode of ['require', 'verify-ca', 'verify-full']) {
+      expect(() => loadConfig({ ...prod, DATABASE_URL_DIRECT: `postgres://h/db?sslmode=${mode}` })).not.toThrow();
+    }
+    expect(() => loadConfig({ ...prod, DATABASE_URL_DIRECT: 'postgres://localhost/db' })).not.toThrow();
+    expect(() => loadConfig({ ...prod })).not.toThrow();
+    // Hors production : pas d'exigence.
+    expect(() => loadConfig({ NODE_ENV: 'development', SESSION_SECRET: 'y'.repeat(40), DATABASE_URL_DIRECT: 'postgres://h/db' })).not.toThrow();
+  });
+  it('LOG_LEVEL : défaut info, valeurs pino uniquement', () => {
+    const base = { NODE_ENV: 'test', SESSION_SECRET: 'y'.repeat(40) };
+    expect(loadConfig(base).logLevel).toBe('info');
+    expect(loadConfig({ ...base, LOG_LEVEL: 'warn' }).logLevel).toBe('warn');
+    expect(() => loadConfig({ ...base, LOG_LEVEL: 'verbose' })).toThrow(/LOG_LEVEL/);
+  });
 });

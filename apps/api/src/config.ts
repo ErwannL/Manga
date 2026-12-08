@@ -19,6 +19,10 @@ const envSchema = z
     PORT: z.coerce.number().int().min(0).max(65535).default(3000),
     SESSION_SECRET: z.string().min(32, 'SESSION_SECRET doit faire au moins 32 caractères'),
     DATABASE_URL: z.string().min(1).optional(),
+    /** URL directe (migrations) : mêmes exigences SSL que DATABASE_URL en production. */
+    DATABASE_URL_DIRECT: z.string().min(1).optional(),
+    /** Niveau des journaux JSON (pino) en production ; ignoré en test sans flux de capture. */
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
     SESSION_TTL_HOURS: z.coerce.number().int().positive().default(336),
     TRUST_PROXY: boolFromString.default(false),
     COOKIE_SECURE: boolFromString.optional(),
@@ -97,6 +101,10 @@ const envSchema = z
   .refine((e) => e.NODE_ENV !== 'production' || e.DATABASE_URL === undefined || isSslEnforced(e.DATABASE_URL), {
     message: 'DATABASE_URL doit contenir sslmode=require (ou verify-full) en production',
     path: ['DATABASE_URL'],
+  })
+  .refine((e) => e.NODE_ENV !== 'production' || e.DATABASE_URL_DIRECT === undefined || isSslEnforced(e.DATABASE_URL_DIRECT), {
+    message: 'DATABASE_URL_DIRECT doit contenir sslmode=require (ou verify-full) en production',
+    path: ['DATABASE_URL_DIRECT'],
   });
 
 /** Configuration du paiement ; absente (`undefined`) = routes de paiement en 503 PAYMENTS_DISABLED. */
@@ -117,6 +125,8 @@ export interface AppConfig {
   port: number;
   sessionSecret: string;
   databaseUrl: string | undefined;
+  /** Niveau de journalisation (pino). */
+  logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
   sessionTtlMs: number;
   trustProxy: boolean;
   cookieSecure: boolean;
@@ -164,6 +174,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     port: e.PORT,
     sessionSecret: e.SESSION_SECRET,
     databaseUrl: e.DATABASE_URL,
+    logLevel: e.LOG_LEVEL,
     sessionTtlMs: e.SESSION_TTL_HOURS * 3_600_000,
     trustProxy: e.TRUST_PROXY,
     cookieSecure: e.COOKIE_SECURE ?? e.NODE_ENV === 'production',
