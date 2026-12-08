@@ -1,4 +1,7 @@
-export const DEFAULT_API_URL = 'http://localhost:3000';
+/** Remplacé au build par esbuild (`MANGA_API_URL`, voir build.mjs) ; non défini sous vitest. */
+declare const __DEFAULT_API_URL__: string | undefined;
+
+export const DEFAULT_API_URL: string = typeof __DEFAULT_API_URL__ === 'string' ? __DEFAULT_API_URL__ : 'http://localhost:3000';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
