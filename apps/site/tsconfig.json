@@ -1,0 +1,10 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": true,
+    "types": ["node"],
+    "paths": { "@manga/shared": ["../../packages/shared/src/index.ts"] }
+  },
+  "include": [".astro/types.d.ts", "src", "test", "e2e", "*.ts"],
+  "exclude": ["dist"]
+}

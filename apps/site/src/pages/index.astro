@@ -1,0 +1,64 @@
+---
+import Base from '../layouts/Base.astro';
+import HeroArt from '../components/HeroArt.astro';
+import MemoryArt from '../components/MemoryArt.astro';
+---
+
+<Base
+  title="Aide à la traduction de mangas, avec mémoire de série"
+  description="Extension de navigateur d’aide à la traduction et à la localisation de mangas légaux, avec une mémoire de série : personnages, façon de parler et glossaire constants sur des centaines de chapitres."
+>
+  <section class="hero">
+    <div>
+      <h1>Traduisez vos mangas légaux, avec un ton qui reste cohérent</h1>
+      <p class="lead">
+        Une extension pour Chrome, Brave, Edge et Opera qui vous aide à traduire et localiser les pages que vous avez le droit de
+        traiter : plateformes officielles, éditeurs, auteurs indépendants, pages dont vous détenez les droits.
+      </p>
+      <div class="actions">
+        <a class="btn" href="/telechargement/">Télécharger l’extension</a>
+        <a class="btn secondary" href="/tarifs/">Voir les tarifs</a>
+      </div>
+    </div>
+    <HeroArt />
+  </section>
+
+  <section aria-labelledby="memoire">
+    <h2 id="memoire">La mémoire de série : ce qui nous différencie</h2>
+    <div class="grid">
+      <div>
+        <p>
+          Traduire un chapitre est facile ; rester cohérent sur des centaines de chapitres l’est beaucoup moins. La mémoire de série
+          conserve, pour chaque œuvre :
+        </p>
+        <ul>
+          <li><strong>les personnages</strong> : noms, rôles, relations ;</li>
+          <li><strong>leur façon de parler</strong> : tutoiement, registre, tics de langage ;</li>
+          <li><strong>un glossaire constant</strong> : un terme traduit d’une façon le reste de la même manière, chapitre après chapitre.</li>
+        </ul>
+      </div>
+      <MemoryArt />
+    </div>
+  </section>
+
+  <section aria-labelledby="public">
+    <h2 id="public">Pour qui ?</h2>
+    <div class="grid">
+      <div class="card"><h3>Plateformes officielles</h3><p>Localisez des pages dont la plateforme a les droits de traitement.</p></div>
+      <div class="card"><h3>Éditeurs</h3><p>Préparez une traduction de travail cohérente avant relecture et lettrage.</p></div>
+      <div class="card"><h3>Auteurs indépendants</h3><p>Traduisez vos propres œuvres pour atteindre de nouveaux lecteurs.</p></div>
+      <div class="card"><h3>Vos propres pages</h3><p>Toute page que vous possédez ou que vous avez le droit de traiter.</p></div>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="droits">
+    <div class="container">
+      <h2 id="droits" style="margin-top:0">Un outil, pas une bibliothèque</h2>
+      <p>
+        Le service ne publie, n’héberge ni ne diffuse aucune page, image ou scan. Il traite ce que vous lui envoyez, pour vous, et vous
+        êtes responsable de disposer des droits nécessaires (voir les <a href="/cgu/">CGU</a>). Vos pages ne servent jamais à entraîner un
+        modèle sans votre accord explicite.
+      </p>
+    </div>
+  </section>
+</Base>

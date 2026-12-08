@@ -1,0 +1,53 @@
+---
+import Base from '../layouts/Base.astro';
+import { CHROME_STORE_URL, EDGE_STORE_URL, EXTENSION_ZIP_URL } from '../lib/config';
+
+const stores = [
+  { name: 'Chrome Web Store', url: CHROME_STORE_URL },
+  { name: 'Microsoft Edge Add-ons', url: EDGE_STORE_URL },
+];
+---
+
+<Base
+  title="Télécharger l’extension"
+  description="Installez l’extension Manifest V3 pour Chrome, Brave, Edge et Opera : liens des boutiques (bientôt) ou chargement du zip en mode développeur."
+>
+  <h1>Télécharger l’extension</h1>
+  <p class="lead">Compatible Chrome, Brave, Edge et Opera (Manifest V3).</p>
+
+  <h2>Boutiques d’extensions</h2>
+  <div class="grid">
+    {
+      stores.map((store) => (
+        <div class="card">
+          <h3>{store.name}</h3>
+          {store.url ? (
+            <a class="btn" href={store.url} rel="noopener">
+              Installer
+            </a>
+          ) : (
+            <>
+              <a class="btn" href="#boutique-bientot" aria-disabled="true" data-placeholder="store">
+                Bientôt disponible
+              </a>
+              <p id="boutique-bientot">Lien de la boutique à venir.</p>
+            </>
+          )}
+        </div>
+      ))
+    }
+  </div>
+
+  <h2>Installation manuelle (zip)</h2>
+  <p>
+    <a class="btn secondary" href={EXTENSION_ZIP_URL} download data-testid="zip-link">Charger le zip</a>
+  </p>
+  <ol>
+    <li>Téléchargez puis décompressez le zip dans un dossier.</li>
+    <li>Ouvrez la page des extensions de votre navigateur (<code>chrome://extensions</code>, <code>edge://extensions</code>…).</li>
+    <li>Activez le <em>mode développeur</em>.</li>
+    <li>Cliquez sur <em>Charger l’extension non empaquetée</em> et choisissez le dossier décompressé.</li>
+    <li>Connectez-vous avec votre <a href="/compte/">compte</a> depuis la fenêtre de l’extension.</li>
+  </ol>
+  <p>L’extension ne contient aucun secret : les clés, quotas et la facturation restent côté serveur.</p>
+</Base>

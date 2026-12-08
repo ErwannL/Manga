@@ -11,14 +11,15 @@
     "packages/pipeline",
     "packages/series-memory",
     "apps/api",
-    "apps/extension"
+    "apps/extension",
+    "apps/site"
   ],
   "scripts": {
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
-    "e2e": "npm run e2e -w @manga/extension"
+    "e2e": "npm run e2e -w @manga/extension && npm run e2e -w @manga/site"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

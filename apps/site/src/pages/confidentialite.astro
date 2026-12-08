@@ -1,0 +1,61 @@
+---
+import Base from '../layouts/Base.astro';
+import LegalNotice from '../components/LegalNotice.astro';
+---
+
+<Base title="Politique de confidentialité" description="Données collectées, finalités, durées de conservation et droits RGPD. Aucun entraînement d’IA sans accord explicite, aucun scan hébergé.">
+  <div class="legal">
+    <h1>Politique de confidentialité</h1>
+    <LegalNotice />
+
+    <h2>Responsable du traitement</h2>
+    <p><span class="placeholder">[Raison sociale]</span>, <span class="placeholder">[Adresse]</span> — contact : <span class="placeholder">[E-mail DPO / contact RGPD]</span>.</p>
+
+    <h2>Données collectées</h2>
+    <ul>
+      <li><strong>Compte</strong> : adresse e-mail, mot de passe (conservé uniquement sous forme hachée), date et version des CGU acceptées.</li>
+      <li><strong>Utilisation</strong> : plan, quota de pages consommé, crédits, journal des coûts de traitement (date, volume).</li>
+      <li><strong>Pages envoyées à la traduction</strong> : traitées pour produire la traduction demandée. <span class="placeholder">[Durée de conservation à confirmer : suppression immédiate après traitement ou durée maximale]</span>.</li>
+      <li><strong>Paiement</strong> (à venir) : traité par un prestataire de paiement ; nous ne conservons pas vos numéros de carte.</li>
+    </ul>
+
+    <h2>Finalités et bases légales</h2>
+    <ul>
+      <li>Fournir le service et gérer votre compte (exécution du contrat).</li>
+      <li>Appliquer les quotas, facturer et prévenir les abus (exécution du contrat, intérêt légitime).</li>
+      <li>Respecter nos obligations légales et comptables (obligation légale).</li>
+    </ul>
+
+    <h2>Entraînement de modèles</h2>
+    <p>
+      Vos pages et contenus ne sont <strong>jamais utilisés pour entraîner un modèle d’IA sans votre accord explicite</strong>. Le service
+      <strong>n’héberge aucun scan</strong> ni aucune bibliothèque de pages.
+    </p>
+
+    <h2>Durée de conservation</h2>
+    <ul>
+      <li>Données de compte : jusqu’à la suppression du compte.</li>
+      <li>Journaux de coûts : <span class="placeholder">[Durée]</span>.</li>
+      <li>Données de facturation : <span class="placeholder">[Durée légale]</span>.</li>
+    </ul>
+
+    <h2>Destinataires et sous-traitants</h2>
+    <p>
+      Hébergeur (<span class="placeholder">[Hébergeur]</span>), fournisseur de modèles d’IA (<span class="placeholder">[Fournisseur IA]</span>),
+      prestataire de paiement (<span class="placeholder">[Prestataire de paiement]</span>). <span class="placeholder">[Transferts hors UE et garanties à préciser]</span>.
+    </p>
+
+    <h2>Vos droits</h2>
+    <p>
+      Accès, rectification, effacement, limitation, opposition et portabilité. L’<strong>export</strong> de vos données et la
+      <strong>suppression</strong> du compte sont disponibles directement dans votre <a href="/compte/">espace compte</a>. Vous pouvez aussi
+      écrire à <span class="placeholder">[E-mail DPO / contact RGPD]</span> et saisir la CNIL (cnil.fr).
+    </p>
+
+    <h2>Cookies et traceurs</h2>
+    <p>
+      Ce site n’utilise aucun traceur ni cookie publicitaire ou de mesure d’audience. Un cookie de session strictement nécessaire est déposé
+      par l’API lors de votre connexion.
+    </p>
+  </div>
+</Base>

@@ -1,0 +1,50 @@
+---
+import Base from '../layouts/Base.astro';
+import { buildPackViews, buildPlanViews } from '../lib/pricing';
+
+const plans = buildPlanViews();
+const packs = buildPackViews();
+---
+
+<Base
+  title="Tarifs"
+  description="Plans Gratuit, Mensuel et Annuel, plus des packs de crédits. Quotas de pages détaillés ; prix à venir. Pas d’achat à vie avec traductions illimitées."
+>
+  <h1>Tarifs</h1>
+  <p class="lead">Un abonnement mensuel ou annuel, complété par des packs de crédits. Les prix ne sont pas encore fixés.</p>
+
+  <h2>Abonnements</h2>
+  <div class="grid" data-testid="plans">
+    {
+      plans.map((plan) => (
+        <article class="card" data-plan={plan.id}>
+          <h3>{plan.label}</h3>
+          <p class="price">{plan.price}</p>
+          <p>
+            <span class="badge">{plan.quota}</span>
+          </p>
+          <p>{plan.note}</p>
+        </article>
+      ))
+    }
+  </div>
+
+  <h2>Packs de crédits</h2>
+  <p>Des pages supplémentaires, à acheter quand vous en avez besoin, en plus de votre quota mensuel.</p>
+  <div class="grid" data-testid="packs">
+    {
+      packs.map((pack) => (
+        <article class="card" data-pack={pack.id}>
+          <h3>{pack.label}</h3>
+          <p class="price">{pack.price}</p>
+          <p>{pack.quota}</p>
+        </article>
+      ))
+    }
+  </div>
+
+  <div class="notice" role="note">
+    <strong>Pas d’achat à vie avec traductions illimitées.</strong> Chaque page traduite mobilise de l’IA et a un coût : nous ne
+    proposons donc aucune formule « à vie » incluant des traductions illimitées. Les volumes ci-dessus sont provisoires.
+  </div>
+</Base>

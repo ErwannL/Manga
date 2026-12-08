@@ -1,0 +1,41 @@
+---
+import Base from '../layouts/Base.astro';
+import LegalNotice from '../components/LegalNotice.astro';
+---
+
+<Base title="Mentions légales" description="Mentions légales du site : éditeur, directeur de la publication, hébergeur, propriété intellectuelle.">
+  <div class="legal">
+    <h1>Mentions légales</h1>
+    <LegalNotice />
+
+    <h2>Éditeur du site</h2>
+    <ul>
+      <li>Raison sociale : <span class="placeholder">[Raison sociale]</span></li>
+      <li>Forme juridique et capital : <span class="placeholder">[Forme juridique] / [Capital]</span></li>
+      <li>Adresse du siège : <span class="placeholder">[Adresse]</span></li>
+      <li>SIRET : <span class="placeholder">[SIRET]</span> — TVA intracommunautaire : <span class="placeholder">[N° de TVA]</span></li>
+      <li>Contact : <span class="placeholder">[E-mail de contact]</span></li>
+    </ul>
+
+    <h2>Directeur de la publication</h2>
+    <p><span class="placeholder">[Nom du directeur de la publication]</span></p>
+
+    <h2>Hébergeur</h2>
+    <ul>
+      <li>Nom : <span class="placeholder">[Hébergeur]</span></li>
+      <li>Adresse : <span class="placeholder">[Adresse de l’hébergeur]</span></li>
+      <li>Contact : <span class="placeholder">[Contact de l’hébergeur]</span></li>
+    </ul>
+
+    <h2>Propriété intellectuelle</h2>
+    <p>
+      Les textes, graphiques et logiciels du site et de l’extension sont protégés. Le service n’héberge et ne diffuse aucune page ou
+      image de bande dessinée ; les contenus traités restent la propriété de leurs ayants droit.
+    </p>
+
+    <h2>Signalement</h2>
+    <p>
+      Pour signaler un usage qui porterait atteinte à vos droits, écrivez à <span class="placeholder">[E-mail de signalement]</span>.
+    </p>
+  </div>
+</Base>

@@ -1,0 +1,94 @@
+import type { QuotaStatus, UserPublic } from '@manga/shared';
+
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export interface Usage {
+  quota: QuotaStatus;
+  totalCostMicroEur: number;
+}
+
+/** Client minimal de l'API Manga (cookie de session, `credentials: 'include'`). */
+export class AccountClient {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly fetchFn: FetchLike = (input, init) => fetch(input, init),
+  ) {}
+
+  private async request(path: string, init: RequestInit = {}): Promise<Response> {
+    let res: Response;
+    try {
+      res = await this.fetchFn(`${this.baseUrl}${path}`, {
+        ...init,
+        credentials: 'include',
+        headers: { ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers },
+      });
+    } catch {
+      throw new ApiError(0, 'NETWORK', 'Impossible de joindre le serveur. Réessayez plus tard.');
+    }
+    if (!res.ok) {
+      let code = 'ERROR';
+      let message = `Erreur ${res.status}`;
+      try {
+        const body = (await res.json()) as { error?: string; message?: string };
+        code = body.error ?? code;
+        message = body.message ?? message;
+      } catch {
+        /* corps non JSON */
+      }
+      throw new ApiError(res.status, code, message);
+    }
+    return res;
+  }
+
+  async register(email: string, password: string, acceptTerms: boolean): Promise<UserPublic> {
+    if (!acceptTerms) throw new ApiError(400, 'TERMS_REQUIRED', 'Vous devez accepter les CGU pour créer un compte.');
+    const res = await this.request('/auth/register', { method: 'POST', body: JSON.stringify({ email, password, acceptTerms: true }) });
+    return ((await res.json()) as { user: UserPublic }).user;
+  }
+
+  async login(email: string, password: string): Promise<UserPublic> {
+    const res = await this.request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    return ((await res.json()) as { user: UserPublic }).user;
+  }
+
+  async logout(): Promise<void> {
+    await this.request('/auth/logout', { method: 'POST' });
+  }
+
+  /** Renvoie `null` si aucune session n'est ouverte. */
+  async me(): Promise<UserPublic | null> {
+    try {
+      const res = await this.request('/me');
+      return ((await res.json()) as { user: UserPublic }).user;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return null;
+      throw err;
+    }
+  }
+
+  async usage(): Promise<Usage> {
+    const res = await this.request('/me/usage');
+    return (await res.json()) as Usage;
+  }
+
+  /** Export RGPD : texte JSON brut, prêt à être téléchargé. */
+  async exportData(): Promise<string> {
+    const res = await this.request('/me/export');
+    return JSON.stringify(await res.json(), null, 2);
+  }
+
+  async deleteAccount(password: string): Promise<void> {
+    await this.request('/me', { method: 'DELETE', body: JSON.stringify({ password }) });
+  }
+}

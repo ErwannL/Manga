@@ -10,3 +10,6 @@ coverage/
 .claude/worktrees/
 test-results/
 playwright-report/
+
+# Astro
+.astro/

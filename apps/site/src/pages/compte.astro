@@ -1,0 +1,67 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base
+  title="Mon compte"
+  description="Connexion, inscription, suivi de votre quota de pages, export de vos données et suppression du compte."
+  noindex
+>
+  <h1>Mon compte</h1>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+
+  <div id="guest">
+    <div class="grid">
+      <section class="card" aria-labelledby="login-title">
+        <h2 id="login-title" style="margin-top:0">Connexion</h2>
+        <form id="login-form">
+          <label>Adresse e-mail <input type="email" name="email" autocomplete="email" required /></label>
+          <label>Mot de passe <input type="password" name="password" autocomplete="current-password" required /></label>
+          <button class="btn" type="submit">Se connecter</button>
+        </form>
+      </section>
+      <section class="card" aria-labelledby="register-title">
+        <h2 id="register-title" style="margin-top:0">Inscription</h2>
+        <form id="register-form">
+          <label>Adresse e-mail <input type="email" name="email" autocomplete="email" required /></label>
+          <label>
+            Mot de passe (10 caractères minimum)
+            <input type="password" name="password" autocomplete="new-password" minlength="10" maxlength="128" required />
+          </label>
+          <label class="inline">
+            <input type="checkbox" name="acceptTerms" required />
+            <span>J’ai lu et j’accepte les <a href="/cgu/">CGU</a> et la <a href="/confidentialite/">politique de confidentialité</a>.</span>
+          </label>
+          <button class="btn" type="submit">Créer mon compte</button>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <div id="member" hidden>
+    <p>Connecté en tant que <strong id="user-email"></strong> — plan : <span class="badge" id="plan"></span></p>
+    <section aria-labelledby="quota-title">
+      <h2 id="quota-title">Quota de pages</h2>
+      <progress id="quota-bar" value="0" max="1" aria-labelledby="quota-title"></progress>
+      <p id="quota-text"></p>
+    </section>
+    <section aria-labelledby="rgpd-title">
+      <h2 id="rgpd-title">Vos données (RGPD)</h2>
+      <p><button class="btn secondary" id="export" type="button">Exporter mes données</button></p>
+      <h3>Supprimer mon compte</h3>
+      <p>Action définitive : le compte et les données associées sont effacés. Confirmez avec votre mot de passe.</p>
+      <form id="delete-form">
+        <label>Mot de passe <input type="password" name="password" autocomplete="current-password" required /></label>
+        <button class="btn danger" type="submit">Supprimer mon compte</button>
+      </form>
+    </section>
+    <p><button class="btn secondary" id="logout" type="button">Se déconnecter</button></p>
+  </div>
+
+  <noscript><p class="notice">JavaScript est nécessaire pour gérer votre compte depuis cette page.</p></noscript>
+
+  <script>
+    import { initAccountPage } from '../scripts/account-page';
+    initAccountPage();
+  </script>
+</Base>
