@@ -33,6 +33,11 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 | `ANTHROPIC_API_KEY` | absent | clé du pipeline de traduction (serveur uniquement) ; absente = pipeline factice |
 | `PIPELINE_TIMEOUT_MS` | `90000` | délai maximal d'une traduction de page (au-delà : 502 et page remboursée) |
 | `SERIES_RATE_LIMIT_MAX` | `60` | requêtes par minute et par IP sur les routes `/series` |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | absents | paiement Stripe (mode TEST) ; absents = routes `/billing/*` en 503 `PAYMENTS_DISABLED`. Une clé `sk_live_` est refusée au démarrage sans `STRIPE_ALLOW_LIVE=true` |
+| `STRIPE_ALLOW_LIVE` | `false` | autorise une clé de production (à ne pas activer avant décision) |
+| `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_ANNUAL` / `STRIPE_PRICE_CREDITS_<PACK>` | absents | identifiants de prix (`price_…`) ; un par pack de `CREDIT_PACKS` (`STRIPE_PRICE_CREDITS_PACK_50`, `_PACK_200`, `_PACK_1000`) |
+| `SITE_URL` | absente | URL publique du site (retours Checkout et portail) ; obligatoire avec `STRIPE_SECRET_KEY` |
+| `BILLING_RATE_LIMIT_MAX` | `20` | requêtes par minute sur `/billing/checkout`, `/portal`, `/status` (pas sur le webhook) |
 | `SITE_ORIGINS` | vide | origines du site vitrine autorisées en CORS **avec credentials** : `https://<hôte>` (ou `http://localhost:<port>` en dev), sans chemin |
 | `EXTENSION_ORIGINS` | vide | origines CORS autorisées, séparées par des virgules : `chrome-extension://<id de 32 lettres>` (aucune par défaut) |
 
@@ -64,13 +69,32 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
   Corps validés par les schémas zod de `@manga/series-memory` (sans `id` ni `seriesId`, attribués côté serveur) ; un terme de glossaire est unique par série (POST du même terme = mise à jour, PUT en doublon = 409). Plafonds : 100 séries par utilisateur, 2000 entrées par type et par série.
 - `GET /me/export` et `DELETE /me` couvrent aussi les séries (personnages, glossaire, expressions), les pages traduites des chapitres et le workflow (adhésions, historique dont l'utilisateur est l'auteur).
 
-Base de données : `npm run migrate` applique d'abord `migrateSeriesMemory` (tables `sm_*` de `@manga/series-memory`) puis `apps/api/migrations/*.sql` (dont `002` : `series_owners`, `chapter_pages` ; `003` : `series_members`, `work_pages`, `work_page_history`).
+Base de données : `npm run migrate` applique d'abord `migrateSeriesMemory` (tables `sm_*` de `@manga/series-memory`) puis `apps/api/migrations/*.sql` (dont `002` : `series_owners`, `chapter_pages` ; `003` : `series_members`, `work_pages`, `work_page_history` ; `004` : `billing_accounts`, `billing_events`).
 
 **CORS / site vitrine** : `EXTENSION_ORIGINS` et `SITE_ORIGINS` sont autorisées avec `credentials: true` ; le site appelle l'API en `fetch(..., { credentials: 'include' })`. Le cookie de session reste `sameSite=strict` : le site et l'API doivent donc partager le même domaine enregistrable (ex. `www.exemple.com` et `api.exemple.com`).
 
 Plans : `free`, `monthly`, `annual` (+ packs de crédits), voir `packages/shared/src/plans.ts`.
 Les volumes sont provisoires. Sessions : jeton opaque stocké haché (SHA-256), cookie httpOnly, sameSite strict, signé.
 Mots de passe : argon2id (`@node-rs/argon2`).
+
+## Paiement (Stripe, mode test)
+
+Abonnements mensuel et annuel (Stripe Checkout, mode `subscription`) et packs de crédits (mode `payment`). **Prix de test uniquement** ; montants et volumes ne sont jamais en dur : les prix vivent dans Stripe (identifiants en variables d'environnement), les pages par période dans `PLANS` et les crédits par pack dans `CREDIT_PACKS` (`packages/shared/src/plans.ts`). Le site n'affiche aucun prix (« tarifs à venir »).
+
+Architecture : interface `PaymentProvider` (`apps/api/src/services/payments/`) avec l'implémentation Stripe (SDK officiel `stripe`) et un `FakePaymentProvider` pour les tests ; `BillingService` (`services/billing.ts`) crée les sessions et applique les événements ; migration `004_billing.sql` (`billing_accounts` : client, abonnement, statut, période ; `billing_events` : événements traités).
+
+Routes :
+- `POST /billing/checkout` (authentifiée) `{ kind: "monthly" | "annual" }` ou `{ kind: "credits", pack: "<id de CREDIT_PACKS>" }` : crée une Checkout Session (client Stripe créé puis lié à l'utilisateur, `metadata.userId`) et renvoie `{ url }`. Le client ne choisit ni prix ni quantité. 409 `ALREADY_SUBSCRIBED` si un abonnement est actif.
+- `POST /billing/portal` : portail client Stripe (404 sans paiement préalable). `GET /billing/status` : plan, crédits, abonnement, ce qui est achetable.
+- `POST /billing/webhook` : corps brut, signature vérifiée (`stripe.webhooks.constructEvent`, 400 sinon), sans rate limiting. Idempotent (table `billing_events`, y compris une session de paiement signalée par deux événements). Gère `checkout.session.completed` / `async_payment_succeeded` (crédits du pack ajoutés ; plan activé), `customer.subscription.created|updated|deleted` (plan selon le prix ; retour à `free` à la fin), `invoice.payment_failed` (statut `past_due`, plan conservé pendant la relance). Les événements en retard sont ignorés (horodatage `created`).
+- Sans configuration : 503 `PAYMENTS_DISABLED` (webhook compris). Aucune donnée de carte ne transite par l'API ni n'est journalisée (identifiants Stripe uniquement).
+
+Tester en mode test quand les clés arriveront :
+1. Dans le tableau de bord Stripe (mode test), créer les produits/prix (récurrent mensuel, récurrent annuel, un prix ponctuel par pack) et reporter les `price_…` dans `.env` avec `STRIPE_SECRET_KEY=sk_test_…` et `SITE_URL=http://localhost:4321`.
+2. `stripe listen --forward-to localhost:3000/billing/webhook` affiche le secret `whsec_…` à mettre dans `STRIPE_WEBHOOK_SECRET`, puis lancer l'API (`SITE_ORIGINS=http://localhost:4321`) et le site (`PUBLIC_API_URL=http://localhost:3000`).
+3. Depuis la page compte, payer avec la carte de test `4242 4242 4242 4242` (date future, CVC quelconque) ; `stripe trigger invoice.payment_failed` ou le portail permettent de tester échecs et résiliation.
+
+Tests : `apps/api/test/billing.test.ts` (provider factice, VRAIES signatures générées avec `stripe.webhooks.generateTestHeaderString`, parcours abonnement et pack complets, rejeu sans double crédit) et `apps/api/test-integration/billing.it.test.ts` (concurrence Postgres) ; aucun réseau n'est nécessaire. Limites : la suppression d'un compte n'annule pas l'abonnement Stripe (à traiter avant la mise en production) ; pas de remboursement ni de facturation fiscale ; la reprise d'un événement après plantage brutal du serveur (entre réclamation et effet) repose sur le rejeu manuel depuis Stripe.
 
 ## Workflow traducteur → correcteur et historique
 
