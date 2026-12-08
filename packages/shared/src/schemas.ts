@@ -61,3 +61,58 @@ export const aiCostLogSchema = z.object({
   createdAt: z.string(),
 });
 export type AiCostLog = z.infer<typeof aiCostLogSchema>;
+
+/** Jeton Bearer (extension) : même mécanisme que les sessions, renvoyé dans le corps. */
+export const tokenResponseSchema = z.object({
+  token: z.string().min(1),
+  expiresAt: z.string(),
+  user: userPublicSchema,
+});
+export type TokenResponse = z.infer<typeof tokenResponseSchema>;
+
+export const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number];
+/** Taille maximale de l'image décodée : 8 Mo. */
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+/** Longueur maximale de la chaîne base64 correspondante. */
+export const MAX_IMAGE_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
+
+export const translatePageRequestSchema = z.object({
+  image: z.object({
+    mimeType: z.enum(IMAGE_MIME_TYPES),
+    /** Contenu base64 brut (sans préfixe `data:`). */
+    data: z
+      .string()
+      .min(1)
+      .max(MAX_IMAGE_BASE64_LENGTH)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'base64 invalide'),
+  }),
+  sourceLang: z.enum(LANGS).default('ja'),
+  targetLang: z.enum(['fr', 'en']),
+});
+export type TranslatePageRequest = z.input<typeof translatePageRequestSchema>;
+
+/** Boîte relative à l'image (0..1, origine en haut à gauche). */
+export const bboxSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  w: z.number().min(0).max(1),
+  h: z.number().min(0).max(1),
+});
+export type BBox = z.infer<typeof bboxSchema>;
+
+export const bubbleSchema = z.object({
+  bbox: bboxSchema,
+  sourceText: z.string(),
+  translatedText: z.string(),
+});
+export type Bubble = z.infer<typeof bubbleSchema>;
+
+export const translatePageResponseSchema = z.object({
+  jobId: z.string(),
+  /** Origine de la page consommée. */
+  source: z.enum(['plan', 'credit']),
+  bubbles: z.array(bubbleSchema),
+  quota: quotaStatusSchema,
+});
+export type TranslatePageResponse = z.infer<typeof translatePageResponseSchema>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLANS } from '@manga/shared';
-import { makeApp, register, translate } from './helpers.js';
+import { makeApp, register, translate, translatePayload } from './helpers.js';
 
 describe('quota bloquant', () => {
   it('le plan free accepte N pages puis bloque à N+1 (402)', async () => {
@@ -9,7 +9,7 @@ describe('quota bloquant', () => {
     const n = PLANS.free.pagesPerPeriod;
     for (let i = 0; i < n; i++) {
       const res = await translate(app, cookie);
-      expect(res.statusCode).toBe(202);
+      expect(res.statusCode).toBe(200);
     }
     const blocked = await translate(app, cookie);
     expect(blocked.statusCode).toBe(402);
@@ -31,7 +31,7 @@ describe('quota bloquant', () => {
     await app.store.users.addCredits(id, 3);
     for (let i = 0; i < 3; i++) {
       const res = await translate(app, cookie);
-      expect(res.statusCode).toBe(202);
+      expect(res.statusCode).toBe(200);
       expect(res.json<{ source: string }>().source).toBe('credit');
     }
     expect((await translate(app, cookie)).statusCode).toBe(402);
@@ -43,7 +43,7 @@ describe('quota bloquant', () => {
     const { cookie } = await register(app);
     const n = PLANS.free.pagesPerPeriod;
     const results = await Promise.all(Array.from({ length: n + 15 }, () => translate(app, cookie)));
-    expect(results.filter((r) => r.statusCode === 202)).toHaveLength(n);
+    expect(results.filter((r) => r.statusCode === 200)).toHaveLength(n);
     expect(results.filter((r) => r.statusCode === 402)).toHaveLength(15);
   });
 
@@ -54,7 +54,7 @@ describe('quota bloquant', () => {
     for (let i = 0; i < PLANS.free.pagesPerPeriod; i++) await translate(app, cookie);
     expect((await translate(app, cookie)).statusCode).toBe(402);
     now = new Date('2027-01-02T10:00:00Z');
-    expect((await translate(app, cookie)).statusCode).toBe(202);
+    expect((await translate(app, cookie)).statusCode).toBe(200);
   });
 
   it('le plan mensuel a un quota plus large', async () => {
@@ -65,7 +65,7 @@ describe('quota bloquant', () => {
     const reservation = await app.services.quota.reserve({ ...user!, plan: 'monthly' });
     expect(reservation?.source).toBe('plan');
     expect(PLANS.monthly.pagesPerPeriod).toBeGreaterThan(PLANS.free.pagesPerPeriod);
-    expect((await translate(app, cookie)).statusCode).toBe(202);
+    expect((await translate(app, cookie)).statusCode).toBe(200);
   });
 
   it('rembourse une page réservée', async () => {
@@ -81,10 +81,10 @@ describe('quota bloquant', () => {
 
   it('refuse sans authentification et valide l\'entrée', async () => {
     const app = await makeApp();
-    const anon = await app.inject({ method: 'POST', url: '/pages/translate', payload: { sourceLang: 'ja', targetLang: 'fr' } });
+    const anon = await app.inject({ method: 'POST', url: '/pages/translate', payload: translatePayload() });
     expect(anon.statusCode).toBe(401);
     const { cookie } = await register(app);
-    const bad = await app.inject({ method: 'POST', url: '/pages/translate', headers: { cookie }, payload: { targetLang: 'xx' } });
+    const bad = await app.inject({ method: 'POST', url: '/pages/translate', headers: { cookie }, payload: translatePayload({ targetLang: 'xx' }) });
     expect(bad.statusCode).toBe(400);
   });
 });

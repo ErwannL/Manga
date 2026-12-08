@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import type { UserPublic } from '@manga/shared';
@@ -55,6 +56,12 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   const app = Fastify({ logger: config.nodeEnv === 'development', trustProxy: config.trustProxy });
 
   await app.register(cookie, { secret: config.sessionSecret });
+  await app.register(cors, {
+    origin: config.extensionOrigins,
+    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Authorization', 'Content-Type'],
+    maxAge: 600,
+  });
   await app.register(rateLimit, { global: false });
 
   app.decorate('store', store);
@@ -68,13 +75,22 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   app.decorateRequest('sessionToken', null);
 
   app.decorate('requireAuth', async (request: FastifyRequest) => {
-    const raw = request.cookies[SESSION_COOKIE];
-    const unsigned = raw ? request.unsignCookie(raw) : undefined;
-    if (!unsigned?.valid || !unsigned.value) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
-    const user = await app.services.auth.userForToken(unsigned.value);
+    const header = request.headers.authorization;
+    let token: string | undefined;
+    if (header !== undefined) {
+      const match = /^Bearer ([A-Za-z0-9_-]{20,128})$/.exec(header);
+      if (!match?.[1]) throw new AppError(401, 'UNAUTHENTICATED', 'Jeton Bearer invalide');
+      token = match[1];
+    } else {
+      const raw = request.cookies[SESSION_COOKIE];
+      const unsigned = raw ? request.unsignCookie(raw) : undefined;
+      if (unsigned?.valid && unsigned.value) token = unsigned.value;
+    }
+    if (!token) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
+    const user = await app.services.auth.userForToken(token);
     if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Session invalide ou expirée');
     request.user = user;
-    request.sessionToken = unsigned.value;
+    request.sessionToken = token;
   });
 
   app.setErrorHandler((error, request, reply) => {
