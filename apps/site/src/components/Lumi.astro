@@ -1,6 +1,6 @@
 ---
 /*
-  Lumi : mascotte originale de l'atelier, dessinée à la main en SVG (aucune image tierce, aucune IA, aucun lien externe).
+  Lumi : mascotte originale de l'atelier (la forme chibi de Yuzuha, la héroïne : mêmes cheveux indigo, mêmes yeux), dessinée à la main en SVG (aucune image tierce, aucune IA, aucun lien externe).
   Style cel-shading : aplats, UNE teinte d'ombre dure, un éclat, contours d'encre épais sur la silhouette et fins à l'intérieur.
   Les couleurs sont des attributs de présentation (la CSP du site n'autorise pas les balises <style> en ligne).
   Décorative par défaut (aria-hidden) : le texte voisin porte l'information. Passer `label` pour en faire une image nommée.
@@ -17,9 +17,9 @@ const { pose, say, label, class: cls } = Astro.props;
 const INK = '#1b1512';
 const SKIN = '#f7d9c2';
 const SKIN_SH = '#e6b295';
-const HAIR = '#3b2a23';
-const HAIR_SH = '#241a16';
-const HAIR_HI = '#7a5b4d';
+const HAIR = '#3a2e7c';
+const HAIR_SH = '#241a55';
+const HAIR_HI = '#9288f5';
 const CREAM = '#fbf8f1';
 const CREAM_SH = '#e0d4bc';
 const RED = '#c8361d';
@@ -138,12 +138,12 @@ const eyes = [false, true];
               ) : (
                 <>
                   <ellipse cx="92" cy="122" rx="14.5" ry={small ? 17 : 20} fill="#ffffff" />
-                  <ellipse cx="92.5" cy="123" rx={small ? 10.5 : 12.5} ry={small ? 14 : 17} fill="#7a3f1b" />
+                  <ellipse cx="92.5" cy="123" rx={small ? 10.5 : 12.5} ry={small ? 14 : 17} fill="#5a2fa0" />
                   <path
                     d={small ? 'M82 128 A10.5 14 0 0 0 103 128 Q92 122 82 128 Z' : 'M80 129 A12.5 17 0 0 0 105 129 Q92.5 121 80 129 Z'}
-                    fill="#e08a3c"
+                    fill="#f0627f"
                   />
-                  <ellipse cx="93" cy="124" rx={small ? 4.5 : 6} ry={small ? 6.5 : 9} fill="#2a1612" />
+                  <ellipse cx="93" cy="124" rx={small ? 4.5 : 6} ry={small ? 6.5 : 9} fill="#12072a" />
                   <circle cx="87.5" cy="115" r={small ? 3.6 : 5} fill="#ffffff" />
                   <circle cx="97.5" cy="133" r="2.4" fill="#ffffff" />
                   <path

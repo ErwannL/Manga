@@ -13,8 +13,10 @@
   },
   "dependencies": {
     "@fontsource/bangers": "^5.3.1",
+    "@fontsource/caveat-brush": "^5.3.1",
     "@fontsource/fraunces": "^5.3.1",
     "@fontsource/inter": "^5.3.1",
+    "@fontsource/kaushan-script": "^5.3.1",
     "@fontsource/shippori-mincho": "^5.3.1",
     "@manga/shared": "^0.1.0"
   },

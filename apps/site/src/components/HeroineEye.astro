@@ -1,0 +1,65 @@
+---
+/*
+  Œil de la héroïne (dessiné à la main, aplats + une ombre + éclats). `side` : 'l' (côté gauche de l'image) ou 'r' (miroir).
+  `closed` : œil fermé en arc (clin d'œil). Les éclats ne sont pas inversés : la lumière vient toujours du haut à gauche.
+*/
+interface Props {
+  side: 'l' | 'r';
+  closed?: boolean;
+  uid: string;
+}
+const { side, closed = false, uid } = Astro.props;
+const INK = '#120a1f';
+const IRIS_TOP = '#3d1f78';
+const IRIS = '#6a3bb8';
+const IRIS_GLOW = '#f0627f';
+const IRIS_LOW = '#ffa07a';
+const PUPIL = '#12072a';
+const WHITE = '#fffaf6';
+const WHITE_SH = '#e8d8ee';
+const mirror = side === 'r' ? 'translate(568 12) scale(-1 1)' : 'translate(-8 12)';
+const hx = side === 'r' ? 568 - 232 : 232 - 8; // éclat principal : toujours côté gauche de l'iris
+const hx2 = side === 'r' ? 568 - 250 : 250 - 8;
+const clip = `${uid}-eye-${side}`;
+---
+
+{
+  closed ? (
+    <g transform={mirror} fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M212 306 C222 290 250 288 266 306" stroke={INK} stroke-width="6.5"></path>
+      <path d="M212 306 Q205 303 200 296" stroke={INK} stroke-width="5"></path>
+      <path d="M222 316 Q240 322 258 316" stroke="#b86f78" stroke-width="2" opacity="0.8"></path>
+    </g>
+  ) : (
+    <g>
+      <g transform={mirror}>
+        <defs>
+          <clipPath id={clip}>
+            <path d="M212 304 C216 284 246 276 268 298 C268 320 254 336 238 337 C222 336 212 322 212 304 Z"></path>
+          </clipPath>
+        </defs>
+        <!-- blanc de l'œil + ombre portée par la paupière -->
+        <path d="M212 304 C216 284 246 276 268 298 C268 320 254 336 238 337 C222 336 212 322 212 304 Z" fill={WHITE}></path>
+        <g clip-path={`url(#${clip})`}>
+          <path d="M205 270 L275 270 L275 304 C255 292 230 294 205 308 Z" fill={WHITE_SH}></path>
+          <!-- iris : haut sombre, bas lumineux (une seule coupe nette) -->
+          <ellipse cx="240" cy="308" rx="23" ry="29" fill={IRIS}></ellipse>
+          <path d="M215 296 C220 268 262 268 265 296 C250 290 230 290 215 296 Z" fill={IRIS_TOP}></path>
+          <path d="M217.5 316 C226 309 254 309 262.5 316 C262 330 252 337 240 337 C228 337 218 330 217.5 316 Z" fill={IRIS_GLOW}></path>
+          <path d="M225 327 C232 321 248 321 255 327 C252 333 246 336 240 336 C234 336 228 333 225 327 Z" fill={IRIS_LOW}></path>
+          <ellipse cx="241" cy="308" rx="10.5" ry="15" fill={PUPIL}></ellipse>
+        </g>
+        <!-- contour supérieur épais, aile externe, cils bas fins, pli de paupière -->
+        <path d="M209 306 C212 285 247 274 270 298" fill="none" stroke={INK} stroke-width="7" stroke-linecap="round"></path>
+        <path d="M211 303 Q203 300 197 291 Q207 293 214 297 Z" fill={INK} stroke={INK} stroke-width="2" stroke-linejoin="round"></path>
+        <path d="M268 297 Q272 301 272 306" fill="none" stroke={INK} stroke-width="3.5" stroke-linecap="round"></path>
+        <path d="M215 322 Q220 332 230 337" fill="none" stroke="#7a4a64" stroke-width="2.2" stroke-linecap="round"></path>
+        <path d="M216 281 Q242 266 268 284" fill="none" stroke="#8a5a6a" stroke-width="2.2" stroke-linecap="round" opacity="0.85"></path>
+      </g>
+      <!-- éclats : un grand, un petit, un reflet bas -->
+      <circle cx={hx} cy="310" r="8.5" fill="#ffffff"></circle>
+      <circle cx={hx2} cy="332" r="4" fill="#ffffff"></circle>
+      <circle cx={side === 'r' ? 568 - 226 : 226 - 8} cy="338" r="2.4" fill="#fff4d6"></circle>
+    </g>
+  )
+}

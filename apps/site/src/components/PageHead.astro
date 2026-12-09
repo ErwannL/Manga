@@ -1,21 +1,30 @@
 ---
-// En-tête de page intérieure : « page de titre » de manga, avec cachet et mot japonais décoratif (aria-hidden).
-// `mascot` : pose de Lumi (décorative) debout au bord de l'en-tête, avec lignes de vitesse derrière le titre.
+// En-tête de page intérieure : « page de titre » de manga sur ciel de nuit, titre au pinceau sur bandeau rouge, mot japonais décoratif (aria-hidden).
+// `mascot` : pose de Lumi (décorative) ; `heroine` : buste de la héroïne (décoratif), posé sur un disque de lune.
 import Lumi from './Lumi.astro';
+import Heroine from './Heroine.astro';
 interface Props {
   kicker: string;
   title: string;
   jp?: string;
   mascot?: { pose: 'wave' | 'notebook' | 'stamp' | 'confused' | 'point'; say?: string };
+  heroine?: 'peace' | 'point';
 }
-const { kicker, title, jp, mascot } = Astro.props;
+const { kicker, title, jp, mascot, heroine } = Astro.props;
 ---
 
-<header class:list={['page-head panel tone tone-rev speedlines', { 'has-lumi': mascot }]}>
-  <span class="stamp" aria-hidden="true">判</span>
+<header class:list={['page-head night', { 'has-art': mascot || heroine }]}>
   {jp && <span class="vert jp" aria-hidden="true">{jp}</span>}
-  <p class="kicker">{kicker}</p>
-  <h1 class="sparkle">{title}</h1>
-  <div class="lead"><slot /></div>
-  {mascot && <Lumi class="head-lumi" pose={mascot.pose} say={mascot.say} />}
+  <div class="page-head-copy">
+    <p class="kicker">{kicker}</p>
+    <h1><span>{title}</span></h1>
+    <div class="lead"><slot /></div>
+  </div>
+  {
+    (mascot || heroine) && (
+      <div class="head-art" aria-hidden="true">
+        {heroine ? <Heroine class="head-heroine" pose={heroine} uid="y-head" /> : mascot && <Lumi class="head-lumi" pose={mascot.pose} say={mascot.say} />}
+      </div>
+    )
+  }
 </header>

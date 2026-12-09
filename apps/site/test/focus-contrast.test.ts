@@ -47,7 +47,7 @@ describe('anneau de focus (WCAG 1.4.11, ≥ 3:1)', () => {
   });
 });
 
-describe('palette « Encre & papier » : couples texte/fond WCAG AA', () => {
+describe('palette « Nuit de cerisiers » : couples texte/fond WCAG AA', () => {
   // [texte, fond, minimum] : 4.5 pour le texte courant, 3 pour les éléments graphiques et le grand texte.
   const TEXT: [string, string][] = [
     ['text', 'bg'],
@@ -88,6 +88,10 @@ describe('palette « Encre & papier » : couples texte/fond WCAG AA', () => {
     ['link', 'speed'],
     ['on-night', 'speed-night'],
     ['on-night-muted', 'speed-night'],
+    // Direction « fan » : onglet de langue (anglais) et bandeaux rouges.
+    ['paper-hi', 'night-3'],
+    ['on-night', 'night-3'],
+    ['on-night', 'night-2'],
   ];
 
   it.each(TEXT)('--%s sur --%s ≥ 4,5:1', (fg, bg) => {
@@ -108,43 +112,62 @@ describe('palette « Encre & papier » : couples texte/fond WCAG AA', () => {
     expect(ratio(token(fg), token(bg))).toBeGreaterThanOrEqual(3);
   });
 
-  it('texte clair sur le ciel de crépuscule : contrôlé contre le PIRE palier du dégradé (bandes pures et mélanges intermédiaires)', () => {
-    const mix = (x: string, y: string, pctX: number): string => {
-      const c = (i: number): string =>
-        Math.round((parseInt(x.slice(i, i + 2), 16) * pctX + parseInt(y.slice(i, i + 2), 16) * (100 - pctX)) / 100)
-          .toString(16)
-          .padStart(2, '0');
-      return `#${c(1)}${c(3)}${c(5)}`;
-    };
-    const [night, lilac, coral] = [token('sky-night'), token('sky-lilac'), token('sky-coral')] as [string, string, string];
-    // Les mêmes paliers que le dégradé de .hero-sky (global.css) : bandes pures + deux mélanges.
-    const stops = [night, mix(night, lilac, 55), lilac, mix(lilac, coral, 50), coral];
+  it('texte clair sur le ciel nocturne : contrôlé contre chaque palier du dégradé (le plus clair est le pire cas)', () => {
+    const stops = ['sky-top', 'sky-mid', 'sky-low', 'sky-glow'].map(token);
     const onSky = token('on-sky');
-    const worst = Math.min(...stops.map((bg) => ratio(onSky, bg)));
-    expect(worst).toBeGreaterThanOrEqual(4.5);
-    // Le dégradé de la feuille de style utilise bien ces trois jetons et ces deux mélanges.
-    expect(css).toMatch(/color-mix\(in srgb, var\(--sky-night\) 55%, var\(--sky-lilac\)\)/);
-    expect(css).toMatch(/color-mix\(in srgb, var\(--sky-lilac\) 50%, var\(--sky-coral\)\)/);
+    expect(Math.min(...stops.map((bg) => ratio(onSky, bg)))).toBeGreaterThanOrEqual(4.5);
+    // Les en-têtes de pages intérieures posent du texte clair sur sky-top → sky-low : même contrôle, texte courant compris.
+    const head = ['sky-top', 'sky-mid', 'sky-low'].map(token);
+    for (const fg of ['on-night', 'on-night-muted']) {
+      expect(Math.min(...head.map((bg) => ratio(token(fg), bg))), fg).toBeGreaterThanOrEqual(4.5);
+    }
+    // Le dégradé de la feuille de style utilise bien ces quatre jetons.
+    expect(css).toMatch(/linear-gradient\(180deg, var\(--sky-top\) 0%, var\(--sky-mid\) 46%, var\(--sky-low\) 78%, var\(--sky-glow\) 100%\)/);
   });
 
-  it('le ciel et le soleil ne servent QUE dans le héros (jetons --sky-* absents ailleurs)', () => {
-    const withoutHero = css
+  it('le ciel ne sert que dans le héros et les en-têtes de page (jetons --sky-* absents ailleurs)', () => {
+    const withoutAllowed = css
       .replace(/:root\s*\{[^}]*\}/, '')
-      .replace(/\.hero-sky[^{]*\{[^}]*\}/g, '')
-      .replace(/\.hero-lumi\s*\{[^}]*\}/g, '');
-    expect(withoutHero).not.toMatch(/var\(--sky-/);
+      .replace(/\.hero-sky\s*\{[^}]*\}/g, '')
+      .replace(/\.page-head\s*\{[^}]*\}/g, '');
+    expect(withoutAllowed).not.toMatch(/var\(--sky-/);
   });
 
-  it('les pétales et le Lumi animé sont coupés sous prefers-reduced-motion', () => {
+  it('bandeaux, onglets de langue et boutons : texte clair sur aplat plein', () => {
+    expect(css).toMatch(/\.banner span\s*\{[^}]*background:\s*var\(--hanko\)[^}]*color:\s*var\(--paper-hi\)/);
+    expect(css).toMatch(/\.chip-tab\.en\s*\{\s*background:\s*var\(--night-3\)/);
+    expect(css).toMatch(/\.page-head h1 span\s*\{[^}]*background:\s*var\(--hanko\)/);
+  });
+
+  it('les pétales, la héroïne et Lumi animés sont coupés sous prefers-reduced-motion', () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.petals\s*\{\s*display:\s*none;/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)\s*\{[^@]*petal-fall/);
     expect(css).toMatch(/\*, \*::before, \*::after \{ animation: none !important/);
+    // Toute animation de la héroïne et de Lumi est déclarée dans un bloc « no-preference ».
+    // On retire, par appariement d'accolades, chaque bloc @media (prefers-reduced-motion: no-preference).
+    let outsideMotion = css;
+    for (;;) {
+      const at = outsideMotion.indexOf('@media (prefers-reduced-motion: no-preference)');
+      if (at < 0) break;
+      let depth = 0;
+      let end = outsideMotion.indexOf('{', at);
+      for (let i = end; i < outsideMotion.length; i++) {
+        if (outsideMotion[i] === '{') depth++;
+        if (outsideMotion[i] === '}' && --depth === 0) {
+          end = i;
+          break;
+        }
+      }
+      outsideMotion = outsideMotion.slice(0, at) + outsideMotion.slice(end + 1);
+    }
+    expect(outsideMotion).not.toMatch(/animation:\s*(bob|lumi-bob)/);
   });
 
-  it('un seul accent chromatique : le vermillon (les autres couleurs sont des encres neutres chaudes ou des états)', () => {
-    // Teinte (HSV) d'un hex : l'encre, le papier et leurs variantes restent dans le jaune-orangé très désaturé.
+  it('palette « nuit de cerisiers » : papier crème chaud, encre prune, nuit indigo, vermillon et sakura — ni vert, ni cyan, ni bleu froid', () => {
+    const rgb = (hex: string): [number, number, number] =>
+      [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
     const hue = (hex: string): number => {
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+      const [r, g, b] = rgb(hex);
       const max = Math.max(r, g, b);
       const d = max - Math.min(r, g, b);
       if (d === 0) return 0;
@@ -152,19 +175,23 @@ describe('palette « Encre & papier » : couples texte/fond WCAG AA', () => {
       return (h * 60 + 360) % 360;
     };
     const sat = (hex: string): number => {
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+      const [r, g, b] = rgb(hex);
       const max = Math.max(r, g, b);
       return max === 0 ? 0 : (max - Math.min(r, g, b)) / max;
     };
-    for (const name of ['bg', 'bg-alt', 'paper-hi', 'text', 'muted', 'night', 'night-2', 'on-night', 'on-night-muted']) {
-      const hex = token(name);
-      expect(sat(hex), `--${name} doit rester neutre`).toBeLessThan(0.35);
-      expect(hue(hex), `--${name} reste dans les tons chauds`).toBeLessThan(70);
+    // Le papier reste neutre et chaud.
+    for (const name of ['bg', 'bg-alt', 'paper-hi', 'paper-shade', 'on-night']) {
+      expect(sat(token(name)), `--${name} doit rester neutre`).toBeLessThan(0.35);
+      expect(hue(token(name)), `--${name} reste dans les tons chauds`).toBeLessThan(70);
     }
-    // Interdit : bleu et violet (l'esthétique « SaaS IA » que le design écarte).
-    // Seul le ciel du héros a le droit au lilas/nuit : on retire les DÉCLARATIONS --sky-* (leur usage est borné par le test ci-dessus).
-    const cssNoSky = css.replace(/^\s*--sky-[^\n]*$/gm, '');
-    const forbidden = [...cssNoSky.matchAll(/#([0-9a-fA-F]{6})\b/g)].map((m) => `#${m[1]}`).filter((hex) => sat(hex) > 0.25 && hue(hex) >= 180 && hue(hex) <= 330);
+    // La nuit est indigo (teinte 240–290°).
+    for (const name of ['night', 'night-2', 'night-3', 'sky-top', 'sky-mid', 'sky-low']) {
+      expect(hue(token(name)), `--${name} est indigo`).toBeGreaterThanOrEqual(240);
+      expect(hue(token(name)), `--${name} est indigo`).toBeLessThanOrEqual(300);
+    }
+    // Interdit : toute couleur saturée dans les verts, cyans et bleus froids (teintes 70–235°), hors jeton d'état « ok ».
+    const cssNoOk = css.replace(/^\s*--ok:[^\n]*$/gm, '');
+    const forbidden = [...cssNoOk.matchAll(/#([0-9a-fA-F]{6})\b/g)].map((m) => `#${m[1]}`).filter((hex) => sat(hex) > 0.25 && hue(hex) >= 70 && hue(hex) <= 235);
     expect(forbidden).toEqual([]);
   });
 });
