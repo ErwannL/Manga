@@ -4,12 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createPipeline } from '../src/factory.js';
-import { FIXTURE_PAGES, renderFixtureHtml } from '../src/fixtures/pages.js';
+import { FIXTURE_PAGES, OVERLAY_FIXTURES, overlayFixturePolygon, renderFixtureHtml, renderOverlayFixtureHtml } from '../src/fixtures/pages.js';
 import { pngSize } from '../src/fixtures/png.js';
 import {
   CostMeter,
   evaluatePage,
   fixtureTruth,
+  overlayFixtureTruth,
   loadFixturePages,
   runSnapshot,
   textSimilarity,
@@ -56,6 +57,8 @@ describe('fixtures CJK', () => {
   it('le dossier ne contient que les pages, pages.json, la licence et les résultats', async () => {
     expect((await readdir(fixturesDir)).sort()).toEqual([
       'LICENSE.md',
+      'overlay-ko-thought.json',
+      'overlay-ko-thought.png',
       'page-01-ja.png',
       'page-02-ko.png',
       'page-03-zh.png',
@@ -63,6 +66,31 @@ describe('fixtures CJK', () => {
       'pages.json',
       'results',
     ]);
+  });
+});
+
+describe('fixture de qualité d’affichage : bulle de pensée à bord hérissé', () => {
+  const f = OVERLAY_FIXTURES[0]!;
+
+  it('texte coréen exact, contour hérissé (picots alternés) et vérité terrain commitée à jour', async () => {
+    expect(f.text).toBe('이거 심상치 않은데…');
+    expect(f.lines.join(' ')).toBe(f.text);
+    const polygon = overlayFixturePolygon(f);
+    expect(polygon).toHaveLength(f.spikes * 2);
+    expect(overlayFixturePolygon(f)).toEqual(polygon); // déterministe
+    const committed = JSON.parse(await readFile(path.join(fixturesDir, `${f.name}.json`), 'utf8')) as unknown;
+    expect(committed).toEqual(JSON.parse(JSON.stringify(overlayFixtureTruth()[0])));
+    const png = new Uint8Array(await readFile(path.join(fixturesDir, `${f.name}.png`)));
+    expect(pngSize(png)).toEqual({ width: f.width, height: f.height });
+    expect(png.byteLength).toBeLessThan(300_000);
+  });
+
+  it('le HTML de rendu est déterministe et contient le texte et le contour', () => {
+    const html = renderOverlayFixtureHtml(f);
+    expect(renderOverlayFixtureHtml(f)).toBe(html);
+    expect(html).toContain('이거 심상치');
+    expect(html).toContain('<polygon');
+    expect(html).toContain('Noto Sans CJK KR');
   });
 });
 
