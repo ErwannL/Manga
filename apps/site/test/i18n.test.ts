@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREDIT_PACKS, PLANS } from '@manga/shared';
+import { API_ERROR_CODES, CREDIT_PACKS, PLANS } from '@manga/shared';
 import { LANGS, aroundSlot, en, fr, langOfPath, richParts, routeFor, siteTranslator, splitSlots } from '../src/i18n';
 import { buildBillingView } from '../src/lib/billing';
 import { buildKeyRows, revokeConfirmMessage } from '../src/lib/api-keys';
@@ -132,5 +132,15 @@ describe('i18n du site : dictionnaires fr / en', () => {
     const key = { id: 'k', name: 'Studio', prefix: 'mk_x', createdAt: '2026-12-09T10:00:00.000Z', lastUsedAt: null, revokedAt: null };
     expect(buildKeyRows([key], 'en')[0]).toMatchObject({ lastUsedAt: 'Never used', revokeLabel: 'Revoke the key Studio' });
     expect(buildKeyRows([key])[0]).toMatchObject({ lastUsedAt: 'Jamais utilisée', revokeLabel: 'Révoquer la clé Studio' });
+  });
+});
+
+describe('messages des codes d’erreur de l’API (site)', () => {
+  it('chaque code partagé a un message fr et en non vide', () => {
+    for (const code of API_ERROR_CODES) {
+      const key = `account.apiErr.${code}` as keyof typeof fr;
+      expect(fr[key]?.trim(), `fr:${code}`).toBeTruthy();
+      expect(en[key]?.trim(), `en:${code}`).toBeTruthy();
+    }
   });
 });

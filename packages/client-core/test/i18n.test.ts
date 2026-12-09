@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeholdersOf, resolveLocale } from '@manga/shared';
+import { API_ERROR_CODES, placeholdersOf, resolveLocale } from '@manga/shared';
 import { ApiError, DICTIONARIES, I18nError, appTranslator, en, errorText, fr, frTranslator, translatorFor } from '../src/index.js';
 
 const keys = (dict: Record<string, string>): string[] => Object.keys(dict).sort();
@@ -76,7 +76,25 @@ describe('errorText', () => {
     expect(errorText(new I18nError('err.canvas'), e)).toBe('Canvas unavailable');
     expect(new I18nError('err.canvas').message).toBe('Canvas indisponible');
     expect(errorText(new ApiError(0, 'NETWORK', 'x'), e)).toBe('Cannot reach the API');
-    expect(errorText(new ApiError(429, 'QUOTA_EXCEEDED', 'Quota épuisé'), e)).toBe('Quota épuisé');
+    expect(errorText(new ApiError(402, 'QUOTA_EXCEEDED', 'Quota épuisé'), e)).toMatch(/^Page quota used up/);
+    expect(errorText(new ApiError(418, 'NOUVEAU_CODE', 'Message serveur'), e)).toBe('Message serveur');
     expect(errorText('?', e)).toBe('Unexpected error');
+  });
+});
+
+describe('messages des codes d’erreur de l’API', () => {
+  it('chaque code partagé a un message fr et en non vide', () => {
+    for (const code of API_ERROR_CODES) {
+      const key = `apiErr.${code}` as keyof typeof fr;
+      expect(fr[key]?.trim(), `fr:${code}`).toBeTruthy();
+      expect(en[key]?.trim(), `en:${code}`).toBeTruthy();
+    }
+  });
+
+  it('errorText traduit un code connu selon la langue et garde le message serveur pour un code inconnu', () => {
+    const e = new ApiError(401, 'INVALID_CREDENTIALS', 'Email ou mot de passe incorrect');
+    expect(errorText(e, appTranslator('en'))).toBe('Incorrect email or password.');
+    expect(errorText(e, appTranslator('fr'))).toBe('Email ou mot de passe incorrect.');
+    expect(errorText(new ApiError(418, 'NOUVEAU_CODE', 'Message serveur'), appTranslator('en'))).toBe('Message serveur');
   });
 });

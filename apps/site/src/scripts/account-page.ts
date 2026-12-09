@@ -2,7 +2,7 @@ import { AccountClient, ApiError, isPaymentsDisabled } from '../lib/account';
 import { buildBillingView } from '../lib/billing';
 import { buildKeyRows, revokeConfirmMessage } from '../lib/api-keys';
 import type { Usage } from '../lib/account';
-import { LANGUAGE_MESSAGES, isTargetLanguage, targetLanguageInfo } from '@manga/shared';
+import { LANGUAGE_MESSAGES, isApiErrorCode, isTargetLanguage, targetLanguageInfo } from '@manga/shared';
 import { siteTranslator } from '../i18n';
 import type { Lang } from '../i18n';
 import type { BillingStatus } from '@manga/shared';
@@ -28,9 +28,10 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
   };
   const fail = (err: unknown): void => {
     if (err instanceof ApiError) {
-      // Les messages « réseau » et « CGU » sont produits côté client : on les traduit ; ceux du serveur restent tels quels.
+      // Les messages « réseau » et « CGU » sont produits côté client : on les traduit ; ceux de l'API sont traduits d'après leur code ; le message du serveur ne sert que pour un code inconnu.
       if (err.code === 'NETWORK') say(t.t('account.error.network'), 'error');
       else if (err.code === 'TERMS_REQUIRED') say(t.t('account.error.terms'), 'error');
+      else if (isApiErrorCode(err.code)) say(t.t(`account.apiErr.${err.code}`), 'error');
       else say(err.message, 'error');
     } else say(t.t('account.error.generic'), 'error');
   };
