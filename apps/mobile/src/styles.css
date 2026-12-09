@@ -1,0 +1,59 @@
+/* Contrastes (AA) : #111 sur #fff ~18:1 ; #fff sur #1a1a1a ~17:1 ; #444 sur #fff ~9:1 ; erreur #a30000 sur #fff ~8:1. */
+:root { color-scheme: light; --fg: #111; --muted: #444; --bg: #fff; --dark: #1a1a1a; --accent: #ffd400; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.5 system-ui, "Segoe UI", sans-serif;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.5rem; line-height: 1.2; margin: 0 0 0.5rem; }
+h1:focus { outline: none; }
+.skip { position: absolute; left: -999px; top: 0; background: var(--dark); color: #fff; padding: 0.75rem 1rem; z-index: 10; }
+.skip:focus { left: 0; }
+.bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.account, .meta { color: var(--muted); margin: 0.25rem 0; }
+.notice { background: #fff8d6; border: 2px solid var(--dark); border-radius: 8px; padding: 0.75rem; margin: 0.75rem 0; }
+.lead { color: var(--muted); }
+.field { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.75rem 0; }
+label { font-weight: 600; }
+input[type="email"], input[type="password"], select {
+  font: inherit; min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 2px solid var(--dark); border-radius: 8px; background: #fff; color: var(--fg);
+}
+button, .button {
+  font: 600 1rem/1.2 system-ui, sans-serif; min-height: 2.75rem; min-width: 2.75rem; padding: 0.6rem 1rem; border-radius: 8px;
+  border: 2px solid var(--dark); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-align: center;
+}
+.primary { background: var(--dark); color: #fff; width: 100%; margin-top: 0.5rem; }
+.secondary { background: #fff; color: var(--fg); }
+button:disabled { color: #595959; background: #ececec; border-color: #595959; cursor: not-allowed; }
+.link { background: none; border: 0; color: var(--fg); text-decoration: underline; min-height: 2.75rem; padding: 0.25rem 0.5rem; }
+.pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.5rem; margin: 0.75rem 0; }
+/* Champs de fichier masqués visuellement mais restés focalisables : le focus s'affiche sur l'étiquette parente. */
+.file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.button:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 0 5px var(--dark); }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 0 5px var(--dark); }
+.error { color: #a30000; font-weight: 600; min-height: 1.5em; margin: 0.25rem 0; }
+.status { min-height: 1.5em; margin: 0.5rem 0; color: var(--muted); }
+.stage { position: relative; margin: 0.75rem 0; line-height: 0; }
+.page { width: 100%; height: auto; display: block; border: 1px solid #767676; }
+.actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.5rem; }
+[hidden] { display: none !important; }
+
+/* Overlay : le rendu visible est dans le canvas ; les blocs, positionnés sur chaque bulle, portent le texte pour les lecteurs d'écran. */
+.overlay { position: absolute; pointer-events: none; overflow: hidden; }
+.layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bubble { position: absolute; box-sizing: border-box; overflow: hidden; background: transparent; color: transparent; border: 0; line-height: 1.2; overflow-wrap: anywhere; }
+.overlay.no-canvas .bubble {
+  padding: 3px; background: #fff; color: #111; border: 1px solid #111; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 600;
+}
+.bubble.untranslated { outline: 2px dashed #111; outline-offset: -2px; box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0.85); }
+.overlay.no-canvas .bubble.untranslated { color: #111; }
+
+@media (prefers-reduced-motion: no-preference) {
+  button, .button { transition: background-color 0.15s ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
