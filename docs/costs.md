@@ -32,3 +32,14 @@ Recalcul avec la grille ci-dessus, taux 0,92, par page (somme des 2 appels de la
 
 Soit environ 0,0064 EUR par page avec Sonnet 5.5 (contre 0,0105 EUR avec l'ancien tarif) et environ 0,00032 EUR par page avec
 Haiku 5.5 (estimation sur les mêmes tokens ; la qualité d'OCR et de traduction de Haiku n'a pas été mesurée).
+
+## Comparaison Sonnet 5.5 / Haiku 5.5 sur l'essai mémoire de série (9 déc. 2026)
+
+Même essai (`@manga/memory-trial`, 3 chapitres CC0, 6 pages, 12 appels, un seul passage chacun).
+
+| Modèle | Tokens entrée / sortie | Coût | Terme verrouillé constant | OCR | Façon de parler |
+|---|---|---|---|---|---|
+| claude-sonnet-5-5 | 11 652 / 2 282 | 42 439 µ€ (0,042 €) | oui (3/3) | exact | vouvoiement de Kotetsu tenu partout |
+| claude-haiku-5-5 | 11 648 / 7 261 | 4 420 µ€ (0,0044 €) | oui (3/3) | exact | 2 écarts : Kotetsu tutoie une fois (ch. 1), une réplique de Mio prend le registre de Kotetsu (ch. 2) |
+
+Haiku coûte environ 10 fois moins. La différence de sortie vient de la réflexion adaptative, active par défaut sur Haiku 5.5. La qualité est un peu en retrait sur la cohérence de voix des personnages, qui est notre différenciateur. Résultats bruts : `packages/memory-trial/fixtures/results/memory-trial-haiku.json`. Le modèle par défaut reste Sonnet tant que Fable n'a pas tranché.
