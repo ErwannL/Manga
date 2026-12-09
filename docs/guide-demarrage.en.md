@@ -1,0 +1,125 @@
+# Getting started guide
+
+Version française : [guide-demarrage.md](guide-demarrage.md)
+
+This guide describes what Lumiraw can do today, and only that. Limits are stated at each step. Lumiraw processes pages you have
+the right to process (official platforms, publishers, authors, your own pages); it never publishes or hosts any page.
+
+Prices are not set yet: wherever a price appears, it reads "Price to come" (« Prix à venir »).
+
+## 1. Install the extension
+
+The extension works on Chrome, Brave, Edge and Opera (Manifest V3). It is not published on the stores yet: the buttons on the
+Download page read "Coming soon" (« Bientôt disponible »).
+
+1. Get the extension zip from the site's Download page (or build it: `npm run build -w @manga/extension`, folder
+   `apps/extension/dist`). Unzip it.
+2. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`, `opera://extensions`).
+3. Turn on **developer mode**, click "Load unpacked" and pick the unzipped folder.
+4. Pin the extension icon so the popup is easy to open.
+
+Only Chromium is tested automatically; Brave, Edge and Opera have not been checked by hand.
+
+**Interface language.** Popup → *Settings* → "Interface language" (« Langue de l'interface »): Automatic (browser language),
+Français or English. It applies to the popup, the editor, the messages shown on the page and the right-click menu. The mobile app
+has the same selector; the website stays in French for now.
+
+## 2. Create an account and sign in
+
+1. On the site, "Account" page (« Compte »): the **sign-up** form (email address, password of at least 10 characters, a box to
+   accept the terms of use and the privacy policy; both are in French).
+2. In the extension popup, sign in with the same email and password. The popup shows your **quota**: pages left, plan and credits.
+3. Outside local development, the API URL is set under *Settings* (`https` required, except `localhost`); the browser asks for
+   permission to reach that host.
+
+The free plan gives 10 pages a month; the monthly and annual plans 300 pages a month; credit packs (50, 200 or 1,000 pages) add
+to the quota. Payment is not open yet: the buttons are disabled and say "Price to come". There is no lifetime purchase that
+would include unlimited translations.
+
+**Target language.** In the popup (or on the Account page), pick the target language. French and English are the optimal
+quality; 50+ other languages are in **beta**, and a warning appears when you pick one. The choice is saved on your account.
+
+## 3. Translate a page
+
+Two ways to start a translation on a web page:
+
+- **Right-click** an image, then "Translate this image";
+- **Popup** → "Select an image on the page": hover then click, or use the arrow keys / Tab then Enter. Escape cancels.
+
+The translation appears **overlaid** on the image: the original text is erased inside the bubble shape and the translation is
+lettered in. A button hides or shows the layer; the page itself is never modified. The translated text stays readable by screen
+readers.
+
+A page already translated is kept in your browser's **local cache** (texts and positions, never images): translating it again
+uses nothing. *Settings* → "Clear cache" empties it.
+
+Lumiraw reads Japanese (including vertical), Korean, Chinese and English. Results depend on image quality; dense screentones,
+sound effects and handwriting remain hard cases.
+
+## 4. Series memory
+
+Series memory keeps characters, how they speak (informal or formal address), a glossary and recurring expressions, and reuses
+them in every translation. A locked glossary term is rendered the same way from one chapter to the next; on our 3-chapter test the
+term stayed constant (recorded results on a demo page, not a promise about your own works).
+
+- In the popup, the "Series (series memory)" selector chooses the series applied to the next translations.
+- **Creating** series and editing their glossary and character sheets is currently done through the API (see the README, "Mémoire
+  de série" section and the `/series` routes); there is no dedicated screen in the extension or on the site yet.
+
+## 5. Editor and review workflow
+
+After a translation, the **Editor mode** button on the overlay opens a tab with the localized page and the list of bubbles.
+
+- Each bubble shows the original text and the editable translated text, a status and a "Validate" button. The text is re-lettered
+  immediately; if it does not fit in the bubble, a "Text too long" message says so.
+- Font size per bubble (0 = automatic), bubble position and size through numeric fields.
+- Undo / Redo (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), "Restore original translation".
+- Keyboard shortcuts: next / previous bubble, edit, validate and move to the next, leave the field; the "?" button shows the
+  help. Full keyboard navigation.
+- **Export as PNG**: an image at the original's dimensions, downloaded by the browser.
+- Your corrections are kept locally in the browser (the editor alone never sends them to the server).
+
+**Translator → proofreader workflow.** A series is shared with other accounts as *translator* or *proofreader* (invitation by
+email, through the API). In the editor, the "Workflow" panel links the page to a series, chapter and page number, saves or
+reloads the server text, then:
+
+| Status | Who acts |
+|---|---|
+| Draft | the translator saves and **submits for review** |
+| In review | the proofreader comments, **requests changes** (comment required) or **approves** |
+| Changes requested | the translator fixes and resubmits |
+| Approved | page locked |
+
+The history (who changed what, when, with comments) can be read and can be neither edited nor deleted. Limits: linking to the
+series is manual, and there is no email notification for invitations.
+
+## 6. Reading direction
+
+Bubble order feeds the translation context and the numbering in the editor. Popup → "Reading direction":
+
+| Setting | Order |
+|---|---|
+| Auto (default) | by language read and format: vertical strip top to bottom, Japanese right to left, other languages left to right |
+| Manga ← | right to left |
+| Webtoon ↓ | top to bottom |
+| Comics → | left to right |
+
+An explicit setting is never overridden. Details in [formats.md](formats.md) (French).
+
+## 7. Webtoons and vertical strips
+
+An image much taller than wide (height / width > 2.5) is **cut into overlapping slices**, sent in order so each slice benefits
+from the context of the previous one, then stitched back with duplicates removed. Each slice counts as **one quota page**
+(provisional counting): a 6-slice strip costs 6 pages, 12 slices at most. A failed slice is refunded. A slice already in the
+cache costs nothing.
+
+## 8. Mobile app (PWA)
+
+A prototype installable web app (`apps/mobile`): sign in with the same account, pick an image from the gallery or take a photo,
+send it, see the overlaid translation, with the same quotas as the extension. The notice "only images you have the right to
+process" shows before sending. Prototype limits: no PNG export, no series memory, no target-language choice in the app (do it on
+the account), no store publication. An interface language selector (Automatic, Français, English) is available.
+
+## 9. Your data
+
+On the Account page: **Export my data** (JSON) and **Delete my account**. See the [FAQ](faq.en.md).
