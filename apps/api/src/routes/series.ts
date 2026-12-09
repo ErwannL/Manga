@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { CharacterSchema, GlossaryEntrySchema, RecurringExpressionSchema, SeriesSchema, termKey } from '@manga/series-memory';
 import { AppError } from '../errors.js';
 import type { AccessLevel } from '../services/access.js';
+import { memoryVersion } from '../services/shared-cache.js';
 
 /** Plafonds (anti-abus) : séries par utilisateur, entrées par type et par série. */
 export const MAX_SERIES_PER_USER = 100;
@@ -55,6 +56,14 @@ export function registerSeriesRoutes(app: FastifyInstance, routeOpts: SeriesRout
       }),
     );
     return { series: series.filter((s) => s !== undefined) };
+  });
+
+  // Empreinte légère de la mémoire (pour invalider les caches clients sans retraduire) : lecture seule,
+  // même contrôle d'accès que la lecture de la série (404 pour un non-membre), même limite de débit.
+  app.get('/series/:id/memory-version', opts, async (request, reply) => {
+    const id = await seriesAccess(request, 'read');
+    reply.header('Cache-Control', 'no-store');
+    return { memoryVersion: await memoryVersion(memory, id) };
   });
 
   app.post('/series', opts, async (request, reply) => {

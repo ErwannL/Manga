@@ -149,12 +149,29 @@ export const seriesWarningSchema = z.object({
 });
 export type SeriesWarningDto = z.infer<typeof seriesWarningSchema>;
 
+/**
+ * Valeur de `memoryVersion` quand la traduction n'utilise aucune série (pas de `seriesId`) : constante fixe.
+ * Incrémenter le suffixe invalide tous les caches clients (changement de pipeline, de prompt ou de format).
+ */
+export const NO_SERIES_MEMORY_VERSION = 'no-series-memory:v1';
+
+export const memoryVersionResponseSchema = z.object({
+  /** Empreinte SHA-256 (hex) de la mémoire de la série : change dès qu'un personnage, un terme ou une expression change. */
+  memoryVersion: z.string().min(1),
+});
+export type MemoryVersionResponse = z.infer<typeof memoryVersionResponseSchema>;
+
 export const translatePageResponseSchema = z.object({
   jobId: z.string(),
   /** Origine de la page consommée. */
   source: z.enum(['plan', 'credit']),
   bubbles: z.array(bubbleSchema),
   quota: quotaStatusSchema,
+  /**
+   * Empreinte de la mémoire de série utilisée pour cette traduction (SHA-256 hex), ou `NO_SERIES_MEMORY_VERSION`
+   * sans `seriesId`. Sert de composante de clé aux caches clients.
+   */
+  memoryVersion: z.string().min(1),
   /** Présent uniquement quand `seriesId` est fourni. */
   warnings: z.array(seriesWarningSchema).optional(),
 });
