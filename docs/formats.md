@@ -106,6 +106,42 @@ inventés, aucune œuvre existante, **CC0**) et `formats.json` (vérité terrain
 
 Régénération : `PLAYWRIGHT_BROWSERS_PATH=… node packages/pipeline/fixtures/make-format-fixtures.mjs`.
 
+## Essai réel
+
+Un essai réel, **une seule passe, sans relance**, avec `claude-haiku-5-5` (effort `low`), cible **fr**, sur les quatre pages
+ci-dessus (script : `packages/pipeline/scripts/run-formats-trial.mjs`, plafond dur de 20 000 µ€ = 0,02 € codé dans le script,
+vérifié avant chaque appel). Le webtoon est découpé comme le fait le client (`prepareStrip` de `@manga/client-core` : 6 tranches
+de 800×1120) puis fusionné par `mergeTileBubbles`. Résultat enregistré : `packages/pipeline/fixtures/results/formats-haiku.json`,
+rejoué hors ligne par `packages/pipeline/test/formats-trial.test.ts`.
+
+| Format | Bulles détectées / attendues | OCR identique | Ordre de lecture | Appels | Tokens (entrée / sortie) | Coût |
+|---|---|---|---|---|---|---|
+| webtoon ko (6 tranches) | 6 / 6 | 6 / 6 | correct | 12 | 20 760 / 4 332 | 3 908 µ€ |
+| manga ja vertical | 4 / 4 | 4 / 4 | correct | 2 | 3 372 / 1 016 | 779 µ€ |
+| manhua zh | 4 / 4 | 4 / 4 | correct | 2 | 3 361 / 930 | 738 µ€ |
+| comics en | 4 / 4 | 4 / 4 | correct | 2 | 3 357 / 837 | 695 µ€ |
+| **Total** | 18 / 18 | 18 / 18 | 4 / 4 | 18 | 30 850 / 7 115 | **6 120 µ€** (≈ 0,006 €) |
+
+Ce qui a fonctionné : toutes les bulles ont été trouvées, sans doublon dans les zones de recouvrement du webtoon, la lecture
+droite → gauche du manga et les bulles verticales japonaise et chinoise ont été lues correctement, et chaque bulle a une
+traduction française non vide.
+
+Réserves, à lire avant d'en tirer une conclusion :
+
+- « OCR identique » compare le texte lu au texte de la vérité terrain après NFKC et suppression des espaces ; la casse et la
+  ponctuation comptent. La vérité terrain n'a parfois pas d'espaces là où le modèle en a mis (« goto », « alunch », « 도시락도챙겼어»),
+  d'où cette normalisation : sans elle, le taux serait plus bas.
+- Une seule exécution : aucune mesure de variabilité d'une exécution à l'autre.
+- Pages synthétiques, nettes, avec des bulles blanches et un texte de police propre : ce n'est pas représentatif de vraies planches
+  (trames denses, onomatopées, texte manuscrit). Les boîtes détectées sont très proches de la vérité terrain (souvent à quelques
+  pixels près) ; l'essai ne permet pas d'en dire plus sur la précision de la détection en conditions réelles.
+- La qualité des traductions n'a pas été évaluée de façon systématique : seul le fait qu'elles soient présentes et en français est
+  contrôlé automatiquement.
+- Rien n'a échoué dans cet essai (aucune erreur d'API, aucun arrêt par le plafond). Le lettrage et le nettoyage n'ont pas été
+  exercés (adaptateurs « noop »).
+- Le mode coût minimal (effort `low`) est activé via le routage bêta : la cible `fr` relève du palier recommandé (Sonnet), le script
+  force donc le modèle bêta et passe une langue de routage bêta à `createPipeline` ; la langue cible du chapitre reste `fr`.
+
 ## Limites
 
 - La détection des bulles et l'OCR dépendent du modèle vision ; une bulle plus haute que le recouvrement (≈ 12 % d'une tranche,

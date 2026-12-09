@@ -23,3 +23,4 @@ export {
 } from './fixtures/pages.js';
 export { pngSize } from './fixtures/png.js';
 export { CostMeter, overlayFixtureTruth, type OverlayTruth } from './fixtures/snapshot.js';
+export { evaluateFormat, type DetectedBubble, type FormatMetrics, type FormatTruth } from './fixtures/formats-eval.js';
