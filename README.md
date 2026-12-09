@@ -99,6 +99,9 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 | `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_SECONDS` | `10` / `60` | rate limiting des routes auth |
 | `TERMS_VERSION` | `2026-12` | version des CGU enregistrée au consentement |
 | `ANTHROPIC_API_KEY` | absent | clé du pipeline de traduction (serveur uniquement) ; absente = pipeline factice |
+| `ANTHROPIC_MODEL_RECOMMENDED` | `claude-sonnet-5-5` | modèle (vision + traduction) pour les langues cibles recommandées (fr, en) ; doit figurer dans la table de tarifs, sinon erreur au démarrage |
+| `ANTHROPIC_MODEL_BETA` | `claude-haiku-5-5` | modèle (vision + traduction) pour les langues bêta (toutes les autres), au coût minimal ; même validation |
+| `ANTHROPIC_EFFORT_BETA` | `low` | `output_config.effort` des appels du palier bêta (`low`, `medium`, `high`, `xhigh`, `max`) |
 | `PIPELINE_TIMEOUT_MS` | `90000` | délai maximal d'une traduction de page (au-delà : l'appel IA en cours est annulé, 504 `PIPELINE_TIMEOUT` et page remboursée) |
 | `SERIES_RATE_LIMIT_MAX` | `60` | requêtes par minute et par IP sur les routes `/series` |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | absents | paiement Stripe (mode TEST) ; absents = routes `/billing/*` en 503 `PAYMENTS_DISABLED`. Une clé `sk_live_` est refusée au démarrage sans `STRIPE_ALLOW_LIVE=true` |
@@ -229,6 +232,19 @@ Chaque étape est une interface (`BubbleDetector`, `OcrEngine`, `Translator`, `C
   Un modèle inconnu lève une erreur explicite, sauf surcharge `ANTHROPIC_PRICE_INPUT_USD_PER_MTOK` / `ANTHROPIC_PRICE_OUTPUT_USD_PER_MTOK`.
   Voir `docs/costs.md` (recalcul de l'essai réel et estimation Haiku).
 
+  **Routage par palier de langue (carte 266)** : `createPipeline({ targetLang, modelRouting })` choisit le modèle selon le palier
+  de la langue cible (`packages/shared/src/languages.ts`) : `recommended` (fr, en) → `ANTHROPIC_MODEL_RECOMMENDED`
+  (défaut `claude-sonnet-5-5`), `beta` → `ANTHROPIC_MODEL_BETA` (défaut `claude-haiku-5-5`), pour la vision ET la traduction ;
+  `parseModelRouting(env)` (zod) rejette un modèle absent de `MODEL_PRICES_USD` (sauf surcharge de tarif). Le journal des coûts
+  enregistre le modèle réellement appelé. Mode coût minimal du palier bêta uniquement (les requêtes Sonnet restent inchangées) :
+  `output_config: { effort: 'low' }` (`ANTHROPIC_EFFORT_BETA`) ; aucun `temperature` ni `budget_tokens` (Haiku 5.5 n'accepte que
+  thinking adaptatif et effort) ; `max_tokens` de la traduction = 200 + 150 × nombre de bulles (borné à 4096) ; celui de la vision
+  reste à 4096 (le nombre de bulles n'est pas connu avant l'appel, un JSON tronqué serait invalide) ; `cache_control: ephemeral`
+  sur le prompt système seulement s'il dépasse le minimum cacheable (4096 tokens estimés pour Haiku) : les prompts actuels (~600 à
+  900 tokens) sont en dessous, donc il n'est pas envoyé aujourd'hui (le fournisseur l'ignorerait). TODO : réduire l'image envoyée à la
+  vision au-delà d'un côté long max (ex. 1568 px) ; `sharp` n'est pas une dépendance du pipeline (seulement transitive via Astro),
+  donc non ajouté ici ; les coordonnées étant normalisées (0..1), le redimensionnement n'affecte pas le résultat.
+
 `processChapter(pages, { targetLang })` traite les pages dans l'ordre et transmet les pages déjà traduites comme contexte ;
 `SeriesMemory` est un hook optionnel (implémenté par `SeriesMemoryService` de `@manga/series-memory`, voir plus bas). Le sens de lecture suit la langue
 (ja : droite→gauche ; ko, zh, en : gauche→droite ; surchargeable via `readingDirections`).
@@ -250,7 +266,7 @@ npm run pipeline:snapshot -w @manga/pipeline            # fake -> fixtures/resul
 ```
 `TARGET_LANG=en` pour traduire vers l'anglais. Le mode réel s'active dès qu'une clé est présente dans
 l'environnement (`ANTHROPIC_API_KEY`, repli `CLAUDE_API_KEY`) ; la clé n'est jamais écrite ni journalisée.
-Options (après `--`) : `--pages page-01-ja,page-04-en` (sous-ensemble), `--model <id>`,
+Options (après `--`) : `--pages page-01-ja,page-04-en` (sous-ensemble), `--target <langue>` (défaut `fr`, repli `TARGET_LANG` ; le palier de la langue choisit le modèle), `--dry-run` (affiche palier, modèle, effort et estimation, sans réseau ni clé), `--model <id>` (force le modèle),
 `--max-cost-microeur <n>` (arrêt avant chaque page si le coût cumulé dépasse le plafond), `--base-url <url>`
 (force l'API, par ex. si `ANTHROPIC_BASE_URL` est défini ailleurs), `--api-key-from-proxy` (clé factice : le proxy
 de l'environnement injecte la vraie). Les relances du SDK sont désactivées (`maxRetries: 0`).
@@ -261,6 +277,11 @@ Essai réel avec plafond de coût (1 EUR = 1 000 000 micro-EUR) :
 ANTHROPIC_API_KEY=... npm run pipeline:snapshot -w @manga/pipeline -- \
   --base-url https://api.anthropic.com --max-cost-microeur 200000
 # -> fixtures/results/anthropic-fr.json
+
+# langue bêta (Haiku, coût minimal), 1 page, plafond 0,05 EUR :
+ANTHROPIC_API_KEY=... npm run pipeline:snapshot -w @manga/pipeline -- \
+  --base-url https://api.anthropic.com --target es --pages page-01-ja --max-cost-microeur 50000
+# -> fixtures/results/anthropic-es.json (champ `models`)
 ```
 Le fichier de résultats contient, par page : bulles détectées, texte OCR vs attendu (similarité 0..1), traductions,
 tokens entrée/sortie et coût en micro-EUR, puis les totaux. Le fichier `anthropic-fr.json` enregistré date de l'ancien tarif provisoire
@@ -284,7 +305,7 @@ ANTHROPIC_API_KEY=... npm run memory-trial -w @manga/memory-trial -- --base-url 
 
 La clé vient uniquement de l'environnement (`ANTHROPIC_API_KEY`, repli `CLAUDE_API_KEY`, ou `--api-key-from-proxy` comme
 `pipeline:snapshot`) ; elle n'est jamais écrite ni journalisée, ni dans le JSON. Options : `--model <id>` (défaut :
-modèle des adaptateurs), `--base-url <url>`, `--max-cost-microeur <n>` (<= 1 000 000), `--out <fichier>`, `--dry-run`.
+modèle du palier de `--target`), `--target <langue>` (défaut `fr` ; en langue bêta le verdict de glossaire est « non » : le glossaire verrouillé n'est défini qu'en français), `--base-url <url>`, `--max-cost-microeur <n>` (<= 1 000 000), `--out <fichier>`, `--dry-run`.
 
 Plafond de coût : le script abandonne avant tout appel si l'estimation de l'essai dépasse le plafond, abandonne avant
 chaque appel dont le pire coût (entrée estimée + `max_tokens`) ferait dépasser le cumul, et s'arrête dès que le cumul réel

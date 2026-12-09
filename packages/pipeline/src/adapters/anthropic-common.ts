@@ -14,10 +14,19 @@ export type ContentBlockParam =
   | { type: 'text'; text: string }
   | { type: 'image'; source: { type: 'base64'; media_type: ImageMediaType; data: string } };
 
+/** Bloc système avec point de cache (cache_control éphémère). */
+export interface SystemBlock {
+  type: 'text';
+  text: string;
+  cache_control?: { type: 'ephemeral' };
+}
+
 export interface MessageParams {
   model: string;
   max_tokens: number;
-  system: string;
+  system: string | SystemBlock[];
+  /** Effort de raisonnement (Haiku 5.5 : uniquement thinking adaptatif + effort, jamais budget_tokens ni temperature). */
+  output_config?: { effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' };
   messages: Array<{ role: 'user' | 'assistant'; content: string | ContentBlockParam[] }>;
 }
 
@@ -84,9 +93,34 @@ export function requestOptions(signal: AbortSignal | undefined): { signal?: Abor
   return signal ? { signal } : {};
 }
 
+/**
+ * Minimum cacheable (tokens) du prompt système pour la famille Haiku 5.x : 4096 (valeur prudente ; en dessous, le
+ * fournisseur ignore silencieusement `cache_control`, donc on ne l'envoie pas).
+ */
+export const HAIKU_MIN_CACHEABLE_TOKENS = 4096;
+
+/** Estimation grossière (≈ 3 caractères par token, prudente pour le français et le CJK). */
+export const estimateTokens = (text: string): number => Math.ceil(text.length / 3);
+
+/**
+ * Prompt système en mode coût minimal : `cache_control` ephemeral SEULEMENT s'il dépasse le minimum cacheable.
+ * Hors mode lean, la chaîne est renvoyée telle quelle (requête inchangée).
+ */
+export function systemFor(text: string, lean: LeanOptions | undefined): string | SystemBlock[] {
+  if (!lean || estimateTokens(text) < lean.minCacheableTokens) return text;
+  return [{ type: 'text', text, cache_control: { type: 'ephemeral' } }];
+}
+
+/** Mode « coût minimal » (langues bêta). Absent = requêtes historiques inchangées. */
+export interface LeanOptions {
+  effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  minCacheableTokens: number;
+}
+
 export interface AnthropicAdapterOptions {
   client: MessagesClient;
   model?: string;
+  lean?: LeanOptions;
   pricing?: Pricing;
   onCost?: OnCost;
 }

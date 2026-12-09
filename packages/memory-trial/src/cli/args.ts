@@ -1,8 +1,11 @@
 import { parseArgs } from 'node:util';
+import { isTargetLanguage, type TargetLanguageCode } from '@manga/pipeline';
 import { DEFAULT_MAX_COST_MICROEUR } from '../guard.js';
 
 export interface CliOptions {
   model?: string;
+  /** Langue cible (défaut fr). */
+  target: TargetLanguageCode;
   baseUrl?: string;
   maxCostMicroEur: number;
   apiKeyFromProxy: boolean;
@@ -15,6 +18,7 @@ export function parseCliArgs(argv: string[]): CliOptions {
     args: argv,
     options: {
       model: { type: 'string' },
+      target: { type: 'string' },
       'base-url': { type: 'string' },
       'max-cost-microeur': { type: 'string' },
       'api-key-from-proxy': { type: 'boolean', default: false },
@@ -30,7 +34,10 @@ export function parseCliArgs(argv: string[]): CliOptions {
       throw new RangeError(`--max-cost-microeur doit être un entier entre 0 et ${DEFAULT_MAX_COST_MICROEUR}`);
     }
   }
+  const target = values.target ?? 'fr';
+  if (!isTargetLanguage(target)) throw new RangeError(`--target : langue cible non supportée « ${target} »`);
   return {
+    target,
     ...(values.model ? { model: values.model } : {}),
     ...(values['base-url'] ? { baseUrl: values['base-url'] } : {}),
     maxCostMicroEur: max,

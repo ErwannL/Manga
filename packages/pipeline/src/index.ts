@@ -3,6 +3,7 @@ export * from './langs.js';
 export * from './reading-order.js';
 export * from './pipeline.js';
 export * from './factory.js';
+export * from './models.js';
 export * from './adapters/fake.js';
 export * from './adapters/noop.js';
 export * from './adapters/anthropic-common.js';

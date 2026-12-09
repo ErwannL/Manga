@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
-import { DEFAULT_MODEL, resolvePricing, type MessagesClient } from '@manga/pipeline';
+import { parseModelRouting, resolvePricing, selectModel, type MessagesClient } from '@manga/pipeline';
 import { estimateRun, loadTrialChapters, runMemoryTrial } from '../trial.js';
 import { parseCliArgs, resolveApiKey, type CliOptions } from './args.js';
 
@@ -16,7 +16,9 @@ try {
   process.exit(2);
 }
 
-const model = options.model ?? DEFAULT_MODEL;
+const routing = parseModelRouting(process.env);
+const selection = selectModel(options.target, routing);
+const model = options.model ?? selection.model;
 const pricing = resolvePricing(model);
 
 if (options.dryRun) {
@@ -26,7 +28,7 @@ if (options.dryRun) {
     pricing,
   );
   console.log(
-    `Estimation (${model}) : ${e.calls} appels, ~${e.inputTokens} tokens entrée / ~${e.outputTokens} sortie, ~${e.costMicroEur} micro-EUR (plafond ${options.maxCostMicroEur})`,
+    `Estimation (cible ${options.target}, palier ${selection.tier}, modèle ${model}${selection.effort ? `, effort ${selection.effort}` : ''}) : ${e.calls} appels, ~${e.inputTokens} tokens entrée / ~${e.outputTokens} sortie, ~${e.costMicroEur} micro-EUR (plafond ${options.maxCostMicroEur})`,
   );
   process.exit(0);
 }
@@ -51,6 +53,8 @@ const report = await runMemoryTrial({
   resultsFile,
   client,
   model,
+  targetLang: options.target,
+  modelRouting: routing,
   maxCostMicroEur: options.maxCostMicroEur,
   secrets: [apiKey],
 });

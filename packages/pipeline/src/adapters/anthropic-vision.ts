@@ -7,6 +7,7 @@ import {
   PipelineOutputError,
   parseJsonResponse,
   reportCost,
+  systemFor,
   requestOptions,
   type AnthropicAdapterOptions,
   type Pricing,
@@ -74,8 +75,10 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
     const response = await this.options.client.messages.create(
       {
         model: this.model,
+        // Nombre de bulles inconnu avant l'appel : max_tokens reste à 4096 (un JSON tronqué serait invalide).
         max_tokens: 4096,
-        system: SYSTEM_PROMPT,
+        system: systemFor(SYSTEM_PROMPT, this.options.lean),
+        ...(this.options.lean ? { output_config: { effort: this.options.lean.effort } } : {}),
         messages: [
           {
             role: 'user',

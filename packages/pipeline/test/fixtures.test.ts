@@ -162,7 +162,7 @@ describe('snapshot avec client simulé (aucun appel réseau)', () => {
     return {
       messages: {
         create(params: MessageParams): Promise<MessageResponse> {
-          const wantsDetection = params.system.toLowerCase().includes('bulle') && !params.system.toLowerCase().includes('traduct');
+          const wantsDetection = typeof params.system === 'string' && params.system.toLowerCase().includes('bulle') && !params.system.toLowerCase().includes('traduct');
           void wantsDetection;
           throw new Error('non utilisé');
         },

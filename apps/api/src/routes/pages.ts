@@ -188,6 +188,8 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       try {
         const pipeline = app.createPipeline({
           anthropicApiKey: apiKey,
+          targetLang,
+          modelRouting: app.appConfig.models,
           // Un échec de journalisation ne doit pas perdre le résultat d'un appel fournisseur déjà facturé.
           // Choix : le coût d'un appel fournisseur qui a abouti est journalisé même si la requête est
           // annulée ensuite (le fournisseur l'a facturé) ; un appel interrompu n'en rapporte aucun.

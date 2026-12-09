@@ -18,7 +18,7 @@ const MAX_IMAGE_TOKENS = 1600;
 
 /** Estimation prudente des tokens d'entrée : 1 token par caractère de texte (CJK) + ~ w*h/750 par image. */
 export function estimateInputTokens(params: MessageParams): number {
-  let tokens = params.system.length;
+  let tokens = typeof params.system === 'string' ? params.system.length : params.system.reduce((n, b) => n + b.text.length, 0);
   for (const m of params.messages) {
     if (typeof m.content === 'string') {
       tokens += m.content.length;

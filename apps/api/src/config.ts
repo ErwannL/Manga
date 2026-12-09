@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isSslEnforced } from './db/connection.js';
 import { CREDIT_PACKS } from '@manga/shared';
+import { modelRoutingEnvSchema, parseModelRouting, type ModelRouting } from '@manga/pipeline';
 
 const PRICE_ID = /^price_[A-Za-z0-9_]+$/;
 const PRICE_ID_MSG = 'identifiant de prix attendu : price_…';
@@ -43,6 +44,8 @@ const envSchema = z
         ),
       ),
     ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    /** Routage par palier de langue (carte 266) ; le modèle doit figurer dans la table de tarifs (vérifié par parseModelRouting). */
+    ...modelRoutingEnvSchema.shape,
     PIPELINE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(90_000),
     SERIES_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
     TERMS_VERSION: z.string().min(1).default('2026-12'),
@@ -138,6 +141,8 @@ export interface AppConfig {
   /** Clé du pipeline réel ; absente = pipeline factice. Serveur uniquement. */
   anthropicApiKey: string | undefined;
   pipelineTimeoutMs: number;
+  /** Modèles IA par palier de langue (recommandées / bêta) et effort du palier bêta. */
+  models: ModelRouting;
   /** Requêtes par minute et par IP sur les routes /series. */
   seriesRateLimitMax: number;
   extensionOrigins: string[];
@@ -164,6 +169,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Configuration invalide : ${details}`);
   }
   const e = parsed.data;
+  // Modèle sans tarif : erreur au démarrage (le journal des coûts ne saurait pas le facturer).
+  const models = parseModelRouting(cleaned);
   const creditPrices: Record<string, string> = {};
   for (const pack of CREDIT_PACKS) {
     const name = creditPriceEnvName(pack.id);
@@ -187,6 +194,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     termsVersion: e.TERMS_VERSION,
     anthropicApiKey: e.ANTHROPIC_API_KEY,
     pipelineTimeoutMs: e.PIPELINE_TIMEOUT_MS,
+    models,
     seriesRateLimitMax: e.SERIES_RATE_LIMIT_MAX,
     extensionOrigins: e.EXTENSION_ORIGINS,
     siteOrigins: e.SITE_ORIGINS,
