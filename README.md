@@ -421,6 +421,34 @@ Tarifs : les plans et packs sont lus dans `@manga/shared` ; tous les prix affich
 
 Déploiement de production (Vercel) : voir la section « Déploiement » en fin de document. Déploiement générique : publier le contenu de `apps/site/dist` sur n'importe quel hébergement statique (chaque page est un `<dossier>/index.html`, `404.html` à la racine pour la page d'erreur). Aucune configuration propre à un hébergeur. Pour proposer le zip de l'extension, construire `apps/extension` (`npm run build -w @manga/extension`), zipper `apps/extension/dist` et le déposer en `dist/downloads/manga-extension.zip` (ou pointer `PUBLIC_EXTENSION_ZIP_URL`). L'API doit autoriser l'origine du site en CORS avec credentials et un cookie utilisable depuis cette origine (site et API sur le même domaine enregistrable, le cookie de session étant `sameSite: strict`).
 
+## PWA mobile (prototype, `apps/mobile`, `@manga/mobile`)
+
+Prototype d'application web installable (carte 263, option A de [l'étude mobile](docs/etude-application-mobile.md)) : [Vite](https://vite.dev) + TypeScript strict, sans framework. Connexion avec le compte existant (`POST /auth/token`, jeton Bearer), choix d'une image dans la galerie ou à l'appareil photo (`<input type="file" accept="image/*">`), envoi à `POST /pages/translate` (mêmes quotas, crédits et journal des coûts que l'extension), traduction superposée à l'image, langue cible lue sur `GET /me/preferences`. Mention affichée avant tout envoi : « uniquement des images que vous avez le droit de traiter ». Aucune publication sur un store.
+
+```bash
+cp apps/mobile/.env.example apps/mobile/.env   # VITE_API_URL
+npm install
+npm run dev -w @manga/mobile       # http://localhost:5173 (service worker inactif en développement)
+npm run build -w @manga/mobile     # apps/mobile/dist (statique, hébergeable partout)
+npm run preview -w @manga/mobile   # sert dist/ sur http://127.0.0.1:4322
+npm test -w @manga/mobile          # unitaires (logique, session, service worker)
+npm run e2e -w @manga/mobile       # build + Playwright (Pixel 7 et iPhone 14 émulés, API simulée, axe-core)
+```
+
+| Variable (build) | Défaut | Rôle |
+|---|---|---|
+| `VITE_API_URL` | `http://localhost:3000` | URL de l'API (https obligatoire hors localhost). Publique, embarquée dans le JS et dans la CSP (`connect-src`). Aucun secret : les clés IA restent côté serveur. |
+
+Points à connaître :
+
+- **CORS** : ajouter l'origine de la PWA (`https://<hôte>`, sans chemin) à `SITE_ORIGINS` de l'API. L'authentification par jeton Bearer ne dépend pas du cookie `sameSite=strict` : la PWA peut être sur un autre domaine que l'API.
+- **Réutilisation** : le client d'API, la réduction avant envoi (côté long <= 1568 px, PNG ou WebP), le calcul de disposition et le rendu de l'overlay (`@manga/lettering` via `renderLayer`) sont importés tels quels de `apps/extension/src` (modules sans dépendance à `chrome.*`). Seuls l'écran, le service worker et la rastérisation (`OffscreenCanvas`) sont propres à la PWA.
+- **Service worker** (`sw.js`, généré au build) : ne met en cache que la coquille de l'application (HTML, JS, CSS, polices, icônes, manifeste). Les images choisies restent en mémoire (URL `blob:`), les réponses de l'API ne sont jamais stockées, aucune page n'est hébergée.
+- **Session** : jeton et e-mail dans `sessionStorage` (effacés à la fermeture) ; « Se déconnecter » appelle `POST /auth/logout`.
+- **HEIC** (photos d'iPhone) : converties en JPEG via le décodeur du navigateur avant envoi.
+- **Limites du prototype** : pas de Web Share Target, pas d'export PNG, pas de mémoire de série ni de choix de chapitre, pas de changement de langue cible (à faire sur le compte). Le projet iPhone des e2e est une émulation Chromium, pas du WebKit réel : à valider sur un vrai iPhone avant toute décision.
+- Icônes : `npm run icons -w @manga/mobile` régénère `public/icon-192.png` et `icon-512.png`.
+
 ## Déploiement
 
 Architecture de production (régions UE) : **Neon** (Postgres managé, Francfort) ← **Render** (API Fastify, Francfort) ← **Vercel** (site statique) et extension navigateur. Chaque service se connecte lui-même au dépôt GitHub depuis son tableau de bord : **aucun workflow GitHub Actions ne déploie** (la CI reste lint, tests, build). Les secrets ne sont jamais committés : ils se saisissent dans les tableaux de bord.
