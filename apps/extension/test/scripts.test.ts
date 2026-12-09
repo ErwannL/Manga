@@ -56,7 +56,7 @@ describe('langRenderOptions / isRtlLang', () => {
   it('rtl pour arabe, hébreu, persan, ourdou seulement (indicateur de languages.ts)', () => {
     const rtl = TARGET_LANGUAGES.filter((l) => 'rtl' in l).map((l) => l.code);
     expect(rtl.sort()).toEqual(['ar', 'fa', 'he', 'ur']);
-    for (const { code } of TARGET_LANGUAGES) expect(isRtlLang(code)).toBe(rtl.includes(code));
+    for (const { code } of TARGET_LANGUAGES) expect(isRtlLang(code)).toBe((rtl as readonly string[]).includes(code));
     expect(isRtlLang(undefined)).toBe(false);
   });
 

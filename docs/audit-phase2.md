@@ -12,7 +12,7 @@ Méthode : lecture du code et des tests, `grep` ciblés, calcul des contrastes �
 | Important | **7** |
 | Mineur | **11** |
 
-Aucun défaut bloquant n'a été trouvé : aucun secret, aucun site de scans ciblé, permissions minimales, cache partagé réellement inactif par défaut, langue cible validée côté serveur, polices OFL livrées avec leur licence. En conséquence **aucun correctif de code n'a été fait** (règle de la carte : on ne corrige que le bloquant). Les points importants concernent (a) la qualité de rendu des langues non latines, (b) des données locales (corrections de l'éditeur) hors du périmètre du bouton « Vider le cache », (c) la robustesse du traducteur, (d) l'invalidation du cache avec une série, (e) le contraste du focus du site.
+Aucun défaut bloquant n'a été trouvé : aucun secret, aucun site de scans ciblé, permissions minimales, cache partagé réellement inactif par défaut, langue cible validée côté serveur, polices OFL livrées avec leur licence. En conséquence **aucun correctif de code n'a été fait lors de l'audit** (règle de la carte : on ne corrige que le bloquant) ; les correctifs postérieurs (cartes 274 et 280) sont listés en section 4. Les points importants concernent (a) la qualité de rendu des langues non latines, (b) des données locales (corrections de l'éditeur) hors du périmètre du bouton « Vider le cache », (c) la robustesse du traducteur, (d) l'invalidation du cache avec une série, (e) le contraste du focus du site.
 
 ## 2. Constats
 
