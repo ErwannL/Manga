@@ -1,20 +1,24 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 import {
   DELETED_USER_LABEL,
+  MAX_BUBBLES_PER_PAGE,
   MAX_PAGE_INDEX,
   actionAllowedForRole,
   canEditBubbles,
+  canReviewBubbles,
   commentInputSchema,
   inviteMemberInputSchema,
   nextStatus,
+  putBubbleReviewInputSchema,
   requestChangesInputSchema,
   savePageInputSchema,
   submitInputSchema,
 } from '@manga/shared';
-import type { HistoryEvent, PageAction, SeriesMember, SeriesRole, WorkBubble, WorkPage } from '@manga/shared';
+import type { BubbleReview, HistoryEvent, PageAction, SeriesMember, SeriesRole, WorkBubble, WorkPage } from '@manga/shared';
 import { AppError } from '../errors.js';
-import type { HistoryRecord, NewHistoryEvent, WorkPageRecord } from '../repositories/types.js';
+import type { BubbleReviewRecord, HistoryRecord, NewHistoryEvent, WorkPageRecord } from '../repositories/types.js';
 
 /** Plafonds (anti-abus). */
 export const MAX_MEMBERS_PER_SERIES = 50;
@@ -68,6 +72,19 @@ export const toHistoryDto = (e: HistoryRecord): HistoryEvent => ({
   comment: e.comment,
 });
 
+/** Empreinte d'un texte de bulle : SHA-256 (UTF-8) hexadécimal ; le client calcule la même (client-core). */
+export const hashBubbleText = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+
+/** Revue d'une bulle de la page ; `stale` : le texte courant n'a plus l'empreinte relue. */
+export const toBubbleReviewDto = (r: BubbleReviewRecord, page: WorkPageRecord): BubbleReview => ({
+  bubbleIndex: r.bubbleIndex,
+  status: r.status,
+  textHash: r.textHash,
+  reviewerId: r.reviewerId,
+  updatedAt: r.updatedAt.toISOString(),
+  stale: page.bubbles[r.bubbleIndex] === undefined || hashBubbleText(page.bubbles[r.bubbleIndex]?.translatedText ?? '') !== r.textHash,
+});
+
 const stale = (): AppError =>
   new AppError(409, 'STALE_PAGE', 'La page a été modifiée entre-temps : rechargez-la avant de réessayer');
 const conflict =(message: string): AppError => new AppError(409, 'CONFLICT', message);
@@ -118,6 +135,7 @@ export function registerWorkflowRoutes(app: FastifyInstance): void {
     const { seriesId, role } = await app.services.access.require(userId, rawId, level);
     return { userId, seriesId, role };
   }
+  const reviewParams = z.object({ id: z.string().uuid(), index: z.coerce.number().int().min(0).max(MAX_BUBBLES_PER_PAGE - 1) });
   const parseOr404 = <T>(schema: z.ZodType<T>, value: unknown): T => {
     const parsed = schema.safeParse(value);
     if (!parsed.success) throw notFound();
@@ -254,6 +272,10 @@ export function registerWorkflowRoutes(app: FastifyInstance): void {
             fromStatus: page.status, toStatus: to, comment: input.comment ?? null,
           },
         ],
+        // Approuver la page valide toutes ses bulles (même transaction que la transition).
+        ...(action === 'approve'
+          ? { validateAll: { reviewerId: userId, textHashes: page.bubbles.map((b) => hashBubbleText(b.translatedText)) } }
+          : {}),
         now: new Date(),
       });
       if (!updated) throw stale();
@@ -283,6 +305,51 @@ export function registerWorkflowRoutes(app: FastifyInstance): void {
       new Date(),
     );
     return reply.status(201).send({ event: toHistoryDto(event) });
+  });
+
+  // --- Validation par bulle -------------------------------------------------------------------
+
+  /** Page de travail par identifiant, puis rôle de l'utilisateur sur sa série : 404 pour un non-membre ou une page inconnue. */
+  async function pageAccess(request: { user: { id: string } | null; params: unknown }) {
+    const userId = userIdOf(request);
+    const { id, index } = parseOr404(reviewParams.partial({ index: true }), request.params);
+    const page = await store.workflow.getPageById(id);
+    if (!page) throw notFound();
+    const role = await app.services.access.roleOf(userId, page.seriesId);
+    if (!role) throw notFound();
+    return { userId, role, page, index };
+  }
+
+  app.get('/work-pages/:id/bubble-reviews', opts, async (request) => {
+    const { role, page } = await pageAccess(request);
+    const reviews = await store.bubbleReviews.list(page.id);
+    return { role, reviews: reviews.filter((r) => r.bubbleIndex < page.bubbles.length).map((r) => toBubbleReviewDto(r, page)) };
+  });
+
+  app.put('/work-pages/:id/bubbles/:index/review', opts, async (request) => {
+    const { userId, role, page } = await pageAccess(request);
+    if (!canReviewBubbles(role)) throw forbidden('Seuls le propriétaire et le correcteur peuvent relire une bulle');
+    const { index } = parseOr404(reviewParams, request.params);
+    const input = putBubbleReviewInputSchema.parse(request.body);
+    const bubble = page.bubbles[index];
+    if (!bubble) throw new AppError(400, 'INVALID_BUBBLE', 'Bulle inexistante');
+    // La revue porte sur le texte enregistré sur le serveur : un texte différent a changé depuis la lecture.
+    if (hashBubbleText(bubble.translatedText) !== input.textHash) {
+      throw new AppError(409, 'STALE_BUBBLE', 'Le texte de la bulle a changé : rechargez la page avant de la relire');
+    }
+    const record = await store.bubbleReviews.upsert({
+      workPageId: page.id, bubbleIndex: index, status: input.status, textHash: input.textHash, reviewerId: userId, updatedAt: new Date(),
+    });
+    return { role, review: toBubbleReviewDto(record, page) };
+  });
+
+  // Retire la revue d'une bulle (annuler une validation) ; idempotent.
+  app.delete('/work-pages/:id/bubbles/:index/review', opts, async (request, reply) => {
+    const { role, page } = await pageAccess(request);
+    if (!canReviewBubbles(role)) throw forbidden('Seuls le propriétaire et le correcteur peuvent relire une bulle');
+    const { index } = parseOr404(reviewParams, request.params);
+    await store.bubbleReviews.remove(page.id, index);
+    return reply.status(204).send();
   });
 
   // --- Historique (lecture seule : aucune route de modification ou de suppression) -------------

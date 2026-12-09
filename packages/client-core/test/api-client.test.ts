@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiClient, ApiError } from '../src/api-client.js';
+import { ApiClient, ApiError, hashBubbleText } from '../src/api-client.js';
 import { DEFAULT_API_URL, hostPermissionPattern, normalizeApiUrl } from '../src/api-url.js';
 
 const quota = {
@@ -96,6 +96,48 @@ describe('ApiClient', () => {
     expect(JSON.parse(init.body as string)).toEqual({ text: 'Trop littéral', bubbleIndex: 1 });
     await client.commentWorkPage('s', 'c 1', 2, 'Général');
     expect(JSON.parse((fetchMock.mock.calls[1] as [string, RequestInit])[1].body as string)).toEqual({ text: 'Général' });
+  });
+
+  it('hashBubbleText : SHA-256 hexadécimal de l\'UTF-8 (vecteurs connus)', async () => {
+    expect(await hashBubbleText('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(await hashBubbleText('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+    expect(await hashBubbleText('é')).toHaveLength(64);
+  });
+
+  it('bubbleReviews : GET /work-pages/:id/bubble-reviews, réponse validée', async () => {
+    const review = { bubbleIndex: 0, status: 'validated', textHash: 'a'.repeat(64), reviewerId: null, updatedAt: '2026-12-09T10:00:00.000Z', stale: true };
+    const fetchMock = vi.fn().mockResolvedValue(json(200, { role: 'proofreader', reviews: [review] }));
+    const client = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock });
+    expect(await client.bubbleReviews('p 1')).toEqual([review]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://x.test/work-pages/p%201/bubble-reviews');
+    expect(init.method).toBe('GET');
+    const bad = new ApiClient({ baseUrl: 'http://x.test', fetch: vi.fn().mockResolvedValue(json(200, { role: 'owner', reviews: [{ bubbleIndex: 0 }] })) });
+    await expect(bad.bubbleReviews('p')).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+  });
+
+  it('reviewBubble : PUT avec statut et empreinte du texte ; 409 STALE_BUBBLE et 403 deviennent des ApiError', async () => {
+    const review = { bubbleIndex: 2, status: 'changes_requested', textHash: await hashBubbleText('Salut'), reviewerId: null, updatedAt: '2026-12-09T10:00:00.000Z', stale: false };
+    const fetchMock = vi.fn().mockResolvedValue(json(200, { role: 'owner', review }));
+    const client = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock });
+    expect(await client.reviewBubble('p1', 2, 'changes_requested', 'Salut')).toEqual(review);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://x.test/work-pages/p1/bubbles/2/review');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ status: 'changes_requested', textHash: review.textHash });
+    const stale = new ApiClient({ baseUrl: 'http://x.test', fetch: vi.fn().mockResolvedValue(json(409, { error: 'STALE_BUBBLE', message: 'périmé' })) });
+    await expect(stale.reviewBubble('p1', 0, 'validated', 'x')).rejects.toMatchObject({ status: 409, code: 'STALE_BUBBLE' });
+    const denied = new ApiClient({ baseUrl: 'http://x.test', fetch: vi.fn().mockResolvedValue(json(403, { error: 'FORBIDDEN', message: 'non' })) });
+    await expect(denied.reviewBubble('p1', 0, 'validated', 'x')).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('clearBubbleReview : DELETE sans corps, réponse 204', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock }).clearBubbleReview('p1', 3)).resolves.toBeUndefined();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://x.test/work-pages/p1/bubbles/3/review');
+    expect(init.method).toBe('DELETE');
+    expect(init.body).toBeUndefined();
   });
 
   it('traduit les erreurs HTTP, réseau et les réponses invalides en ApiError', async () => {

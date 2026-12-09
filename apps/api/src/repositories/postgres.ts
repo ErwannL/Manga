@@ -1,11 +1,12 @@
 import pg from 'pg';
-import type { AiCostLog, MemberRole, PageStatus, PlanId, SeriesRole, TargetLanguageCode, WorkBubble } from '@manga/shared';
+import type { AiCostLog, BubbleReviewStatus, MemberRole, PageStatus, PlanId, SeriesRole, TargetLanguageCode, WorkBubble } from '@manga/shared';
 import { PostgresSeriesMemoryStore, type Queryable } from '@manga/series-memory';
 import { poolOptions } from '../db/connection.js';
 import { EmailTakenError } from '../errors.js';
 import type {
   ApiKeyRecord,
   BillingAccountRecord,
+  BubbleReviewRecord,
   ChapterEntry,
   ChapterPageRecord,
   ConsumeSource,
@@ -163,6 +164,24 @@ const toWorkPage = (r: WorkPageRow): WorkPageRecord => ({
   bubbles: r.bubbles,
   createdBy: r.created_by,
   createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+interface BubbleReviewRow {
+  work_page_id: string;
+  bubble_index: number;
+  status: BubbleReviewStatus;
+  text_hash: string;
+  reviewer_id: string | null;
+  updated_at: Date;
+}
+
+const toBubbleReview = (r: BubbleReviewRow): BubbleReviewRecord => ({
+  workPageId: r.work_page_id,
+  bubbleIndex: r.bubble_index,
+  status: r.status,
+  textHash: r.text_hash,
+  reviewerId: r.reviewer_id,
   updatedAt: r.updated_at,
 });
 
@@ -605,6 +624,10 @@ export function createPostgresStore(connectionString: string): Store {
         );
         return rows[0] ? toWorkPage(rows[0]) : undefined;
       },
+      async getPageById(id) {
+        const { rows } = await pool.query<WorkPageRow>('SELECT * FROM work_pages WHERE id = $1', [id]);
+        return rows[0] ? toWorkPage(rows[0]) : undefined;
+      },
       async listPages(seriesId, chapterId) {
         const { rows } = await pool.query<WorkPageRow>(
           'SELECT * FROM work_pages WHERE series_id = $1 AND chapter_id = $2 ORDER BY page_index',
@@ -653,6 +676,16 @@ export function createPostgresStore(connectionString: string): Store {
           }
           const page = toWorkPage(row);
           for (const event of change.events) await insertEvent(client, page, event, change.now);
+          if (change.validateAll && change.validateAll.textHashes.length > 0) {
+            await client.query(
+              `INSERT INTO bubble_reviews (work_page_id, bubble_index, status, text_hash, reviewer_id, updated_at)
+               SELECT $1, t.i - 1, 'validated', t.h, $3, $4 FROM unnest($2::text[]) WITH ORDINALITY AS t(h, i)
+               ON CONFLICT (work_page_id, bubble_index) DO UPDATE
+                 SET status = EXCLUDED.status, text_hash = EXCLUDED.text_hash,
+                     reviewer_id = EXCLUDED.reviewer_id, updated_at = EXCLUDED.updated_at`,
+              [page.id, change.validateAll.textHashes, change.validateAll.reviewerId, change.now],
+            );
+          }
           await client.query('COMMIT');
           return page;
         } catch (err) {
@@ -682,6 +715,45 @@ export function createPostgresStore(connectionString: string): Store {
         // Pages et historique : ON DELETE CASCADE depuis sm_series ; suppression explicite si la série subsiste.
         await pool.query('DELETE FROM work_pages WHERE series_id = $1', [seriesId]);
         await pool.query('DELETE FROM series_members WHERE series_id = $1', [seriesId]);
+      },
+    },
+    bubbleReviews: {
+      async list(workPageId) {
+        const { rows } = await pool.query<BubbleReviewRow>(
+          'SELECT * FROM bubble_reviews WHERE work_page_id = $1 ORDER BY bubble_index',
+          [workPageId],
+        );
+        return rows.map(toBubbleReview);
+      },
+      async upsert(r) {
+        const { rows } = await pool.query<BubbleReviewRow>(
+          `INSERT INTO bubble_reviews (work_page_id, bubble_index, status, text_hash, reviewer_id, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (work_page_id, bubble_index) DO UPDATE
+             SET status = EXCLUDED.status, text_hash = EXCLUDED.text_hash,
+                 reviewer_id = EXCLUDED.reviewer_id, updated_at = EXCLUDED.updated_at
+           RETURNING *`,
+          [r.workPageId, r.bubbleIndex, r.status, r.textHash, r.reviewerId, r.updatedAt],
+        );
+        const row = rows[0];
+        if (!row) throw new Error('upsert bubble review returned no row');
+        return toBubbleReview(row);
+      },
+      async remove(workPageId, bubbleIndex) {
+        const res = await pool.query('DELETE FROM bubble_reviews WHERE work_page_id = $1 AND bubble_index = $2', [workPageId, bubbleIndex]);
+        return res.rowCount === 1;
+      },
+      async listForUser(userId) {
+        const { rows } = await pool.query<BubbleReviewRow>(
+          `SELECT * FROM bubble_reviews
+           WHERE reviewer_id = $1
+              OR work_page_id IN (
+                SELECT id FROM work_pages
+                WHERE created_by = $1 OR series_id IN (SELECT series_id FROM series_owners WHERE user_id = $1))
+           ORDER BY work_page_id, bubble_index`,
+          [userId],
+        );
+        return rows.map(toBubbleReview);
       },
     },
     // Même pool : la mémoire de série partage la connexion (requêtes paramétrées côté package).
