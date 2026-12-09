@@ -384,6 +384,41 @@ test('/en/ : mobile 390 px, pas de défilement horizontal', async ({ page }) => 
   }
 });
 
+test('CTA d’installation de l’en-tête : masqué à 390 px, visible à 1440 px, navigation toujours utilisable', async ({ page }) => {
+  for (const [path, label, nav] of [
+    ['/', 'Installer l’extension', 'Navigation principale'],
+    ['/en/', 'Get the extension', 'Main navigation'],
+  ] as const) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(path);
+    const cta = page.locator('header.site .head-cta');
+    await expect(cta).toHaveText(label);
+    await expect(cta).toBeHidden();
+    const links = page.getByRole('navigation', { name: nav }).getByRole('link');
+    expect(await links.count()).toBeGreaterThan(2);
+    await expect(links.first()).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(cta).toBeVisible();
+  }
+});
+
+test('/en/account : mauvais mot de passe, message d’erreur de l’API en anglais', async ({ page }) => {
+  await page.route('**/me', (route) => route.fulfill({ status: 401, json: { error: 'UNAUTHENTICATED', message: 'x' } }));
+  await page.route('**/auth/login', (route) =>
+    route.fulfill({ status: 401, json: { error: 'INVALID_CREDENTIALS', message: 'Email ou mot de passe incorrect' } }),
+  );
+  await page.goto('/en/account/');
+  await page.locator('#login-form input[type="email"]').fill('a@b.fr');
+  await page.locator('#login-form input[type="password"]').fill('wrong-password-1');
+  await page.locator('#login-form button[type="submit"]').click();
+  await expect(page.locator('#status')).toHaveText('Incorrect email or password.');
+  // Code inconnu : repli sur le message du serveur.
+  await page.unroute('**/auth/login');
+  await page.route('**/auth/login', (route) => route.fulfill({ status: 418, json: { error: 'SOMETHING_NEW', message: 'Message serveur' } }));
+  await page.locator('#login-form button[type="submit"]').click();
+  await expect(page.locator('#status')).toHaveText('Message serveur');
+});
+
 test('/en/account : textes anglais, messages d’état traduits', async ({ page }) => {
   await page.route('**/me', (route) => route.fulfill({ status: 401, json: { error: 'UNAUTHENTICATED', message: 'x' } }));
   await page.route('**/auth/login', (route) => route.abort('failed'));

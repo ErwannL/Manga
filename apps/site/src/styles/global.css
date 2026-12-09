@@ -176,8 +176,9 @@ header.site nav.main { margin-left: auto; }
 header.site nav.lang-switch a { border: 2px solid var(--on-night-muted); border-radius: 999px; padding: 0.2rem 0.85rem; font-size: 0.88rem; }
 header.site nav.lang-switch a::after { display: none; }
 footer.site .legal-note { margin: 0.9rem 0 0; font-size: 0.88rem; }
-.head-cta { margin-left: 0.4rem; }
-@media (max-width: 52rem) { .head-cta { display: none; } header.site nav.main { margin-left: 0; } }
+header.site .head-cta { margin-left: 0.4rem; }
+/* `header.site` relève la spécificité : `.btn { display: inline-block }` (défini plus bas) l'emporterait sinon sur `.head-cta`. */
+@media (max-width: 52rem) { header.site .head-cta { display: none; } header.site nav.main { margin-left: 0; } }
 
 main { min-height: 60vh; position: relative; }
 /* Pages intérieures : une grande feuille crème à cadre d'encre posée sur la nuit. */
