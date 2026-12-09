@@ -1,4 +1,4 @@
-import { sampleBackground, textColorFor } from './background.js';
+import { sampleBubbleBackground, textColorFor } from './background.js';
 import { inset, relToPx } from './geometry.js';
 import { fitText } from './fit.js';
 import type { FitResult } from './fit.js';
@@ -50,12 +50,12 @@ export function planBubble(surface: Surface, bbox: RelBox, options: RenderOption
   const cleanRect = inset(box, margin);
   const padding = options.padding ?? Math.max(2, Math.round(small * 0.06));
   const textRect = inset(cleanRect, padding);
-  // Échantillon : le bord de la zone effacée, donc le fond de la bulle (le texte est au centre).
-  const background = sampleBackground(surface.getPixels(cleanRect), { inset: 0, band: 3 });
+  // Fond : médiane des pixels de la zone effacée (le texte en couvre une minorité), garde-fou sur le bord si la bulle est très chargée.
+  const background = sampleBubbleBackground(surface.getPixels(cleanRect), { rim: { inset: 0, band: 3 } });
   return { cleanRect, textRect, background };
 }
 
-/** Efface le texte d'origine : remplit chaque zone par la couleur de fond dominante de son bord. */
+/** Efface le texte d'origine : remplit chaque zone par la couleur de fond médiane de son intérieur. */
 export function cleanBubbles(surface: Surface, boxes: readonly RelBox[], options: RenderOptions = {}): BubblePlan[] {
   // Tous les échantillons avant tout remplissage, pour que des bulles voisines ne se contaminent pas.
   const plans = boxes.map((b) => planBubble(surface, b, options));

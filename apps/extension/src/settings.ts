@@ -1,5 +1,5 @@
-import { DEFAULT_TARGET_LANGUAGE, isTargetLanguage } from '@manga/shared';
-import type { TargetLanguageCode } from '@manga/shared';
+import { DEFAULT_TARGET_LANGUAGE, isTargetLanguage, READING_MODES } from '@manga/shared';
+import type { ReadingMode, TargetLanguageCode } from '@manga/shared';
 import { DEFAULT_API_URL, normalizeApiUrl } from '@manga/client-core';
 import { DEFAULT_MAX_IMAGE_LONG_SIDE, sanitizeMaxLongSide } from '@manga/client-core';
 
@@ -12,6 +12,8 @@ export interface Settings {
   seriesId?: string | undefined;
   /** Côté long maximal (px) de l'image envoyée à l'API : réduit les tokens image, donc le coût. Défaut 1568. */
   maxImageLongSide: number;
+  /** « Sens de lecture » : `auto` (défaut, déduit de la langue lue et des proportions), `manga` ←, `webtoon` ↓, `comics` →. */
+  readingMode: ReadingMode;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,11 +24,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * non exposé aux content scripts par défaut).
  */
 export async function getSettings(): Promise<Settings> {
-  const raw = (await chrome.storage.local.get(['apiUrl', 'targetLang', 'seriesId', 'maxImageLongSide'])) as {
+  const raw = (await chrome.storage.local.get(['apiUrl', 'targetLang', 'seriesId', 'maxImageLongSide', 'readingMode'])) as {
     apiUrl?: unknown;
     targetLang?: unknown;
     seriesId?: unknown;
     maxImageLongSide?: unknown;
+    readingMode?: unknown;
   };
   let apiUrl = DEFAULT_API_URL;
   if (typeof raw.apiUrl === 'string') {
@@ -38,7 +41,8 @@ export async function getSettings(): Promise<Settings> {
   }
   const seriesId = typeof raw.seriesId === 'string' && UUID.test(raw.seriesId) ? raw.seriesId : undefined;
   const maxImageLongSide = raw.maxImageLongSide === undefined ? DEFAULT_MAX_IMAGE_LONG_SIDE : sanitizeMaxLongSide(raw.maxImageLongSide);
-  return { apiUrl, targetLang: isTargetLanguage(raw.targetLang) ? raw.targetLang : DEFAULT_TARGET_LANGUAGE, seriesId, maxImageLongSide };
+  const readingMode = (READING_MODES as readonly unknown[]).includes(raw.readingMode) ? (raw.readingMode as ReadingMode) : 'auto';
+  return { apiUrl, targetLang: isTargetLanguage(raw.targetLang) ? raw.targetLang : DEFAULT_TARGET_LANGUAGE, seriesId, maxImageLongSide, readingMode };
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {

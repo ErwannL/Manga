@@ -55,6 +55,8 @@ async function translate(msg: TranslateMessage): Promise<TranslateReply> {
       targetLang: settings.targetLang,
       user: email,
       seriesId: settings.seriesId,
+      readingMode: msg.readingMode ?? settings.readingMode,
+      tile: msg.tile,
     });
     return { ok: true, cached: out.cached, result: out.result };
   } catch (e) {

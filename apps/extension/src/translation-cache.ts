@@ -32,6 +32,8 @@ export interface CacheKeyParts {
   user?: string | undefined;
   seriesId?: string | undefined;
   memoryVersion?: string | undefined;
+  /** Sens de lecture explicite (ordre des bulles) : fait partie de la clé ; absent ou `auto` : clé inchangée. */
+  readingMode?: string | undefined;
 }
 
 export interface CacheKey {
@@ -57,7 +59,8 @@ export function base64ToBytes(b64: string): Uint8Array {
 
 export async function buildCacheKey(p: CacheKeyParts): Promise<CacheKey> {
   const [image, user] = await Promise.all([sha256Hex(p.imageBytes), sha256Hex(p.user ?? '')]);
-  const group = await sha256Hex(['v1', image, p.targetLang, user, p.seriesId ?? ''].join('\n'));
+  const mode = p.readingMode && p.readingMode !== 'auto' ? [`mode:${p.readingMode}`] : [];
+  const group = await sha256Hex(['v1', image, p.targetLang, user, p.seriesId ?? '', ...mode].join('\n'));
   const memoryVersion = p.memoryVersion ?? MEMORY_VERSION_FALLBACK;
   return { group, key: await sha256Hex(`${group}\n${memoryVersion}`) };
 }

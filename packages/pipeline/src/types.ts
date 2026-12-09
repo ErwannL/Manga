@@ -1,4 +1,4 @@
-import type { BubbleStyle } from '@manga/shared';
+import type { BubbleStyle, ReadingMode } from '@manga/shared';
 import type { Lang, TargetLanguageCode } from './langs.js';
 
 export type { BubbleStyle };
@@ -15,6 +15,8 @@ export interface Page {
   height: number;
   /** Langue source connue (indice) ; sinon l'OCR la détecte. */
   sourceLang?: Lang;
+  /** Présent quand la page est une tranche d'une bande verticale (webtoon) : le modèle sait que les bords haut/bas peuvent couper une bulle. */
+  tile?: { index: number; count: number };
 }
 
 /** Boîte englobante en pixels, origine en haut à gauche. */
@@ -112,6 +114,8 @@ export interface ChapterContext {
   /** Pages précédentes déjà traduites, de la plus ancienne à la plus récente. */
   previousPages: TranslatedPage[];
   series?: SeriesMemory;
+  /** Sens de lecture demandé (`auto` ou absent : déduit de la langue et des proportions de la page). */
+  readingMode?: ReadingMode;
   /** Annule le traitement en cours : propagé à chaque étape puis jusqu'à l'appel fournisseur. */
   signal?: AbortSignal;
 }
@@ -183,6 +187,6 @@ export interface TranslationPipeline {
   /** Traite les pages dans l'ordre en propageant le contexte du chapitre. */
   processChapter(
     pages: Page[],
-    options: Pick<ChapterContext, 'targetLang' | 'chapterId' | 'series' | 'signal'>,
+    options: Pick<ChapterContext, 'targetLang' | 'chapterId' | 'series' | 'signal' | 'readingMode'>,
   ): Promise<PipelineResult[]>;
 }

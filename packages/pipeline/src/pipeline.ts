@@ -1,5 +1,6 @@
 import type { Lang } from './langs.js';
-import { readingDirectionFor, sortReadingOrder, type ReadingDirection } from './reading-order.js';
+import { directionForMode } from '@manga/shared';
+import { pageReadingDirection, readingDirectionFor, sortReadingOrder, type ReadingDirection } from './reading-order.js';
 import type {
   BubbleDetector,
   ChapterContext,
@@ -67,14 +68,17 @@ export class StagedPipeline implements TranslationPipeline {
     signal?.throwIfAborted();
 
     const detected = await detector.detect(page, stage);
-    let bubbles = sortReadingOrder(detected, readingDirectionFor(hint, dirs));
+    const mode = context.readingMode;
+    let bubbles = sortReadingOrder(detected, pageReadingDirection(page, hint, mode, dirs));
 
     signal?.throwIfAborted();
     let ocrResults = await ocr.recognize(page, bubbles, stage);
     signal?.throwIfAborted();
     // La langue réellement lue peut changer le sens de lecture (ex. page déclarée ja mais en coréen).
     const actual = dominantLang(ocrResults);
-    if (actual !== undefined && readingDirectionFor(actual, dirs) !== readingDirectionFor(hint, dirs)) {
+    // Un sens imposé par l'utilisateur, ou une bande verticale (ttb), ne dépend pas de la langue lue.
+    const langDriven = directionForMode(mode) === undefined && pageReadingDirection(page, hint, mode, dirs) !== 'ttb';
+    if (langDriven && actual !== undefined && readingDirectionFor(actual, dirs) !== readingDirectionFor(hint, dirs)) {
       bubbles = sortReadingOrder(bubbles, readingDirectionFor(actual, dirs));
     }
     const rank = new Map(bubbles.map((b) => [b.id, b.readingOrder]));
@@ -151,7 +155,7 @@ export class StagedPipeline implements TranslationPipeline {
 
   async processChapter(
     pages: Page[],
-    options: Pick<ChapterContext, 'targetLang' | 'chapterId' | 'series' | 'signal'>,
+    options: Pick<ChapterContext, 'targetLang' | 'chapterId' | 'series' | 'signal' | 'readingMode'>,
   ): Promise<PipelineResult[]> {
     const previousPages: TranslatedPage[] = [];
     const results: PipelineResult[] = [];

@@ -98,7 +98,22 @@ export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /** Longueur maximale de la chaîne base64 correspondante. */
 export const MAX_IMAGE_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
 
-export const translatePageRequestSchema = z.object({
+/**
+ * Sens de lecture choisi par l'utilisateur (réglage « Sens de lecture ») : `auto` déduit du format (langue source,
+ * proportions), `manga` droite→gauche puis haut→bas, `webtoon` haut→bas, `comics` gauche→droite puis haut→bas.
+ */
+export const READING_MODES = ['auto', 'manga', 'webtoon', 'comics'] as const;
+export const readingModeSchema = z.enum(READING_MODES);
+export type ReadingMode = z.infer<typeof readingModeSchema>;
+
+/**
+ * Nombre maximal de tranches d'une bande verticale (webtoon) : une bande = au plus ce nombre d'appels, donc de pages
+ * décomptées du quota (1 page par tranche, voir docs/formats.md). PROVISOIRE.
+ */
+export const MAX_STRIP_TILES = 12;
+
+export const translatePageRequestSchema = z
+  .object({
   image: z.object({
     mimeType: z.enum(IMAGE_MIME_TYPES),
     /** Contenu base64 brut (sans préfixe `data:`). */
@@ -123,7 +138,21 @@ export const translatePageRequestSchema = z.object({
     .max(128)
     .regex(/^[\w.:-]+$/, 'identifiant de chapitre invalide')
     .optional(),
-});
+  /** Sens de lecture ; absent = `auto` (déduit de la langue source et des proportions de l'image). */
+  readingMode: readingModeSchema.optional(),
+  /** Rang (0-based) de cette tranche dans une bande verticale découpée par le client ; va avec `tileCount`. */
+  tileIndex: z.number().int().min(0).max(MAX_STRIP_TILES - 1).optional(),
+  /** Nombre total de tranches de la bande (2..MAX_STRIP_TILES) ; chaque tranche est un appel et une page de quota. */
+  tileCount: z.number().int().min(2).max(MAX_STRIP_TILES).optional(),
+  })
+  .refine((v) => (v.tileIndex === undefined) === (v.tileCount === undefined), {
+    message: 'tileIndex et tileCount vont ensemble',
+    path: ['tileCount'],
+  })
+  .refine((v) => v.tileIndex === undefined || v.tileCount === undefined || v.tileIndex < v.tileCount, {
+    message: 'tileIndex doit être inférieur à tileCount',
+    path: ['tileIndex'],
+  });
 export type TranslatePageRequest = z.input<typeof translatePageRequestSchema>;
 
 /** Boîte relative à l'image (0..1, origine en haut à gauche). */

@@ -1,11 +1,16 @@
 import { renderShapedPage } from '@manga/lettering';
 import type { LetterStyle, Pixels, PxRect, Rgb, Shape, ShapedBubbleSpec, ShapedReport, Surface, TextStyle } from '@manga/lettering';
+import { STRIP_ASPECT_THRESHOLD } from '@manga/shared';
 import type { Bubble } from '@manga/shared';
 import { fontStackFor } from './font-stacks.js';
 import { langRenderOptions } from './lang-render.js';
 
-/** Côté maximal de la couche de rendu (pixels) : borne la mémoire pour les très grandes pages. */
+/** Côté maximal de la couche de rendu (pixels) d'une page ordinaire : borne la mémoire pour les très grandes pages. */
 export const MAX_LAYER_SIDE = 2400;
+/** Surface maximale de la couche (pixels) : une bande verticale (webtoon) garde sa résolution au-delà de `MAX_LAYER_SIDE` de haut. */
+export const MAX_LAYER_AREA = MAX_LAYER_SIDE * MAX_LAYER_SIDE;
+/** Plafond absolu du côté long de la couche (limites des canvas des navigateurs). */
+export const MAX_LAYER_LONG_SIDE = 16_000;
 
 const css = (c: Rgb): string => `rgb(${c.r}, ${c.g}, ${c.b})`;
 
@@ -101,6 +106,18 @@ export interface LayerRender {
 }
 
 /**
+ * Échelle de la couche : 1 tant que la surface tient dans `MAX_LAYER_AREA` (une bande 800×6000 reste à sa résolution) ;
+ * une page ordinaire reste bornée à `MAX_LAYER_SIDE` de côté long.
+ */
+export function layerScale(natural: { width: number; height: number }): number {
+  const long = Math.max(natural.width, natural.height, 1);
+  const area = Math.max(1, natural.width * natural.height);
+  const ordinary = natural.height / Math.max(1, natural.width) <= STRIP_ASPECT_THRESHOLD && natural.width / Math.max(1, natural.height) <= STRIP_ASPECT_THRESHOLD;
+  const bySide = ordinary ? MAX_LAYER_SIDE / long : MAX_LAYER_LONG_SIDE / long;
+  return Math.min(1, bySide, Math.sqrt(MAX_LAYER_AREA / area));
+}
+
+/**
  * Rend la couche de l'overlay à la résolution de la page (bornée à `MAX_LAYER_SIDE`) : pour chaque bulle,
  * nettoyage de sa forme à la couleur de fond échantillonnée, puis lettrage de la traduction dans sa forme.
  */
@@ -110,7 +127,7 @@ export function renderLayer(
   bubbles: readonly Bubble[],
   lang?: string,
 ): LayerRender {
-  const scale = Math.min(1, MAX_LAYER_SIDE / Math.max(natural.width, natural.height, 1));
+  const scale = layerScale(natural);
   const width = Math.max(1, Math.round(natural.width * scale));
   const height = Math.max(1, Math.round(natural.height * scale));
 
