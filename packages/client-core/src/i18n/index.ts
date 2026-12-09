@@ -1,4 +1,4 @@
-import { PRODUCT_NAME, createTranslator, resolveLocale } from '@manga/shared';
+import { PRODUCT_NAME, createTranslator, isApiErrorCode, resolveLocale } from '@manga/shared';
 import type { Locale, MessageParams, Translator } from '@manga/shared';
 import { ApiError } from '../api-client.js';
 import { en } from './en.js';
@@ -48,6 +48,8 @@ export function errorText(e: unknown, tr: AppTranslator = frTranslator): string 
   if (e instanceof ApiError) {
     if (e.code === 'NETWORK') return tr.t('err.network');
     if (e.code === 'BAD_RESPONSE') return tr.t('err.badResponse');
+    // Code connu de l'API : message dans la langue de l'interface ; code inconnu : message du serveur (français).
+    if (isApiErrorCode(e.code)) return tr.t(`apiErr.${e.code}`);
     return e.message;
   }
   if (e instanceof Error) return e.message;

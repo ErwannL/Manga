@@ -39,7 +39,8 @@ describe('logique d’affichage', () => {
   it('messages d’erreur', () => {
     expect(describeError(new ApiError(401, 'UNAUTHORIZED', 'x'))).toMatchObject({ unauthorized: true });
     expect(describeError(new ApiError(0, 'NETWORK', 'x')).message).toMatch(/joindre l'API/);
-    expect(describeError(new ApiError(429, 'QUOTA_EXCEEDED', 'Quota épuisé'))).toEqual({ message: 'Quota épuisé', unauthorized: false });
+    expect(describeError(new ApiError(429, 'QUOTA_EXCEEDED', 'Quota épuisé'))).toEqual({ message: expect.stringMatching(/^Quota de pages épuisé/) as string, unauthorized: false });
+    expect(describeError(new ApiError(418, 'NOUVEAU_CODE', 'Message serveur'))).toEqual({ message: 'Message serveur', unauthorized: false });
     expect(describeError(new Error('boom')).unauthorized).toBe(false);
   });
   it('langue et quota', () => {
