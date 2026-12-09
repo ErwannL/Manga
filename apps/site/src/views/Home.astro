@@ -3,6 +3,7 @@
 import Base from '../layouts/Base.astro';
 import Lumi from '../components/Lumi.astro';
 import Heroine from '../components/Heroine.astro';
+import HeroinePhoto from '../components/HeroinePhoto.astro';
 import Petals from '../components/Petals.astro';
 import Scenery from '../components/Scenery.astro';
 import Icon from '../components/Icon.astro';
@@ -62,6 +63,7 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
       </div>
 
       <div class="hero-stage">
+        <HeroinePhoto lang={lang} priority class="hero-photo" />
         <Heroine pose="hero" class="hero-heroine" lang={lang} />
         <Lumi class="hero-lumi" pose="wave" />
       </div>
@@ -246,7 +248,10 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
           </ul>
         </div>
       </div>
-      <div class="lang-art"><Heroine pose="peace" class="peace-heroine" /></div>
+      <div class="lang-art">
+        <HeroinePhoto lang={lang} class="lang-photo" sizes="(min-width: 62rem) 320px, 70vw" />
+        <Heroine pose="peace" class="peace-heroine" />
+      </div>
     </div>
   </section>
 

@@ -25,6 +25,8 @@ export const en: Record<SiteKey, string> = {
     '{brand} helps you translate content you have the right to process. The service does not host or distribute any page or image. No trackers and no advertising cookies on this site.',
   'footer.legalNote': 'Legal documents are available in French',
   'heroine.hello': 'Hello!',
+  'heroine.photo.alt':
+    'Webtoon-style illustration: a smiling young woman with glasses holds out her phone showing a translated comic page, surrounded by books, hearts and the word Lumiraw.',
 
   // --- Page not found ----------------------------------------------------------------------------------
   'notFound.title': 'Page not found',

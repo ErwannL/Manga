@@ -23,6 +23,8 @@ const frDict = {
     '{brand} aide à traduire des contenus que vous avez le droit de traiter. Le service n’héberge ni ne diffuse aucune page ou image. Aucun traceur ni cookie publicitaire sur ce site.',
   'footer.legalNote': 'Documents juridiques en français',
   'heroine.hello': 'Bonjour !',
+  'heroine.photo.alt':
+    'Illustration de style webtoon : une jeune femme à lunettes, souriante, tend son téléphone qui affiche une page de bande dessinée traduite, entourée de livres, de cœurs et du mot Lumiraw.',
 
   // --- Page introuvable --------------------------------------------------------------------------------
   'notFound.title': 'Page introuvable',
