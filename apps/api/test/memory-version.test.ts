@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import type { SeriesMemoryStore } from '@manga/series-memory';
 import { NO_SERIES_MEMORY_VERSION, translatePageResponseSchema } from '@manga/shared';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, postTranslate, register } from './helpers.js';
+import { memoryVersion } from '../src/services/shared-cache.js';
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -50,6 +53,21 @@ describe('memoryVersion', () => {
     expect(v1).not.toBe(v0);
     const t1 = (await postTranslate(app, cookie, { seriesId: id })).json() as { memoryVersion: string };
     expect(t1.memoryVersion).toBe(v1);
+  });
+
+  it('avec série : la version de pipeline (NO_SERIES_MEMORY_VERSION) entre dans l’empreinte, donc la bumper invalide les caches', async () => {
+    const memory = {
+      listCharacters: () => Promise.resolve([]),
+      listGlossary: () => Promise.resolve([]),
+      listExpressions: () => Promise.resolve([]),
+    } as unknown as SeriesMemoryStore;
+    const sha = (o: object) => createHash('sha256').update(JSON.stringify(o)).digest('hex');
+    const body = { characters: [], glossary: [], expressions: [] };
+    const v = await memoryVersion(memory, 's');
+    expect(v).toBe(sha({ pipeline: NO_SERIES_MEMORY_VERSION, ...body }));
+    // Avec une autre version de pipeline (suffixe incrémenté), l'empreinte serait différente.
+    expect(v).not.toBe(sha({ pipeline: 'no-series-memory:v3', ...body }));
+    expect(v).not.toBe(sha(body));
   });
 
   it("refuse l'accès à la série d'un autre (404, rien révélé) et exige une session", async () => {
