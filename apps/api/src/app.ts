@@ -27,6 +27,8 @@ import { registerApiKeyRoutes } from './routes/api-keys.js';
 import { registerV1Routes } from './routes/v1.js';
 import { registerSeriesRoutes } from './routes/series.js';
 import { registerWorkflowRoutes } from './routes/workflow.js';
+import { NoopSharedTranslationStore, NoRightsAgreementProvider, SharedCachePolicy } from './services/shared-cache.js';
+import type { RightsAgreementProvider, SharedCache, SharedTranslationStore } from './services/shared-cache.js';
 
 export type PipelineFactory = (config: PipelineConfig) => TranslationPipeline;
 
@@ -50,6 +52,8 @@ declare module 'fastify' {
     services: Services;
     store: Store;
     appConfig: AppConfig;
+    /** Cache de traductions partagé côté serveur (inactif par défaut : store Noop + politique d'accord de droits). */
+    sharedCache: SharedCache;
     /** Fabrique du pipeline de traduction (injectable en test). */
     createPipeline: PipelineFactory;
     requireAuth: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -66,6 +70,10 @@ export interface BuildAppOptions {
   pipelineFactory?: PipelineFactory;
   /** Remplace le prestataire de paiement (tests : `FakePaymentProvider`). Ignoré sans `config.stripe`. */
   paymentProvider?: PaymentProvider;
+  /** Remplace le store de traductions partagées (défaut : `NoopSharedTranslationStore`, qui ne stocke rien). */
+  sharedTranslationStore?: SharedTranslationStore;
+  /** Source des accords de droits (défaut : aucun accord, donc aucune œuvre autorisée). */
+  rightsAgreements?: RightsAgreementProvider;
   /** Flux de destination des journaux (tests : capture). Active le logger avec redaction des secrets. */
   logStream?: { write(chunk: string): void };
   /** Observe chaque route enregistrée, `/v1` comprise (test de couverture de la documentation OpenAPI). */
@@ -165,6 +173,10 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 
   app.decorate('store', store);
   app.decorate('appConfig', config);
+  app.decorate('sharedCache', {
+    store: opts.sharedTranslationStore ?? new NoopSharedTranslationStore(),
+    policy: new SharedCachePolicy(config.sharedCacheEnabled, opts.rightsAgreements ?? new NoRightsAgreementProvider(), clock),
+  });
   app.decorate('createPipeline', opts.pipelineFactory ?? createPipeline);
   app.decorate('services', {
     auth: new AuthService(store, config.sessionTtlMs, clock),
