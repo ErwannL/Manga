@@ -292,6 +292,89 @@ describe('POST /pages/translate : contexte de chapitre', () => {
   });
 });
 
+describe('POST /pages/translate : résultat partiel', () => {
+  // Traducteur « partiel » : la première bulle est traduite, les autres sont untranslated (texte d'origine).
+  const partialTranslator: Translator = {
+    translate: (req) =>
+      Promise.resolve(
+        req.items.map((i, n) =>
+          n === 0
+            ? { bubbleId: i.bubbleId, text: 'Traduit', targetLang: req.context.targetLang }
+            : { bubbleId: i.bubbleId, text: i.text, targetLang: req.context.targetLang, status: 'untranslated' as const },
+        ),
+      ),
+  };
+  const factory: PipelineFactory = () =>
+    new StagedPipeline({
+      detector: new FakeBubbleDetector(),
+      ocr: new FakeOcrEngine(),
+      translator: partialTranslator,
+      cleaner: new NoopCleaner(),
+      letterer: new NoopLetterer(),
+    });
+
+  it('renvoie status "untranslated" avec le texte d\'origine, sans marquer les bulles traduites', async () => {
+    const app = await appWith(factory);
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(200);
+    const body = translatePageResponseSchema.parse(res.json());
+    expect(body.bubbles.length).toBeGreaterThanOrEqual(2);
+    const [first, ...rest] = body.bubbles;
+    expect(first?.translatedText).toBe('Traduit');
+    expect(first?.status).toBeUndefined();
+    for (const b of rest) {
+      expect(b.status).toBe('untranslated');
+      expect(b.translatedText).toBe(b.sourceText);
+    }
+    expect(body.quota.pagesUsed).toBe(1);
+  });
+
+  async function sharedSetup(pipelineFactory: PipelineFactory) {
+    const store = { get: vi.fn(() => Promise.resolve(undefined)), put: vi.fn(() => Promise.resolve()) };
+    const app = await buildApp({
+      config: testConfig({ sharedCacheEnabled: true }),
+      store: makeStore(),
+      pipelineFactory,
+      sharedTranslationStore: store,
+      rightsAgreements: {
+        listForWork: (workId) =>
+          Promise.resolve([
+            {
+              id: 'ag-1',
+              partnerId: 'p-1',
+              workId,
+              scope: 'translation_cache' as const,
+              startsAt: new Date('2020-01-01T00:00:00Z'),
+              endsAt: new Date('2100-01-01T00:00:00Z'),
+              languages: ['fr'],
+              revokedAt: null,
+            },
+          ]),
+      },
+    });
+    const { cookie } = await register(app);
+    const created = await app.inject({ method: 'POST', url: '/series', headers: { cookie }, payload: { name: 'Œuvre', sourceLang: 'ja' } });
+    const seriesId = created.json<{ series: { id: string } }>().series.id;
+    return { app, cookie, seriesId, store };
+  }
+
+  it('n\'écrit pas dans le cache partagé une page contenant une bulle untranslated', async () => {
+    const { app, cookie, seriesId, store } = await sharedSetup(factory);
+    const res = await postTranslate(app, cookie, { seriesId });
+    expect(res.statusCode).toBe(200);
+    expect(translatePageResponseSchema.parse(res.json()).bubbles.some((b) => b.status === 'untranslated')).toBe(true);
+    expect(store.get).toHaveBeenCalledTimes(1); // le cache était bien actif
+    expect(store.put).not.toHaveBeenCalled();
+  });
+
+  it('témoin : une page entièrement traduite est bien écrite dans le cache partagé', async () => {
+    const { app, cookie, seriesId, store } = await sharedSetup(() => createPipeline());
+    expect((await postTranslate(app, cookie, { seriesId })).statusCode).toBe(200);
+    expect(store.put).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('POST /pages/translate : mémoire de série', () => {
   // Traducteur « incohérent » : rend le terme du glossaire sous une forme proscrite.
   const inconsistent: Translator = {

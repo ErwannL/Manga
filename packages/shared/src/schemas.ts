@@ -151,7 +151,10 @@ export const bubbleSchema = z.object({
   /** Absent : bulle de dialogue ordinaire. */
   style: bubbleStyleSchema.optional(),
   sourceText: z.string(),
+  /** Pour une bulle `untranslated`, texte d'origine conservé. */
   translatedText: z.string(),
+  /** Absent : traduite. `untranslated` : le modèle n'a pas fourni de traduction exploitable pour cette bulle. */
+  status: z.enum(['translated', 'untranslated']).optional(),
 });
 export type Bubble = z.infer<typeof bubbleSchema>;
 

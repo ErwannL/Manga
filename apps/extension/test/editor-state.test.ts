@@ -143,3 +143,11 @@ describe('contour et style de bulle', () => {
     expect(mergeSaved(moved, original).bubbles[0]!.polygon).toBeUndefined();
   });
 });
+
+describe('bulles non traduites dans l\'éditeur', () => {
+  it('docFromApi marque la bulle et conserve le texte d\'origine', () => {
+    const doc = docFromApi([{ ...api[0]!, translatedText: 'テスト', status: 'untranslated' }, api[1]!]);
+    expect(doc.bubbles[0]).toMatchObject({ text: 'テスト', untranslated: true });
+    expect(doc.bubbles[1]?.untranslated).toBeUndefined();
+  });
+});

@@ -78,7 +78,8 @@ export class LayerSurface implements Surface {
 
 /** Bulles de l'API vers entrées du lettrage (la casse naturelle est conservée ; le style pilote police et capitales). */
 export function toSpecs(bubbles: readonly Bubble[]): ShapedBubbleSpec[] {
-  return bubbles.map((b) => ({
+  // Les bulles non traduites ne sont ni nettoyées ni lettrées : le texte d'origine reste visible dans l'image.
+  return bubbles.filter((b) => b.status !== 'untranslated').map((b) => ({
     bbox: b.bbox,
     polygon: b.polygon,
     text: b.translatedText,

@@ -93,11 +93,12 @@ export class StagedPipeline implements TranslationPipeline {
     signal?.throwIfAborted();
 
     let warnings: SeriesWarning[] | undefined;
-    if (series?.enforce && translations.length > 0) {
+    const isTranslated = (t: Translation): boolean => t.status !== 'untranslated';
+    if (series?.enforce && translations.some(isTranslated)) {
       const sourceById = new Map(items.map((i) => [i.bubbleId, i]));
       const enforced = await series.enforce({
         targetLang: context.targetLang,
-        items: translations.flatMap((t) => {
+        items: translations.filter(isTranslated).flatMap((t) => {
           const src = sourceById.get(t.bubbleId);
           return src === undefined ? [] : [{ id: t.bubbleId, source: src.text, target: t.text }];
         }),
@@ -130,7 +131,8 @@ export class StagedPipeline implements TranslationPipeline {
     const cleaned = await cleaner.clean(page, bubbles, stage);
     signal?.throwIfAborted();
     const byId = new Map(bubbles.map((b) => [b.id, b]));
-    const placements = translations.flatMap((translation) => {
+    // Une bulle non traduite garde son texte d'origine dans l'image : on ne la nettoie ni ne la reletter.
+    const placements = translations.filter(isTranslated).flatMap((translation) => {
       const bubble = byId.get(translation.bubbleId);
       return bubble === undefined ? [] : [{ bubble, translation }];
     });
@@ -164,7 +166,7 @@ export class StagedPipeline implements TranslationPipeline {
         pageIndex: page.index,
         entries: result.translations.flatMap((t) => {
           const src = sourceById.get(t.bubbleId);
-          return src === undefined ? [] : [{ source: src.text, translation: t.text, sourceLang: src.sourceLang }];
+          return src === undefined || t.status === 'untranslated' ? [] : [{ source: src.text, translation: t.text, sourceLang: src.sourceLang }];
         }),
       });
     }

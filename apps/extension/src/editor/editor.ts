@@ -9,6 +9,7 @@ import { initWorkflow } from './workflow.js';
 import { clearEdits, loadEdits, saveEdits } from './storage.js';
 import { boxToPx, docFromApi, History, mergeSaved, normalizeFontSize, setBoxPx, updateBubble } from './state.js';
 import type { EditBubble, EditDoc } from './state.js';
+import { markUntranslated } from './untranslated.js';
 
 const sessionSchema = z.object({ imageUrl: z.string(), bubbles: z.array(bubbleSchema) });
 
@@ -215,6 +216,7 @@ async function main(): Promise<void> {
     const height = numberInput(1, size.height);
     const font = numberInput(0, 200);
     fieldset.append(legend, source);
+    if (b.untranslated) markUntranslated(document, fieldset, i);
     makeField(fieldset, 'Texte traduit', text, `t-${b.id}`);
     // Région live permanente (vide tant que le texte tient) : le lecteur d'écran annonce l'alerte à son apparition.
     const warning = document.createElement('p');

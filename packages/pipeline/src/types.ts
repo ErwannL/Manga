@@ -49,10 +49,15 @@ export interface OcrResult {
   confidence: number;
 }
 
+/** `translated` : traduction du modèle ; `untranslated` : bulle absente ou invalide dans la sortie du modèle, `text` = texte d'origine. */
+export type TranslationStatus = 'translated' | 'untranslated';
+
 export interface Translation {
   bubbleId: string;
   text: string;
   targetLang: TargetLang;
+  /** Absent = `translated`. */
+  status?: TranslationStatus;
 }
 
 export type TargetLang = TargetLanguageCode;

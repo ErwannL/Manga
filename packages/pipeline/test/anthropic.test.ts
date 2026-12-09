@@ -148,12 +148,60 @@ describe('AnthropicTranslator', () => {
     ['JSON invalide', '{oops'],
     ['mauvaise forme', JSON.stringify({ result: [] })],
     ['texte non-string', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 3 }] })],
-    ['bulle manquante', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'Bonjour' }] })],
-    ['bulle inconnue', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'a' }, { bubbleId: 'zz', text: 'b' }] })],
-    ['bulle dupliquée', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'a' }, { bubbleId: 'b1', text: 'b' }] })],
+    ['bulle dupliquée (aucune bulle exploitable)', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'a' }, { bubbleId: 'b1', text: 'b' }] })],
+    ['aucun élément', JSON.stringify({ translations: [] })],
+    ['tous les éléments invalides', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 3 }, { id: 'b2' }, null] })],
   ])('rejette une sortie malformée : %s', async (_name, text) => {
     const translator = new AnthropicTranslator({ client: mockClient([{ text }]) });
     await expect(translator.translate(request())).rejects.toBeInstanceOf(PipelineOutputError);
+  });
+
+  describe('résultat partiel', () => {
+    const partial = async (text: string) => {
+      const client = mockClient([{ text }]);
+      const out = await new AnthropicTranslator({ client }).translate(request());
+      expect(client.calls).toHaveLength(1); // aucun nouvel essai
+      return out;
+    };
+
+    it('bulle manquante : garde la valide, l\'autre est untranslated avec son texte d\'origine', async () => {
+      const out = await partial(JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'Bonjour' }] }));
+      expect(out).toEqual([
+        { bubbleId: 'b1', text: 'Bonjour', targetLang: 'fr' },
+        { bubbleId: 'b2', text: '元気?', targetLang: 'fr', status: 'untranslated' },
+      ]);
+    });
+
+    it('élément invalide : garde la valide, l\'autre est untranslated', async () => {
+      const out = await partial(JSON.stringify({ translations: [{ bubbleId: 'b1', text: 42 }, { bubbleId: 'b2', text: 'Ça va ?' }] }));
+      expect(out).toEqual([
+        { bubbleId: 'b1', text: 'こんにちは', targetLang: 'fr', status: 'untranslated' },
+        { bubbleId: 'b2', text: 'Ça va ?', targetLang: 'fr' },
+      ]);
+    });
+
+    it('bubbleId inconnu ignoré, bulle dupliquée non retenue', async () => {
+      const out = await partial(
+        JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'a' }, { bubbleId: 'b1', text: 'b' }, { bubbleId: 'zz', text: 'c' }, { bubbleId: 'b2', text: 'Ça va ?' }] }),
+      );
+      expect(out.map((t) => [t.bubbleId, t.status])).toEqual([['b1', 'untranslated'], ['b2', undefined]]);
+    });
+
+    it('toutes invalides : échec, sans second appel', async () => {
+      const client = mockClient([{ text: JSON.stringify({ translations: [{ bubbleId: 'b1', text: 1 }, { bubbleId: 'b2' }] }) }, { text: ok }]);
+      await expect(new AnthropicTranslator({ client }).translate(request())).rejects.toBeInstanceOf(PipelineOutputError);
+      expect(client.calls).toHaveLength(1);
+    });
+
+    it('le coût est journalisé même pour un résultat partiel', async () => {
+      const costs: CostReport[] = [];
+      const translator = new AnthropicTranslator({
+        client: mockClient([{ text: JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'Bonjour' }] }) }]),
+        onCost: (c) => void costs.push(c),
+      });
+      await translator.translate(request());
+      expect(costs).toHaveLength(1);
+    });
   });
 
   it('rapporte le coût via onCost', async () => {
