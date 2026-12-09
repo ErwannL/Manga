@@ -91,14 +91,17 @@ export class StagedPipeline implements TranslationPipeline {
       const style = styleById.get(r.bubbleId);
       return { bubbleId: r.bubbleId, text: r.text, sourceLang: r.sourceLang, ...(style ? { style } : {}) };
     });
-    let translations: Translation[] =
-      ocrResults.length === 0 ? [] : await translator.translate({ page, items, context });
+    let translations: Translation[] = context.skipTranslation
+      ? items.map((i) => ({ bubbleId: i.bubbleId, text: i.text, targetLang: context.targetLang, status: 'untranslated' as const }))
+      : ocrResults.length === 0
+        ? []
+        : await translator.translate({ page, items, context });
 
     signal?.throwIfAborted();
 
     let warnings: SeriesWarning[] | undefined;
     const isTranslated = (t: Translation): boolean => t.status !== 'untranslated';
-    if (series?.enforce && translations.some(isTranslated)) {
+    if (!context.skipTranslation && series?.enforce && translations.some(isTranslated)) {
       const sourceById = new Map(items.map((i) => [i.bubbleId, i]));
       const enforced = await series.enforce({
         targetLang: context.targetLang,

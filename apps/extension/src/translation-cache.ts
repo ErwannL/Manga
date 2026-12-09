@@ -19,11 +19,13 @@ import { I18nError } from '@manga/client-core';
 export const MEMORY_VERSION_FALLBACK = NO_SERIES_MEMORY_VERSION;
 
 export const DEFAULT_MAX_ENTRIES = 500;
-export const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
+export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 
 export interface CachedTranslation {
   bubbles: Bubble[];
   warnings?: SeriesWarningDto[] | undefined;
+  /** Mode éco uniquement : langue lue par l'OCR (paire de la traduction locale). */
+  sourceLang?: string | undefined;
 }
 
 export interface CacheKeyParts {
@@ -35,6 +37,8 @@ export interface CacheKeyParts {
   memoryVersion?: string | undefined;
   /** Sens de lecture explicite (ordre des bulles) : fait partie de la clé ; absent ou `auto` : clé inchangée. */
   readingMode?: string | undefined;
+  /** Mode éco (bulles non traduites par le serveur) : clé distincte du mode normal. */
+  eco?: boolean | undefined;
 }
 
 export interface CacheKey {
@@ -61,7 +65,7 @@ export function base64ToBytes(b64: string): Uint8Array {
 export async function buildCacheKey(p: CacheKeyParts): Promise<CacheKey> {
   const [image, user] = await Promise.all([sha256Hex(p.imageBytes), sha256Hex(p.user ?? '')]);
   const mode = p.readingMode && p.readingMode !== 'auto' ? [`mode:${p.readingMode}`] : [];
-  const group = await sha256Hex(['v1', image, p.targetLang, user, p.seriesId ?? '', ...mode].join('\n'));
+  const group = await sha256Hex(['v1', image, p.targetLang, user, p.seriesId ?? '', ...mode, ...(p.eco ? ['eco'] : [])].join('\n'));
   const memoryVersion = p.memoryVersion ?? MEMORY_VERSION_FALLBACK;
   return { group, key: await sha256Hex(`${group}\n${memoryVersion}`) };
 }

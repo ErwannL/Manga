@@ -12,7 +12,7 @@ import type { AppTranslator } from '@manga/client-core';
 import { hostPermissionPattern, normalizeApiUrl } from '@manga/client-core';
 import type { SimpleReply } from '../messages.js';
 import { getEmail, getSettings, getToken, saveSettings, setSession } from '../settings.js';
-import { clearLocalReadingData } from '../local-data.js';
+import { clearLocalReadingData, countCachedPages } from '../local-data.js';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -118,6 +118,7 @@ async function render(): Promise<void> {
   $<HTMLSelectElement>('target-lang').value = settings.targetLang;
   $<HTMLSelectElement>('reading-mode').value = settings.readingMode;
   showLanguageWarning(settings.targetLang);
+  $<HTMLInputElement>('eco-mode').checked = settings.ecoMode;
   const loggedIn = token !== undefined;
   $('login-view').hidden = loggedIn;
   $('main-view').hidden = !loggedIn;
@@ -188,6 +189,10 @@ $<HTMLSelectElement>('reading-mode').addEventListener('change', (ev) => {
   if (mode) void saveSettings({ readingMode: mode });
 });
 
+$<HTMLInputElement>('eco-mode').addEventListener('change', (ev) => {
+  void saveSettings({ ecoMode: (ev.target as HTMLInputElement).checked });
+});
+
 $<HTMLSelectElement>('series').addEventListener('change', (ev) => {
   const value = (ev.target as HTMLSelectElement).value;
   void saveSettings({ seriesId: value === '' ? undefined : value });
@@ -199,16 +204,29 @@ $<HTMLSelectElement>('ui-lang').addEventListener('change', (ev) => {
   void (async () => {
     await saveSettings({ uiLang: value });
     applyLanguage(value);
+    void refreshCacheCount();
     // Les textes issus du compte (quota, série) sont reconstruits dans la nouvelle langue.
     await render();
   })();
 });
+
+/** « Pages en cache : N » ; en cas d'échec de lecture, on masque simplement le compteur. */
+async function refreshCacheCount(): Promise<void> {
+  const el = $('cache-count');
+  try {
+    el.textContent = tr.t('popup.cache.count', { n: await countCachedPages() });
+  } catch {
+    el.textContent = '';
+  }
+}
+void refreshCacheCount();
 
 $('clear-cache').addEventListener('click', () => {
   void (async () => {
     try {
       await clearLocalReadingData();
       say(tr.t('popup.cache.cleared'));
+      await refreshCacheCount();
     } catch {
       say(tr.t('popup.cache.failed'), true);
     }
@@ -233,6 +251,17 @@ $('select-image').addEventListener('click', () => {
     const tabId = Number.isInteger(forced) && forced > 0 ? forced : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
     if (tabId === undefined) return say(tr.t('popup.noTab'), true);
     const reply = (await chrome.runtime.sendMessage({ type: 'start-selection', tabId })) as SimpleReply | undefined;
+    if (reply?.ok) window.close();
+    else say(reply?.message ?? tr.t('popup.failed'), true);
+  })();
+});
+
+$('translate-all').addEventListener('click', () => {
+  void (async () => {
+    const forced = Number(new URLSearchParams(location.search).get('tabId'));
+    const tabId = Number.isInteger(forced) && forced > 0 ? forced : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+    if (tabId === undefined) return say(tr.t('popup.noTab'), true);
+    const reply = (await chrome.runtime.sendMessage({ type: 'start-batch', tabId })) as SimpleReply | undefined;
     if (reply?.ok) window.close();
     else say(reply?.message ?? tr.t('popup.failed'), true);
   })();

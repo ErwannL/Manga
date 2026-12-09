@@ -112,6 +112,17 @@ export type ReadingMode = z.infer<typeof readingModeSchema>;
  */
 export const MAX_STRIP_TILES = 12;
 
+/**
+ * DÉCISION PROVISOIRE (à confirmer par Fable) : « Mode éco (sur l'appareil) ».
+ * Quand le client demande `translate: false`, le serveur détecte les bulles et lit le texte (OCR) mais n'appelle PAS
+ * l'étape de traduction : celle-ci est faite sur l'appareil. Facteur appliqué au coût IA de l'étape de traduction :
+ * 0 (aucun appel fournisseur, donc aucun coût de traduction ; le journal des coûts enregistre une ligne à 0).
+ * Quota : la détection et l'OCR restent à la charge du serveur, une page éco décompte donc `ECO_QUOTA_PAGES` page
+ * (le quota est un entier de pages, sans fraction). Les crédits suivent la même règle.
+ */
+export const ECO_PAGE_COST_FACTOR = 0;
+export const ECO_QUOTA_PAGES = 1;
+
 export const translatePageRequestSchema = z
   .object({
   image: z.object({
@@ -140,6 +151,11 @@ export const translatePageRequestSchema = z
     .optional(),
   /** Sens de lecture ; absent = `auto` (déduit de la langue source et des proportions de l'image). */
   readingMode: readingModeSchema.optional(),
+  /**
+   * `false` : mode éco, le serveur renvoie les bulles et le texte source sans les traduire (le client traduit sur
+   * l'appareil). Défaut `true`. Voir `ECO_PAGE_COST_FACTOR`.
+   */
+  translate: z.boolean().default(true),
   /** Rang (0-based) de cette tranche dans une bande verticale découpée par le client ; va avec `tileCount`. */
   tileIndex: z.number().int().min(0).max(MAX_STRIP_TILES - 1).optional(),
   /** Nombre total de tranches de la bande (2..MAX_STRIP_TILES) ; chaque tranche est un appel et une page de quota. */
@@ -222,6 +238,10 @@ export const translatePageResponseSchema = z.object({
    * sans `seriesId`. Sert de composante de clé aux caches clients.
    */
   memoryVersion: z.string().min(1),
+  /** `false` en mode éco : `translatedText` reprend le texte source (bulles `untranslated`), à traduire côté client. */
+  translated: z.boolean().optional(),
+  /** Langue dominante lue par l'OCR (mode éco : sert au client à choisir la paire de langues locale). */
+  sourceLang: z.enum(LANGS).optional(),
   /** Présent uniquement quand `seriesId` est fourni. */
   warnings: z.array(seriesWarningSchema).optional(),
 });

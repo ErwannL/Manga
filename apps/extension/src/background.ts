@@ -65,8 +65,17 @@ async function translate(msg: TranslateMessage): Promise<TranslateReply> {
       user: email,
       seriesId: settings.seriesId,
       readingMode: msg.readingMode ?? settings.readingMode,
+      eco: msg.eco,
       tile: msg.tile,
     });
+    if (msg.eco) {
+      // Glossaire de la série (lecture seule, sans quota) pour l'appliquer après la traduction locale ; au mieux.
+      const glossary = settings.seriesId
+        ? await new ApiClient({ baseUrl: settings.apiUrl, token }).glossary(settings.seriesId, settings.targetLang).catch(() => [])
+        : [];
+      const sourceLang = 'sourceLang' in out.result ? out.result.sourceLang : undefined;
+      return { ok: true, cached: out.cached, result: out.result, eco: { sourceLang, glossary } };
+    }
     return { ok: true, cached: out.cached, result: out.result };
   } catch (e) {
     if (e instanceof ApiError) return { ok: false, code: e.code, message: errorText(e, tr) };
@@ -119,6 +128,17 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: un
       // Réservé aux pages de l'extension (popup), pas aux content scripts.
       if (!fromExtensionPage) return false;
       sendToContent(msg.tabId, { type: 'start-selection' })
+        .then(() => sendResponse({ ok: true } satisfies SimpleReply))
+        .catch(() =>
+          void getTranslator().then((tr) =>
+            sendResponse({ ok: false, message: tr.t('bg.cannotStartSelection') } satisfies SimpleReply),
+          ),
+        );
+      return true;
+    }
+    case 'start-batch': {
+      if (!fromExtensionPage) return false;
+      sendToContent(msg.tabId, { type: 'translate-all' })
         .then(() => sendResponse({ ok: true } satisfies SimpleReply))
         .catch(() =>
           void getTranslator().then((tr) =>

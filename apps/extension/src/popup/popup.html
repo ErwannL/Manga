@@ -46,6 +46,7 @@
         </label>
         <p id="reading-mode-help" class="hint" data-i18n="popup.readingMode.help"></p>
         <button id="select-image" type="button" class="primary" data-i18n="popup.selectImage"></button>
+        <button id="translate-all" type="button" class="secondary" data-i18n="popup.translateAll"></button>
         <button id="logout" type="button" class="ghost" data-i18n="common.logout"></button>
       </section>
 
@@ -59,11 +60,17 @@
             <option value="en" data-i18n="uiLang.en"></option>
           </select>
         </label>
+        <label class="check">
+          <input id="eco-mode" type="checkbox" aria-describedby="eco-mode-help" />
+          <span data-i18n="popup.ecoMode"></span>
+        </label>
+        <p id="eco-mode-help" class="hint" data-i18n="popup.ecoMode.help"></p>
         <form id="settings-form">
           <label><span data-i18n="popup.apiUrl"></span> <input id="api-url" type="url" required /></label>
           <button type="submit" class="secondary" data-i18n="common.save"></button>
         </form>
         <p id="cache-info" data-i18n="popup.cacheInfo"></p>
+        <p id="cache-count" aria-live="polite"></p>
         <button id="clear-cache" type="button" class="secondary" data-i18n="popup.clearCache"></button>
       </details>
     </main>

@@ -24,6 +24,8 @@ export interface CachedTranslateInput {
   seriesId: string | undefined;
   /** Sens de lecture : détermine l'ordre des bulles renvoyées (donc clé de cache si explicite). */
   readingMode?: ReadingMode | undefined;
+  /** Mode éco : la traduction n'est pas demandée au serveur (`translate: false`) ; fait partie de la clé de cache. */
+  eco?: boolean | undefined;
   /** Tranche d'une bande verticale : `chapterId` commun (contexte des tranches précédentes), rang et nombre de tranches. */
   tile?: { index: number; count: number; chapterId: string } | undefined;
 }
@@ -38,7 +40,7 @@ export async function translateWithCache(
   i: CachedTranslateInput,
 ): Promise<{ cached: true; result: CachedTranslation } | { cached: false; result: TranslatePageResponse }> {
   const { seriesId } = i;
-  const keyParts = { imageBytes: base64ToBytes((i.original ?? i.image).data), targetLang: i.targetLang, user: i.user, seriesId, readingMode: i.readingMode };
+  const keyParts = { imageBytes: base64ToBytes((i.original ?? i.image).data), targetLang: i.targetLang, user: i.user, seriesId, readingMode: i.readingMode, eco: i.eco };
   const usedVersion = seriesId ? await i.versions.current(seriesId, (id) => i.client.memoryVersion(id)) : undefined;
   const cacheKey = await buildCacheKey({ ...keyParts, memoryVersion: usedVersion }).catch(() => undefined);
   if (cacheKey) {
@@ -51,6 +53,7 @@ export async function translateWithCache(
     ...(i.originalSize ? { originalSize: i.originalSize } : {}),
     ...(seriesId ? { seriesId } : {}),
     ...(i.readingMode && i.readingMode !== 'auto' ? { readingMode: i.readingMode } : {}),
+    ...(i.eco ? { translate: false } : {}),
     ...(i.tile ? { tileIndex: i.tile.index, tileCount: i.tile.count, chapterId: i.tile.chapterId } : {}),
   });
   let writeKey = cacheKey;
@@ -60,6 +63,6 @@ export async function translateWithCache(
       writeKey = await buildCacheKey({ ...keyParts, memoryVersion: result.memoryVersion }).catch(() => undefined);
     }
   }
-  if (writeKey) await i.cache.put(writeKey, { bubbles: result.bubbles, warnings: result.warnings }).catch(() => undefined);
+  if (writeKey) await i.cache.put(writeKey, { bubbles: result.bubbles, warnings: result.warnings, ...(i.eco && result.sourceLang ? { sourceLang: result.sourceLang } : {}) }).catch(() => undefined);
   return { cached: false, result };
 }
