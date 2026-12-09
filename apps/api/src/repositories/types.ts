@@ -1,4 +1,4 @@
-import type { AiCostLog, MemberRole, PageStatus, PlanId, SeriesRole, TargetLanguageCode, WorkBubble } from '@manga/shared';
+import type { AiCostLog, BubbleReviewStatus, MemberRole, PageStatus, PlanId, SeriesRole, TargetLanguageCode, WorkBubble } from '@manga/shared';
 import type { SeriesMemoryStore } from '@manga/series-memory';
 
 export interface UserRecord {
@@ -182,7 +182,31 @@ export interface PageChange {
   /** Auteur de la création (ignoré pour une page existante). */
   authorId: string;
   events: NewHistoryEvent[];
+  /** Validation de toutes les bulles (approbation) dans la même transaction : empreintes du texte de chaque bulle, dans l'ordre. */
+  validateAll?: { reviewerId: string; textHashes: string[] };
   now: Date;
+}
+
+/** Revue d'une bulle (validation ou demande de modification) ; `textHash` est l'empreinte du texte relu. */
+export interface BubbleReviewRecord {
+  workPageId: string;
+  bubbleIndex: number;
+  status: BubbleReviewStatus;
+  textHash: string;
+  /** null : relecteur supprimé (RGPD). */
+  reviewerId: string | null;
+  updatedAt: Date;
+}
+
+export interface BubbleReviewRepository {
+  /** Par indice de bulle croissant. */
+  list(workPageId: string): Promise<BubbleReviewRecord[]>;
+  /** Crée ou remplace la revue de la bulle (une seule par bulle). */
+  upsert(review: BubbleReviewRecord): Promise<BubbleReviewRecord>;
+  /** Retire la revue de la bulle ; false s'il n'y en avait pas. */
+  remove(workPageId: string, bubbleIndex: number): Promise<boolean>;
+  /** Export RGPD : revues faites par l'utilisateur et revues des pages exportées (séries possédées, pages créées). */
+  listForUser(userId: string): Promise<BubbleReviewRecord[]>;
 }
 
 export interface HistoryFilter {
@@ -194,6 +218,7 @@ export interface HistoryFilter {
 /** Pages de travail et historique. */
 export interface WorkflowRepository {
   getPage(seriesId: string, chapterId: string, pageIndex: number): Promise<WorkPageRecord | undefined>;
+  getPageById(id: string): Promise<WorkPageRecord | undefined>;
   listPages(seriesId: string, chapterId: string): Promise<WorkPageRecord[]>;
   /** Export RGPD : pages des séries possédées par l'utilisateur et pages qu'il a créées (séries d'autrui comprises). */
   listPagesForUser(userId: string): Promise<WorkPageRecord[]>;
@@ -279,6 +304,7 @@ export interface Store {
   chapterPages: ChapterPageRepository;
   seriesMembers: SeriesMemberRepository;
   workflow: WorkflowRepository;
+  bubbleReviews: BubbleReviewRepository;
   billing: BillingRepository;
   /** Mémoire de série (personnages, glossaire, expressions) ; l'accès par utilisateur passe par `seriesOwners`. */
   seriesMemory: SeriesMemoryStore;

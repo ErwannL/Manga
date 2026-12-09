@@ -1,10 +1,11 @@
-import type { HistoryEvent, PageAction, SeriesRole, WorkBubble, WorkPage } from '@manga/shared';
+import { canReviewBubbles } from '@manga/shared';
+import type { BubbleReview, HistoryEvent, PageAction, SeriesRole, WorkBubble, WorkPage } from '@manga/shared';
 import { ApiClient, ApiError } from '@manga/client-core';
 import { getSettings, getToken } from '../settings.js';
 import { loadLink, saveLink } from './storage.js';
 import { ACTION_LABELS, ROLE_LABELS, STATUS_LABELS, timelineEntry, workflowView } from './workflow-model.js';
 import type { WorkflowLink } from './workflow-model.js';
-import { chronological, diffWords } from './review-model.js';
+import { chronological, diffWords, serverReviewState } from './review-model.js';
 import type { ReviewContext } from './review-model.js';
 
 export interface WorkflowHost {
@@ -69,7 +70,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
   };
   let refreshAfterConflict: () => Promise<void> = () => Promise.resolve();
   const fail = (e: unknown): void => {
-    if (e instanceof ApiError && e.code === 'STALE_PAGE') {
+    if (e instanceof ApiError && (e.code === 'STALE_PAGE' || e.code === 'STALE_BUBBLE')) {
       // Quelqu'un a modifié la page entre-temps : on met à jour statut, version et historique, sans écraser le texte local.
       void refreshAfterConflict()
         .catch(() => undefined)
@@ -88,6 +89,9 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
   let role: SeriesRole | undefined;
   let page: WorkPage | undefined;
   let events: HistoryEvent[] = [];
+  let reviews: BubbleReview[] = [];
+  /** Les revues serveur ont pu être lues : sinon l'éditeur garde la validation locale. */
+  let reviewsLoaded = false;
   const seriesNames = new Map<string, string>();
 
   try {
@@ -129,10 +133,29 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
   const pushReview = (): void => {
     if (!link || !role) return host.setReview(undefined);
     const l = link;
+    const p = page;
+    const r = role;
     host.setReview({
       role,
       page,
       history: events,
+      ...serverReviewState(page, reviews),
+      reviewBubble:
+        p && reviewsLoaded && canReviewBubbles(r)
+          ? async (bubbleIndex, status) => {
+              try {
+                const text = p.bubbles[bubbleIndex]?.translatedText;
+                if (text === undefined) throw new Error('Bulle inconnue du serveur');
+                if (status === null) await client.clearBubbleReview(p.id, bubbleIndex);
+                else await client.reviewBubble(p.id, bubbleIndex, status, text);
+                await loadReviews();
+                pushReview();
+              } catch (e) {
+                fail(e);
+                throw e;
+              }
+            }
+          : undefined,
       comment: page
         ? async (bubbleIndex, text) => {
             try {
@@ -198,6 +221,19 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
     renderTimeline();
   };
 
+  const loadReviews = async (): Promise<void> => {
+    reviews = [];
+    reviewsLoaded = false;
+    if (link && page) {
+      try {
+        reviews = await client.bubbleReviews(page.id);
+        reviewsLoaded = true;
+      } catch {
+        /* revues indisponibles : validation locale */
+      }
+    }
+  };
+
   const render = async (): Promise<void> => {
     if (!link || !role) return;
     const view = workflowView(role, page);
@@ -219,6 +255,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
       btn.textContent = ACTION_LABELS[action];
     }
     await loadHistory();
+    await loadReviews();
     pushReview();
   };
 

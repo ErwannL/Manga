@@ -136,3 +136,30 @@ export function canEditBubbles(role: SeriesRole, status: PageStatus): boolean {
   if (role === 'translator') return status === 'draft' || status === 'changes_requested';
   return status === 'in_review';
 }
+
+// --- Validation par bulle -------------------------------------------------------------------
+
+export const BUBBLE_REVIEW_STATUSES = ['validated', 'changes_requested'] as const;
+export const bubbleReviewStatusSchema = z.enum(BUBBLE_REVIEW_STATUSES);
+export type BubbleReviewStatus = z.infer<typeof bubbleReviewStatusSchema>;
+
+/** Empreinte du texte traduit d'une bulle : SHA-256 (UTF-8) en hexadécimal minuscule. */
+export const textHashSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const putBubbleReviewInputSchema = z.object({ status: bubbleReviewStatusSchema, textHash: textHashSchema }).strict();
+export type PutBubbleReviewInput = z.infer<typeof putBubbleReviewInputSchema>;
+
+export const bubbleReviewSchema = z.object({
+  bubbleIndex: z.number().int().min(0).max(MAX_BUBBLES_PER_PAGE - 1),
+  status: bubbleReviewStatusSchema,
+  textHash: textHashSchema,
+  /** null : relecteur supprimé (RGPD). */
+  reviewerId: z.string().uuid().nullable(),
+  updatedAt: z.string(),
+  /** Le texte de la bulle a changé depuis cette revue : elle ne vaut plus. */
+  stale: z.boolean(),
+});
+export type BubbleReview = z.infer<typeof bubbleReviewSchema>;
+
+/** Validation ou demande de modification par bulle : propriétaire et correcteur uniquement. */
+export const canReviewBubbles = (role: SeriesRole): boolean => role === 'owner' || role === 'proofreader';

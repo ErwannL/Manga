@@ -965,6 +965,12 @@ test.describe.serial('extension MV3', () => {
     await expect(editor.locator('#progress')).toHaveAttribute('aria-valuenow', '1');
     await expect(editor.locator('#progress')).toHaveAttribute('aria-valuemax', '2');
     await expect(pins.nth(1)).toHaveAttribute('data-status', 'validated');
+    // La validation est enregistrée sur le serveur (page liée, rôle correcteur), pas seulement sur l'appareil.
+    const pageId = ((await (await owner('GET', pagePath)).json()) as { page: { id: string } }).page.id;
+    type ServerReview = { bubbleIndex: number; status: string; stale: boolean };
+    const serverReviews = async (): Promise<ServerReview[]> =>
+      ((await (await owner('GET', `/work-pages/${pageId}/bubble-reviews`)).json()) as { reviews: ServerReview[] }).reviews;
+    await expect.poll(async () => (await serverReviews()).map((r) => [r.bubbleIndex, r.status, r.stale])).toEqual([[1, 'validated', false]]);
 
     // Demande de modification sur la bulle 1 : commentaire de bulle côté serveur, fil visible, bulle « à relire ».
     await cards.nth(0).getByRole('button', { name: 'Demander une modification' }).click();
@@ -974,6 +980,7 @@ test.describe.serial('extension MV3', () => {
     await expect(thread0).toHaveCount(1);
     await expect(thread0).toContainText('trop soutenu');
     await expect(cards.nth(0).locator('.chip')).toHaveText('À relire');
+    await expect.poll(async () => (await serverReviews()).map((r) => [r.bubbleIndex, r.status])).toEqual([[0, 'changes_requested'], [1, 'validated']]);
     const hist = (await (await owner('GET', `${pagePath}/history`)).json()) as {
       history: Array<{ type: string; bubbleIndex: number | null; comment: string | null }>;
     };
@@ -1004,6 +1011,25 @@ test.describe.serial('extension MV3', () => {
     await shot('4-historique.png');
     await editor.locator('#tab-bubbles').click();
 
+    // Rechargement avant l'approbation : les validations viennent du serveur (rien de validé en local), et la bulle
+    // 1, dont le texte est resté celui relu, reste « Validée » ; la bulle 0 garde sa demande de modification.
+    await editor.reload();
+    await expect(editor.locator('#wf-page-status')).toHaveText('En relecture');
+    await expect(cards.nth(1).locator('.chip')).toHaveText('Validé');
+    await expect(cards.nth(0).locator('.chip')).toHaveText('À relire');
+    await expect(editor.locator('#progress-text')).toHaveText('1/2 bulles validées');
+    const localReviewKeys = await editor.evaluate(async () =>
+      Object.entries(await chrome.storage.local.get(null)).filter(
+        ([k, v]) => k.startsWith('review:') && Object.keys((v as { validated: object }).validated).length > 0,
+      ),
+    );
+    expect(localReviewKeys).toEqual([]);
+    // Modifier le texte d'une bulle validée retire sa validation (la revue serveur devient périmée).
+    await editor.locator('#t-b1').fill('On y va ensemble !');
+    await expect(cards.nth(1).locator('.chip')).not.toHaveText('Validé');
+    await editor.locator('#t-b1').fill('On y va ensemble.');
+    await expect(cards.nth(1).locator('.chip')).toHaveText('Validé');
+
     // Approuver : la page passe en « Approuvée », toutes les bulles sont validées.
     await editor.locator('#wf-approve').click();
     await expect(editor.locator('#wf-page-status')).toHaveText('Approuvée');
@@ -1012,6 +1038,8 @@ test.describe.serial('extension MV3', () => {
     const final = (await (await owner('GET', pagePath)).json()) as { page: { status: string; bubbles: Array<{ translatedText: string }> } };
     expect(final.page.status).toBe('approved');
     expect(final.page.bubbles[0]?.translatedText).toBe('Je suis ravi de te voir ici !');
+    // Approuver la page valide toutes les bulles côté serveur.
+    expect((await serverReviews()).map((r) => [r.bubbleIndex, r.status, r.stale])).toEqual([[0, 'validated', false], [1, 'validated', false]]);
     await editor.locator('#tab-history').click();
     await expect(editor.locator('#wf-history li').first()).toContainText('En relecture → Approuvée');
     await editor.locator('#tab-bubbles').click();
@@ -1034,6 +1062,7 @@ test.describe.serial('extension MV3', () => {
     // Rechargement : le lien de page est conservé et l'état serveur relu.
     await editor.reload();
     await expect(editor.locator('#wf-page-status')).toHaveText('Approuvée');
+    await expect(editor.locator('#progress-text')).toHaveText('2/2 bulles validées');
     await editor.close();
     await page.close();
   });

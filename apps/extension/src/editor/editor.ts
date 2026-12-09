@@ -201,12 +201,21 @@ async function main(): Promise<void> {
 
   // --- Statuts, diff, progression -------------------------------------------------------------
 
+  /** Texte validé : côté serveur quand la page est liée et relisible, sinon validation locale (ou serveur en lecture seule). */
+  const validatedTextOf = (b: EditBubble): string | undefined => {
+    const server = review?.validated.get(indexOf(b.id));
+    return review?.reviewBubble ? server : (server ?? validated[b.id]);
+  };
+  /** Bulles à modifier : commentaires de bulle du relecteur depuis la dernière soumission, et revues serveur. */
+  const requestsOf = (): Set<number> =>
+    review ? new Set([...changeRequests(review.history), ...review.changesRequested]) : new Set<number>();
+
   const statusOf = (b: EditBubble, requests: Set<number>): BubbleStatus =>
     deriveStatus({
       text: b.text,
       sourceText: b.sourceText,
       untranslated: b.untranslated === true,
-      validatedText: validated[b.id],
+      validatedText: validatedTextOf(b),
       pageStatus: review?.page?.status,
       changeRequested: requests.has(indexOf(b.id)),
     });
@@ -227,7 +236,7 @@ async function main(): Promise<void> {
 
   /** Met à jour puces, repères, diff, boutons et progression. Ne touche pas aux champs de saisie. */
   const refreshReview = (): void => {
-    const requests = review ? changeRequests(review.history) : new Set<number>();
+    const requests = requestsOf();
     const reviewMode = isReviewMode(review?.role, review?.page?.status);
     const serverTexts = review?.page?.bubbles.map((b) => b.translatedText);
     const baseline = serverTexts && serverTexts.length === order.length && review ? baselineTexts(serverTexts, review.history) : undefined;
@@ -534,6 +543,8 @@ async function main(): Promise<void> {
       ev.preventDefault();
       void post(requestText, () => {
         delete validated[b.id]; // une modification demandée retire la validation locale
+        // Côté serveur, la revue de la bulle passe à « modification demandée » (le fil de commentaires est déjà posté).
+        if (review?.reviewBubble) void review.reviewBubble(i, 'changes_requested').catch(() => undefined);
         requestForm.hidden = true;
         requestBtn.setAttribute('aria-expanded', 'false');
         persist();
@@ -552,7 +563,7 @@ async function main(): Promise<void> {
   function canValidate(bid: string): boolean {
     const b = history.present.bubbles.find((x) => x.id === bid);
     if (!b) return false;
-    const s = statusOf(b, review ? changeRequests(review.history) : new Set<number>());
+    const s = statusOf(b, requestsOf());
     return s !== 'todo' && s !== 'untranslated';
   }
   function setValidated(bid: string, on: boolean): boolean {
@@ -561,6 +572,16 @@ async function main(): Promise<void> {
     if (on && !canValidate(bid)) {
       setStatus(`Bulle ${indexOf(bid) + 1} : rien à valider, la traduction manque.`, true);
       return false;
+    }
+    if (review?.reviewBubble) {
+      // Page liée : la validation est enregistrée sur le serveur, pour le texte déjà enregistré.
+      const idx = indexOf(bid);
+      if (review.page?.bubbles[idx]?.translatedText !== b.text) {
+        setStatus(`Bulle ${idx + 1} : enregistrez la traduction sur le serveur avant de la valider.`, true);
+        return false;
+      }
+      void review.reviewBubble(idx, on ? 'validated' : null).catch(() => undefined); // l'erreur est affichée par le workflow
+      return true;
     }
     if (on) validated[bid] = b.text;
     else delete validated[bid];
@@ -571,7 +592,7 @@ async function main(): Promise<void> {
   function toggleValidated(bid: string): void {
     const b = history.present.bubbles.find((x) => x.id === bid);
     if (!b) return;
-    const on = validated[bid] !== b.text;
+    const on = validatedTextOf(b) !== b.text;
     if (setValidated(bid, on)) setStatus(`Bulle ${indexOf(bid) + 1} : ${on ? 'validée' : 'validation retirée'}`);
   }
 

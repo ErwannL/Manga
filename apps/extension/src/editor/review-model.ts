@@ -1,4 +1,4 @@
-import type { HistoryEvent, PageStatus, SeriesRole, WorkPage } from '@manga/shared';
+import type { BubbleReview, BubbleReviewStatus, HistoryEvent, PageStatus, SeriesRole, WorkPage } from '@manga/shared';
 
 /** Ce que le workflow serveur apporte à l'éditeur : rôle, page, historique, et l'envoi de commentaires. */
 export interface ReviewContext {
@@ -8,6 +8,32 @@ export interface ReviewContext {
   history: HistoryEvent[];
   /** Publie un commentaire sur une bulle (0-based) puis recharge l'historique ; undefined : commentaire impossible. */
   comment: ((bubbleIndex: number, text: string) => Promise<void>) | undefined;
+  /** Validations serveur à jour (non périmées) : indice de bulle (0-based) -> texte serveur validé. */
+  validated: Map<number, string>;
+  /** Bulles dont une modification a été demandée côté serveur (revue non périmée). */
+  changesRequested: Set<number>;
+  /**
+   * Valide la bulle (0-based), demande une modification, ou retire la revue (null), sur le texte enregistré
+   * sur le serveur, puis recharge les revues. undefined : pas d'écriture serveur possible (page non enregistrée,
+   * rôle sans droit de relecture, revues indisponibles) : l'éditeur retombe sur la validation locale.
+   */
+  reviewBubble: ((bubbleIndex: number, status: BubbleReviewStatus | null) => Promise<void>) | undefined;
+}
+
+/** Revues serveur encore valables d'une page : texte validé par bulle et bulles à modifier (les revues périmées sont ignorées). */
+export function serverReviewState(
+  page: WorkPage | undefined,
+  reviews: BubbleReview[],
+): { validated: Map<number, string>; changesRequested: Set<number> } {
+  const validated = new Map<number, string>();
+  const changesRequested = new Set<number>();
+  for (const r of reviews) {
+    const text = page?.bubbles[r.bubbleIndex]?.translatedText;
+    if (r.stale || text === undefined) continue;
+    if (r.status === 'validated') validated.set(r.bubbleIndex, text);
+    else changesRequested.add(r.bubbleIndex);
+  }
+  return { validated, changesRequested };
 }
 
 /** Logique pure de l'éditeur de relecture (aucun accès au DOM) : différences, statuts, navigation, raccourcis. */

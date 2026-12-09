@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HistoryEvent } from '@manga/shared';
+import type { BubbleReview, HistoryEvent, WorkPage } from '@manga/shared';
 import {
   baselineTexts,
   bubbleThread,
@@ -9,6 +9,7 @@ import {
   hasChanges,
   isReviewMode,
   progress,
+  serverReviewState,
   shortcutFor,
   stepIndex,
   tokenize,
@@ -220,5 +221,52 @@ describe('shortcutFor (raccourcis)', () => {
   it('les combinaisons avec Ctrl ou Alt n’activent pas j / k', () => {
     expect(shortcutFor(key('j', { ctrlKey: true }), false)).toBeUndefined();
     expect(shortcutFor(key('k', { altKey: true }), false)).toBeUndefined();
+  });
+});
+
+describe('serverReviewState (validations par bulle venues du serveur)', () => {
+  const page: WorkPage = {
+    id: '5f6f2b7e-7b6a-4d6e-8f55-0a1b2c3d4e5f',
+    seriesId: 's',
+    chapterId: 'c',
+    pageIndex: 0,
+    status: 'in_review',
+    version: 1,
+    bubbles: [
+      { sourceText: 'a', translatedText: 'Bonjour' },
+      { sourceText: 'b', translatedText: 'Salut' },
+      { sourceText: 'c', translatedText: 'Ciao' },
+    ],
+    createdAt: '2026-12-09T10:00:00.000Z',
+    updatedAt: '2026-12-09T10:00:00.000Z',
+  };
+  const review = (bubbleIndex: number, status: BubbleReview['status'], stale = false): BubbleReview => ({
+    bubbleIndex, status, textHash: 'a'.repeat(64), reviewerId: null, updatedAt: '2026-12-09T10:00:00.000Z', stale,
+  });
+
+  it('restitue le texte serveur validé et les bulles à modifier', () => {
+    const state = serverReviewState(page, [review(0, 'validated'), review(2, 'changes_requested')]);
+    expect([...state.validated]).toEqual([[0, 'Bonjour']]);
+    expect([...state.changesRequested]).toEqual([2]);
+  });
+
+  it('ignore les revues périmées et celles d’une bulle qui n’existe plus', () => {
+    const state = serverReviewState(page, [review(1, 'validated', true), review(2, 'changes_requested', true), review(7, 'validated')]);
+    expect(state.validated.size).toBe(0);
+    expect(state.changesRequested.size).toBe(0);
+  });
+
+  it('sans page enregistrée : aucune revue', () => {
+    const state = serverReviewState(undefined, [review(0, 'validated')]);
+    expect(state.validated.size + state.changesRequested.size).toBe(0);
+  });
+
+  it('une revue validée sert de texte validé à deriveStatus : valide tant que le texte local est celui du serveur', () => {
+    const base: StatusInput = {
+      text: 'Bonjour', sourceText: 'a', untranslated: false, validatedText: undefined, pageStatus: 'in_review', changeRequested: false,
+    };
+    const validatedText = serverReviewState(page, [review(0, 'validated')]).validated.get(0);
+    expect(deriveStatus({ ...base, validatedText })).toBe('validated');
+    expect(deriveStatus({ ...base, text: 'Bonjour à toi', validatedText })).toBe('review'); // modifié localement : plus validé
   });
 });

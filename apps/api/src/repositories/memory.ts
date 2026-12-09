@@ -8,6 +8,8 @@ import type {
   ApiKeyRepository,
   BillingAccountRecord,
   BillingRepository,
+  BubbleReviewRecord,
+  BubbleReviewRepository,
   ChapterEntry,
   ChapterPageRecord,
   ChapterPageRepository,
@@ -53,6 +55,7 @@ export class MemoryStore implements Store {
   private members: SeriesMemberRecord[] = [];
   private workPages: WorkPageRecord[] = [];
   private events: HistoryRecord[] = [];
+  private reviews: BubbleReviewRecord[] = [];
   private readonly billingAccounts = new Map<string, BillingAccountRecord>();
   private readonly billingEvents = new Set<string>();
   private eventSeq = 0;
@@ -126,6 +129,7 @@ export class MemoryStore implements Store {
       for (const [seriesId, owner] of [...this.owners]) {
         if (owner !== id) continue;
         await this.seriesMemory.deleteSeries(seriesId);
+        this.dropReviewsOfSeries(seriesId);
         this.workPages = this.workPages.filter((p) => p.seriesId !== seriesId);
         this.events = this.events.filter((e) => e.seriesId !== seriesId);
         this.members = this.members.filter((m) => m.seriesId !== seriesId);
@@ -144,6 +148,7 @@ export class MemoryStore implements Store {
       this.members = this.members.filter((m) => m.userId !== id);
       for (const m of this.members) if (m.invitedBy === id) m.invitedBy = null;
       for (const e of this.events) if (e.authorId === id) e.authorId = null;
+      for (const r of this.reviews) if (r.reviewerId === id) r.reviewerId = null;
       for (const p of this.workPages) if (p.createdBy === id) p.createdBy = null;
     },
     addCredits: (id, pages) => {
@@ -329,6 +334,10 @@ export class MemoryStore implements Store {
 
   readonly workflow: WorkflowRepository = {
     getPage: (seriesId, chapterId, pageIndex) => Promise.resolve(this.findWorkPage(seriesId, chapterId, pageIndex)),
+    getPageById: (id) => {
+      const p = this.workPages.find((x) => x.id === id);
+      return Promise.resolve(p ? copyPage(p) : undefined);
+    },
     listPages: (seriesId, chapterId) =>
       Promise.resolve(
         this.workPages
@@ -373,6 +382,11 @@ export class MemoryStore implements Store {
         page.updatedAt = change.now;
       }
       for (const event of change.events) this.pushEvent(page, event, change.now);
+      if (change.validateAll) {
+        change.validateAll.textHashes.forEach((textHash, bubbleIndex) =>
+          this.putReview({ workPageId: page.id, bubbleIndex, status: 'validated', textHash, reviewerId: change.validateAll?.reviewerId ?? null, updatedAt: change.now }),
+        );
+      }
       return Promise.resolve(copyPage(page));
     },
     addEvent: (page, event, now) => Promise.resolve({ ...this.pushEvent(page, event, now) }),
@@ -390,12 +404,53 @@ export class MemoryStore implements Store {
       ),
     listHistoryByAuthor: (userId) => Promise.resolve(this.events.filter((e) => e.authorId === userId).map((e) => ({ ...e }))),
     deleteForSeries: (seriesId) => {
+      this.dropReviewsOfSeries(seriesId);
       this.workPages = this.workPages.filter((p) => p.seriesId !== seriesId);
       this.events = this.events.filter((e) => e.seriesId !== seriesId);
       this.members = this.members.filter((m) => m.seriesId !== seriesId);
       return Promise.resolve();
     },
   };
+
+  readonly bubbleReviews: BubbleReviewRepository = {
+    list: (workPageId) =>
+      Promise.resolve(
+        this.reviews
+          .filter((r) => r.workPageId === workPageId)
+          .sort((a, b) => a.bubbleIndex - b.bubbleIndex)
+          .map((r) => ({ ...r })),
+      ),
+    upsert: (review) => Promise.resolve({ ...this.putReview(review) }),
+    remove: (workPageId, bubbleIndex) => {
+      const before = this.reviews.length;
+      this.reviews = this.reviews.filter((r) => !(r.workPageId === workPageId && r.bubbleIndex === bubbleIndex));
+      return Promise.resolve(this.reviews.length < before);
+    },
+    listForUser: (userId) => {
+      const pageIds = new Set(
+        this.workPages.filter((p) => p.createdBy === userId || this.owners.get(p.seriesId) === userId).map((p) => p.id),
+      );
+      return Promise.resolve(
+        this.reviews
+          .filter((r) => r.reviewerId === userId || pageIds.has(r.workPageId))
+          .sort((a, b) => a.workPageId.localeCompare(b.workPageId) || a.bubbleIndex - b.bubbleIndex)
+          .map((r) => ({ ...r })),
+      );
+    },
+  };
+
+  private putReview(review: BubbleReviewRecord): BubbleReviewRecord {
+    const existing = this.reviews.find((r) => r.workPageId === review.workPageId && r.bubbleIndex === review.bubbleIndex);
+    if (existing) return Object.assign(existing, review);
+    const created = { ...review };
+    this.reviews.push(created);
+    return created;
+  }
+
+  private dropReviewsOfSeries(seriesId: string): void {
+    const ids = new Set(this.workPages.filter((p) => p.seriesId === seriesId).map((p) => p.id));
+    this.reviews = this.reviews.filter((r) => !ids.has(r.workPageId));
+  }
 
   private findWorkPage(seriesId: string, chapterId: string, pageIndex: number): WorkPageRecord | undefined {
     const p = this.workPages.find((x) => x.seriesId === seriesId && x.chapterId === chapterId && x.pageIndex === pageIndex);

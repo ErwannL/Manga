@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  bubbleReviewSchema,
   historyEventSchema,
   memoryVersionResponseSchema,
   preferencesSchema,
@@ -10,6 +11,8 @@ import {
   workPageSchema,
 } from '@manga/shared';
 import type {
+  BubbleReview,
+  BubbleReviewStatus,
   HistoryEvent,
   PageAction,
   Preferences,
@@ -39,7 +42,15 @@ const seriesListSchema = z.object({ series: z.array(z.object({ id: z.string(), n
 const seriesRoleResponseSchema = z.object({ role: seriesRoleSchema });
 const pageResponseSchema = z.object({ page: workPageSchema });
 const historyResponseSchema = z.object({ history: z.array(historyEventSchema) });
+const bubbleReviewsResponseSchema = z.object({ role: seriesRoleSchema, reviews: z.array(bubbleReviewSchema) });
+const bubbleReviewResponseSchema = z.object({ review: bubbleReviewSchema });
 const commentResponseSchema = z.object({ event: historyEventSchema });
+
+/** Empreinte d'un texte de bulle : SHA-256 (UTF-8) en hexadécimal minuscule, identique à celle du serveur. */
+export async function hashBubbleText(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 export interface ApiClientOptions {
   baseUrl: string;
@@ -176,6 +187,23 @@ export class ApiClient {
 
   async workPageHistory(seriesId: string, chapterId: string, pageIndex: number): Promise<HistoryEvent[]> {
     return (await this.request('GET', `${this.pagePath(seriesId, chapterId, pageIndex)}/history?limit=50`, historyResponseSchema)).history;
+  }
+
+  /** Validations par bulle d'une page de travail (`stale` : le texte a changé depuis la revue). */
+  async bubbleReviews(workPageId: string): Promise<BubbleReview[]> {
+    return (await this.request('GET', `/work-pages/${encodeURIComponent(workPageId)}/bubble-reviews`, bubbleReviewsResponseSchema)).reviews;
+  }
+
+  /** Valide la bulle `bubbleIndex` (0-based) ou demande une modification ; `text` est le texte serveur relu (409 STALE_BUBBLE s'il a changé). */
+  async reviewBubble(workPageId: string, bubbleIndex: number, status: BubbleReviewStatus, text: string): Promise<BubbleReview> {
+    const path = `/work-pages/${encodeURIComponent(workPageId)}/bubbles/${bubbleIndex}/review`;
+    const body = { status, textHash: await hashBubbleText(text) };
+    return (await this.request('PUT', path, bubbleReviewResponseSchema, body)).review;
+  }
+
+  /** Annule la revue de la bulle (validation retirée). */
+  async clearBubbleReview(workPageId: string, bubbleIndex: number): Promise<void> {
+    await this.request('DELETE', `/work-pages/${encodeURIComponent(workPageId)}/bubbles/${bubbleIndex}/review`, z.undefined());
   }
 
   async logout(): Promise<void> {

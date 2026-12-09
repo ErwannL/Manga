@@ -76,7 +76,7 @@ export function registerMeRoutes(app: FastifyInstance): void {
   app.get('/me/export', { ...guard, config: { rateLimit } }, async (request) => {
     const user = request.user;
     if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
-    const [quota, costLogs, series, chapterPages, memberships, authoredHistory, apiKeys, workPages, billing] = await Promise.all([
+    const [quota, costLogs, series, chapterPages, memberships, authoredHistory, apiKeys, workPages, bubbleReviews, billing] = await Promise.all([
       app.services.quota.status(user.id),
       app.store.costs.listForUser(user.id, EXPORT_LOGS),
       exportSeries(app, user.id),
@@ -85,6 +85,7 @@ export function registerMeRoutes(app: FastifyInstance): void {
       app.store.workflow.listHistoryByAuthor(user.id),
       app.services.apiKeys.list(user.id),
       app.store.workflow.listPagesForUser(user.id),
+      app.store.bubbleReviews.listForUser(user.id),
       app.store.billing.get(user.id),
     ]);
     return {
@@ -107,6 +108,15 @@ export function registerMeRoutes(app: FastifyInstance): void {
       apiKeys: apiKeys.map(toApiKeyDto),
       // Pages de travail (traductions du workflow) des séries possédées ou créées par l'utilisateur.
       workPages: workPages.map(toWorkPageDto),
+      // Validations par bulle : celles faites par l'utilisateur et celles de ses pages de travail.
+      bubbleReviews: bubbleReviews.map((r) => ({
+        workPageId: r.workPageId,
+        bubbleIndex: r.bubbleIndex,
+        status: r.status,
+        textHash: r.textHash,
+        reviewerId: r.reviewerId,
+        updatedAt: r.updatedAt.toISOString(),
+      })),
       // Paiement : identifiants du prestataire et état de l'abonnement (aucune donnée de carte n'est conservée).
       billing: billing
         ? {
