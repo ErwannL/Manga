@@ -293,7 +293,7 @@ Les tests (`npm test -w @manga/memory-trial`) tournent hors réseau avec un clie
 
 ## Extension navigateur (`apps/extension`)
 
-Extension Manifest V3 (Chrome, Brave, Edge, Opera) : traduit une image de la page et affiche le résultat en superposition (Shadow DOM, un bloc par bulle, bouton masquer/afficher). Aucun secret dans l'extension : la clé IA, les quotas et la facturation restent côté API.
+Extension Manifest V3 (Chrome, Brave, Edge, Opera) : traduit une image de la page et affiche le résultat en superposition (Shadow DOM, bulles nettoyées et lettrées dans leur forme, bouton masquer/afficher ; voir « Rendu superposé »). Aucun secret dans l'extension : la clé IA, les quotas et la facturation restent côté API.
 
 ```bash
 npm install
@@ -312,6 +312,23 @@ Notez l'ID affiché, puis lancez l'API avec `EXTENSION_ORIGINS=chrome-extension:
 **Page de test** : `apps/extension/test-page/index.html` (image SVG générée par le projet, libre de droits, aucun scan), à servir en HTTP local, par ex. `npx http-server apps/extension/test-page` ou `python3 -m http.server -d apps/extension/test-page 8080`, puis ouvrir `http://localhost:8080`. Sans `ANTHROPIC_API_KEY`, l'API renvoie les bulles du pipeline factice (le test e2e injecte un pipeline déterministe).
 
 **Tests** : `npm test` (vitest : positionnement de l'overlay, client API avec `fetch` mocké, validation du manifest). E2E Playwright : `npm run e2e` (construit l'extension, lance l'API en mémoire, charge l'extension dans Chromium en mode headless « new », ouvre la page de test et vérifie l'overlay). Prérequis : `npx playwright install chromium` ; avec un Chromium déjà installé : `PW_CHROMIUM_PATH=/chemin/vers/chrome npm run e2e`. Le headless nouveau mode ne demande pas d'écran ; si besoin (autre configuration), préfixer avec `xvfb-run --auto-servernum`. La CI exécute ce job (`e2e-extension`) sous `xvfb-run`.
+
+### Rendu superposé
+
+L'overlay ne colle plus un rectangle blanc sur la bulle : il **efface le texte d'origine dans la forme de la bulle** et y **lettre la traduction**, comme le ferait un lettreur. Cas de référence : la bulle de pensée coréenne à bord hérissé « 이거 심상치 않은데… » (fixture CC0 créée par le projet, `packages/pipeline/fixtures/overlay-ko-thought.png`).
+
+| Original | Avant (rendu brut en rectangle) | Après |
+|---|---|---|
+| ![Original](docs/overlay-rendering/original.png) | ![Avant : rectangle opaque débordant, capitales génériques, calque « CECI NE SENT PAS BON. »](docs/overlay-rendering/avant.png) | ![Après : bulle nettoyée, texte italique centré dans le contour, « Ça sent pas bon, ça… »](docs/overlay-rendering/apres.png) |
+
+- **Effacement** : l'image d'origine (octets déjà capturés pour l'API) est décodée en `ImageBitmap` ; la couleur de fond est échantillonnée dans la couronne intérieure de la bulle (loin du texte) et seule la forme de la bulle, un peu réduite pour garder le trait, est remplie sur une couche canvas transparente posée sur l'image du site (la page n'est jamais modifiée, « Masquer » retire la couche). Sans image décodable, le fond est supposé blanc.
+- **Forme** : contour (`polygon`) fourni par le modèle vision, sinon ellipse inscrite dans la `bbox` (rectangle pour une bulle `narration`).
+- **Lettrage** (`@manga/lettering`, `fitInShape`) : recherche dichotomique de la plus grande taille entière pour laquelle chaque ligne tient dans la corde de la forme à sa hauteur, césure aux espaces et après les traits d'union (espaces insécables respectés), lignes équilibrées, bloc centré verticalement et chaque ligne centrée sur sa corde, marges intérieures. Un test vérifie qu'aucun glyphe ne sort de la forme (ellipse, rectangle, contour hérissé).
+- **Typographie** : Comic Neue Bold (et Bold Italique pour la pensée) et Bangers (cris et onomatopées), polices libres **SIL OFL 1.1** embarquées dans le script de contenu (`apps/extension/assets/fonts`, licences `OFL-*.txt` copiées dans `dist/fonts`) : ni Google Fonts ni requête distante. Casse naturelle du français ; capitales seulement pour `shout` et `sfx`.
+- **Style de bulle** : le champ optionnel `style` (`speech`, `thought`, `shout`, `sfx`, `narration`) est rempli par le modèle vision, transmis au traducteur et renvoyé par l'API avec `polygon` (champs optionnels : les anciennes réponses et les caches locaux restent valides ; la version de cache sans série passe à `no-series-memory:v2`).
+- **Traduction** : le prompt de l'adaptateur Anthropic impose un français naturel de BD, le registre oral, la ponctuation expressive (`…`, `!?`, `—`) et interdit le calque littéral (« 이거 심상치 않은데… » → « Ça sent pas bon, ça… » et non « Ceci ne sent pas bon. »).
+- **Accessibilité** : le texte traduit reste dans le DOM (blocs transparents positionnés sur chaque bulle) pour les lecteurs d'écran ; en cas d'échec du canvas, repli sur un bloc de texte simple.
+- **Tests** : `packages/lettering/test/shape.test.ts` (fit, non-débordement, césure, casse), `packages/pipeline/test/anthropic.test.ts` (prompts), et le test e2e « qualité du rendu » (`apps/extension/e2e`) qui vérifie sur un vrai Chromium qu'aucun pixel n'est dessiné hors du contour, que tout le coréen d'origine est recouvert, puis compare la capture à la référence `apps/extension/e2e/__screenshots__/overlay-ko-thought.png` (tolérance 2 % de pixels). Les captures ci-dessus sont régénérées par ce test : `OVERLAY_SHOTS=1 npm run e2e -w @manga/extension` (« avant » = l'ancien overlay rectangulaire rejoué avec le calque littéral). Mise à jour de la référence : `npx playwright test --update-snapshots` dans `apps/extension`.
 
 ### Mode éditeur (nettoyage, lettrage, correction manuelle, export PNG)
 
