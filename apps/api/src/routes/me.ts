@@ -4,6 +4,7 @@ import { SESSION_COOKIE, toUserPublic } from '../app.js';
 import { AppError } from '../errors.js';
 import { toHistoryDto } from './workflow.js';
 import { toApiKeyDto } from './api-keys.js';
+import { toWorkPageDto } from './workflow.js';
 
 /** Séries de l'utilisateur avec personnages, glossaire et expressions. */
 async function exportSeries(app: FastifyInstance, userId: string): Promise<unknown[]> {
@@ -59,7 +60,7 @@ export function registerMeRoutes(app: FastifyInstance): void {
   app.get('/me/export', { ...guard, config: { rateLimit } }, async (request) => {
     const user = request.user;
     if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
-    const [quota, costLogs, series, chapterPages, memberships, authoredHistory, apiKeys] = await Promise.all([
+    const [quota, costLogs, series, chapterPages, memberships, authoredHistory, apiKeys, workPages, billing] = await Promise.all([
       app.services.quota.status(user.id),
       app.store.costs.listForUser(user.id, EXPORT_LOGS),
       exportSeries(app, user.id),
@@ -67,6 +68,8 @@ export function registerMeRoutes(app: FastifyInstance): void {
       app.store.seriesMembers.listForUser(user.id),
       app.store.workflow.listHistoryByAuthor(user.id),
       app.services.apiKeys.list(user.id),
+      app.store.workflow.listPagesForUser(user.id),
+      app.store.billing.get(user.id),
     ]);
     return {
       exportedAt: new Date().toISOString(),
@@ -84,6 +87,18 @@ export function registerMeRoutes(app: FastifyInstance): void {
       history: authoredHistory.map(toHistoryDto),
       // Métadonnées des clés d'API (jamais le secret, qui n'est pas conservé).
       apiKeys: apiKeys.map(toApiKeyDto),
+      // Pages de travail (traductions du workflow) des séries possédées ou créées par l'utilisateur.
+      workPages: workPages.map(toWorkPageDto),
+      // Paiement : identifiants du prestataire et état de l'abonnement (aucune donnée de carte n'est conservée).
+      billing: billing
+        ? {
+            customerId: billing.customerId,
+            subscriptionId: billing.subscriptionId,
+            subscriptionStatus: billing.subscriptionStatus,
+            currentPeriodEnd: billing.currentPeriodEnd?.toISOString() ?? null,
+            cancelAtPeriodEnd: billing.cancelAtPeriodEnd,
+          }
+        : null,
     };
   });
 

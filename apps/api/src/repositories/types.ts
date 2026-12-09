@@ -191,6 +191,8 @@ export interface HistoryFilter {
 export interface WorkflowRepository {
   getPage(seriesId: string, chapterId: string, pageIndex: number): Promise<WorkPageRecord | undefined>;
   listPages(seriesId: string, chapterId: string): Promise<WorkPageRecord[]>;
+  /** Export RGPD : pages des séries possédées par l'utilisateur et pages qu'il a créées (séries d'autrui comprises). */
+  listPagesForUser(userId: string): Promise<WorkPageRecord[]>;
   /**
    * Écrit la page ET ses événements d'historique de façon atomique, uniquement si le statut courant
    * est `expectedStatus` et la version `expectedVersion` si fournie (contrôle optimiste de concurrence). Renvoie null sinon (conflit).
