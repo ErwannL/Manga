@@ -24,11 +24,9 @@
         <p id="quota">Quota : …</p>
         <label>
           Langue cible
-          <select id="target-lang">
-            <option value="fr">Français</option>
-            <option value="en">English</option>
-          </select>
+          <select id="target-lang" aria-describedby="lang-warning"></select>
         </label>
+        <p id="lang-warning" class="warning" role="status" aria-live="polite" hidden></p>
         <label>
           Série (mémoire de série)
           <select id="series">

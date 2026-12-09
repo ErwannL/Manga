@@ -75,6 +75,7 @@ form { display: grid; gap: 1rem; max-width: 28rem; }
 label { font-weight: 600; display: grid; gap: .3rem; }
 label.inline { display: flex; align-items: flex-start; gap: .6rem; font-weight: 400; }
 input[type='email'], input[type='password'], input[type='text'] { font: inherit; padding: .65rem .75rem; border: 2px solid #6b7287; border-radius: 8px; background: var(--bg); color: var(--text); }
+select { font: inherit; padding: .65rem .75rem; border: 2px solid #6b7287; border-radius: 8px; background: var(--bg); color: var(--text); }
 input[type='checkbox'] { width: 1.25rem; height: 1.25rem; margin-top: .2rem; }
 .status { min-height: 1.5rem; font-weight: 600; }
 .status.error { color: var(--error); }

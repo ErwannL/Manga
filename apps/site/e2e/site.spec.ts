@@ -262,3 +262,56 @@ test('en-têtes de sécurité (vercel.json) : CSP appliquée, aucune violation, 
   await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
   expect(violations).toEqual([]);
 });
+
+test('compte : choix de la langue de traduction — groupes, avertissement aria-live pour une langue bêta, synchro avec le compte', async ({ page }) => {
+  await mockMember(page);
+  await page.route('**/billing/status', (route) => route.fulfill({ status: 503, json: { error: 'PAYMENTS_DISABLED', message: 'x' } }));
+  let patched: unknown;
+  await page.route('**/me/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      patched = route.request().postDataJSON();
+      return route.fulfill({ json: patched });
+    }
+    return route.fulfill({ json: { targetLanguage: 'fr' } });
+  });
+  await page.goto('/compte/');
+  const select = page.getByLabel('Traduire vers');
+  await expect(select).toHaveValue('fr');
+  await expect(page.locator('#lang-warning')).toBeHidden();
+  // Groupes : recommandées (fr, en) puis bêta.
+  await expect(page.locator('#target-language optgroup')).toHaveCount(2);
+  await expect(page.locator('#target-language optgroup[label^="Recommandées"] option')).toHaveCount(2);
+  expect(await page.locator('#target-language optgroup[label^="Bêta"] option').count()).toBeGreaterThan(50);
+  await expect(page.locator('#lang-warning')).toHaveAttribute('aria-live', 'polite');
+
+  // Clavier : le sélecteur reçoit le focus et se commande sans souris.
+  await select.focus();
+  await select.selectOption('pt-BR');
+  await expect(page.locator('#lang-warning')).toBeVisible();
+  await expect(page.locator('#lang-warning')).toContainText('bêta');
+  await expect(page.locator('#status')).toContainText('enregistrée');
+  expect(patched).toEqual({ targetLanguage: 'pt-BR' });
+
+  await select.selectOption('en');
+  await expect(page.locator('#lang-warning')).toBeHidden();
+  expect(patched).toEqual({ targetLanguage: 'en' });
+
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test('compte : la préférence du compte est restaurée au chargement (langue bêta -> avertissement visible)', async ({ page }) => {
+  await mockMember(page);
+  await page.route('**/billing/status', (route) => route.fulfill({ status: 503, json: { error: 'PAYMENTS_DISABLED', message: 'x' } }));
+  await page.route('**/me/preferences', (route) => route.fulfill({ json: { targetLanguage: 'ko' } }));
+  await page.goto('/compte/');
+  await expect(page.getByLabel('Traduire vers')).toHaveValue('ko');
+  await expect(page.locator('#lang-warning')).toBeVisible();
+});
+
+test('fonctionnalités et tarifs : mention honnête sur la qualité des langues', async ({ page }) => {
+  for (const path of ['/fonctionnalites/', '/tarifs/']) {
+    await page.goto(path);
+    await expect(page.getByTestId('language-quality')).toContainText('Français et anglais : qualité optimale. Plus de 50 autres langues en bêta.');
+  }
+});

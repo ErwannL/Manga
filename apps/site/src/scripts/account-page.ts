@@ -2,6 +2,7 @@ import { AccountClient, ApiError, isPaymentsDisabled } from '../lib/account';
 import { buildBillingView } from '../lib/billing';
 import { buildKeyRows, revokeConfirmMessage } from '../lib/api-keys';
 import type { Usage } from '../lib/account';
+import { BETA_LANGUAGE_WARNING, isTargetLanguage, targetLanguageInfo } from '@manga/shared';
 import type { BillingStatus } from '@manga/shared';
 import { API_URL } from '../lib/config';
 
@@ -29,6 +30,30 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     const bar = byId<HTMLProgressElement>('quota-bar');
     bar.max = Math.max(q.pagesPerPeriod, 1);
     bar.value = Math.min(q.pagesUsed, bar.max);
+  }
+
+  // --- Langue de traduction : synchronisée avec le compte ; avertissement (aria-live) pour les langues bêta.
+  const langSelect = byId<HTMLSelectElement>('target-language');
+  const langWarning = byId('lang-warning');
+  const showLanguageWarning = (code: string): void => {
+    const beta = targetLanguageInfo(code)?.tier === 'beta';
+    langWarning.textContent = beta ? BETA_LANGUAGE_WARNING : '';
+    langWarning.hidden = !beta;
+  };
+  byId<HTMLFormElement>('lang-form').addEventListener('submit', (e) => e.preventDefault());
+  langSelect.addEventListener('change', () => {
+    const code = langSelect.value;
+    if (!isTargetLanguage(code)) return;
+    showLanguageWarning(code);
+    client
+      .setTargetLanguage(code)
+      .then(() => say('Langue de traduction enregistrée.', 'ok'))
+      .catch(fail);
+  });
+  async function renderLanguage(): Promise<void> {
+    const { targetLanguage } = await client.preferences();
+    langSelect.value = targetLanguage;
+    showLanguageWarning(targetLanguage);
   }
 
   const packButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('button[data-pack]')];
@@ -173,6 +198,8 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     if (!user) return;
     byId('user-email').textContent = user.email;
     renderUsage(await client.usage());
+    // Non bloquant : sans préférence lisible, le sélecteur garde la langue par défaut (fr).
+    await renderLanguage().catch(() => undefined);
     await renderBilling();
     await renderKeys();
   }

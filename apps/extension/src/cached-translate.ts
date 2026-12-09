@@ -1,4 +1,4 @@
-import type { ImageMimeType, TranslatePageRequest, TranslatePageResponse } from '@manga/shared';
+import type { ImageMimeType, TargetLanguageCode, TranslatePageRequest, TranslatePageResponse } from '@manga/shared';
 import type { MemoryVersionTracker } from './memory-version.js';
 import { base64ToBytes, buildCacheKey } from './translation-cache.js';
 import type { CachedTranslation, TranslationCache } from './translation-cache.js';
@@ -13,7 +13,8 @@ export interface CachedTranslateInput {
   cache: Pick<TranslationCache, 'get' | 'put'>;
   versions: MemoryVersionTracker;
   image: { mimeType: ImageMimeType; data: string };
-  targetLang: 'fr' | 'en';
+  /** Fait partie de la clé de cache : une langue différente ne réutilise jamais une traduction. */
+  targetLang: TargetLanguageCode;
   user: string | undefined;
   seriesId: string | undefined;
 }

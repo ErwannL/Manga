@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { targetLanguageSchema } from './languages.js';
 import { planIdSchema } from './plans.js';
 import type { PlanId } from './plans.js';
 
@@ -65,7 +66,7 @@ export type QuotaStatus = z.infer<typeof quotaStatusSchema>;
 export const LANGS = ['ja', 'ko', 'zh', 'en', 'fr'] as const;
 export const translateInputSchema = z.object({
   sourceLang: z.enum(LANGS),
-  targetLang: z.enum(['fr', 'en']),
+  targetLang: targetLanguageSchema,
 });
 export type TranslateInput = z.infer<typeof translateInputSchema>;
 
@@ -108,7 +109,8 @@ export const translatePageRequestSchema = z.object({
       .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'base64 invalide'),
   }),
   sourceLang: z.enum(LANGS).default('ja'),
-  targetLang: z.enum(['fr', 'en']),
+  /** Langue cible (liste fermée). Absente : la langue préférée du compte est utilisée. */
+  targetLang: targetLanguageSchema.optional(),
   /** Série (mémoire de série : personnages, glossaire, expressions) à appliquer ; doit appartenir à l'utilisateur. */
   seriesId: z.string().uuid().optional(),
   /** Chapitre en cours : les pages déjà traduites du chapitre servent de contexte aux suivantes. */

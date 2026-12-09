@@ -31,6 +31,9 @@ export interface SeriesMemoryServiceOptions {
   maxChars?: number;
 }
 
+/** Langues dans lesquelles les fiches personnages sont rédigées (déclarées fr/en) : repli sur le nom source. */
+const CHARACTER_NOTE_LANGS: readonly string[] = ['fr', 'en'];
+
 function characterNote(c: Character): string {
   const parts: string[] = ['personnage'];
   if (c.gender && c.gender !== 'unknown') parts.push(`genre : ${c.gender}`);
@@ -79,7 +82,11 @@ export class SeriesMemoryService {
 
     const chars: RecallEntry[] = [];
     for (const c of characters) {
-      const target = c.names[targetLang] ?? c.sourceName;
+      // Fiche rédigée en fr/en (registre, tics) : pour une autre langue, elle n'est injectée que si le nom y est
+      // explicitement traduit (jamais de contenu d'une langue réutilisé tel quel pour une autre).
+      const explicit = c.names[targetLang];
+      if (explicit === undefined && !CHARACTER_NOTE_LANGS.includes(targetLang)) continue;
+      const target = explicit ?? c.sourceName;
       const note = characterNote(c);
       for (const name of [c.sourceName, ...c.aliases]) {
         if (hit(name)) chars.push({ source: name, target, note });

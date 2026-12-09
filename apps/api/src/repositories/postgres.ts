@@ -1,5 +1,5 @@
 import pg from 'pg';
-import type { AiCostLog, MemberRole, PageStatus, PlanId, SeriesRole, WorkBubble } from '@manga/shared';
+import type { AiCostLog, MemberRole, PageStatus, PlanId, SeriesRole, TargetLanguageCode, WorkBubble } from '@manga/shared';
 import { PostgresSeriesMemoryStore, type Queryable } from '@manga/series-memory';
 import { poolOptions } from '../db/connection.js';
 import { EmailTakenError } from '../errors.js';
@@ -26,6 +26,7 @@ interface UserRow {
   credits: number;
   terms_accepted_at: Date;
   terms_version: string;
+  target_language: TargetLanguageCode;
   created_at: Date;
 }
 
@@ -48,6 +49,7 @@ const toUser = (r: UserRow): UserRecord => ({
   credits: r.credits,
   termsAcceptedAt: r.terms_accepted_at,
   termsVersion: r.terms_version,
+  targetLanguage: r.target_language,
   createdAt: r.created_at,
 });
 
@@ -323,6 +325,9 @@ export function createPostgresStore(connectionString: string): Store {
       },
       async setPlan(id, plan) {
         await pool.query('UPDATE users SET plan = $2 WHERE id = $1', [id, plan]);
+      },
+      async setTargetLanguage(id, language) {
+        await pool.query('UPDATE users SET target_language = $2 WHERE id = $1', [id, language]);
       },
     },
     billing: {

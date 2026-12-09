@@ -582,7 +582,7 @@ components:
       additionalProperties: { type: string, minLength: 1 }
     TranslateRequest:
       type: object
-      required: [image, targetLang]
+      required: [image]
       properties:
         image:
           type: object
@@ -593,7 +593,10 @@ components:
               type: string
               description: Image encodée en base64 brut (sans préfixe `data:`), 8 Mo décodés au maximum
         sourceLang: { type: string, enum: [ja, ko, zh, en, fr], default: ja }
-        targetLang: { type: string, enum: [fr, en] }
+        targetLang:
+          type: string
+          enum: [fr, en, es, pt-BR, pt-PT, de, it, nl, pl, ru, uk, tr, ar, he, fa, ur, hi, bn, mr, ta, te, gu, kn, ml, pa, ne, si, id, ms, vi, th, tl, km, lo, my, mn, ja, ko, zh-Hans, zh-Hant, sv, no, da, fi, is, cs, sk, hu, ro, bg, el, sr, hr, bs, sl, mk, sq, lt, lv, et, mt, ga, cy, ca, eu, gl, ka, hy, az, kk, uz, sw, af, zu, am, ha]
+          description: Langue cible (liste fermée, BCP-47). `fr` et `en` sont recommandées, les autres sont en bêta (qualité variable). Absente, la langue préférée du compte (`fr` par défaut) est utilisée.
         seriesId:
           type: string
           format: uuid

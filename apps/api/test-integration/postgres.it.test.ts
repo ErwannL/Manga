@@ -40,6 +40,28 @@ describe('schéma et migrations', () => {
   });
 });
 
+describe('langue cible du compte (migration 007)', () => {
+  it("défaut 'fr', mise à jour persistée, format borné par le CHECK", async () => {
+    const u = await newUser();
+    expect(u.targetLanguage).toBe('fr');
+    await store().users.setTargetLanguage(u.id, 'pt-BR');
+    expect((await store().users.findById(u.id))?.targetLanguage).toBe('pt-BR');
+
+    const client = new pg.Client({ connectionString: globalThis.__mangaTestUrl });
+    await client.connect();
+    try {
+      const col = await client.query<{ column_default: string; is_nullable: string }>(
+        "SELECT column_default, is_nullable FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'target_language'",
+      );
+      expect(col.rows[0]?.column_default).toContain("'fr'");
+      expect(col.rows[0]?.is_nullable).toBe('NO');
+      await expect(client.query("UPDATE users SET target_language = 'pas valide!' WHERE id = $1", [u.id])).rejects.toThrow();
+    } finally {
+      await client.end();
+    }
+  });
+});
+
 describe('utilisateurs et sessions', () => {
   it('crée, retrouve, refuse le doublon (EmailTakenError) et supprime en cascade', async () => {
     const u = await newUser();

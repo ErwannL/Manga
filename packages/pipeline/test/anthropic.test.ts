@@ -129,6 +129,21 @@ describe('AnthropicTranslator', () => {
     expect(client.calls[0]?.system).toContain('JSON');
   });
 
+  it('accepte toute langue de la liste fermée (ex. pt-BR) et transmet son code', async () => {
+    const client = mockClient([{ text: ok }]);
+    const out = await new AnthropicTranslator({ client }).translate(request({ targetLang: 'pt-BR' }));
+    expect(out.every((t) => t.targetLang === 'pt-BR')).toBe(true);
+    expect((JSON.parse(String(client.calls[0]?.messages[0]?.content)) as { targetLang: string }).targetLang).toBe('pt-BR');
+  });
+
+  it('refuse une langue hors liste sans appeler le modèle', async () => {
+    const client = mockClient([{ text: ok }]);
+    await expect(
+      new AnthropicTranslator({ client }).translate(request({ targetLang: 'xx' as unknown as 'fr' })),
+    ).rejects.toThrow(RangeError);
+    expect(client.calls).toHaveLength(0);
+  });
+
   it.each([
     ['JSON invalide', '{oops'],
     ['mauvaise forme', JSON.stringify({ result: [] })],

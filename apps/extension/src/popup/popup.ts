@@ -1,8 +1,15 @@
+import {
+  BETA_LANGUAGE_WARNING,
+  TARGET_LANGUAGE_GROUP_LABELS,
+  groupTargetLanguages,
+  isTargetLanguage,
+  targetLanguageInfo,
+  targetLanguageOptionText,
+} from '@manga/shared';
 import { ApiClient, ApiError } from '../api-client.js';
 import { hostPermissionPattern, normalizeApiUrl } from '../api-url.js';
 import type { SimpleReply } from '../messages.js';
 import { getEmail, getSettings, getToken, saveSettings, setSession } from '../settings.js';
-import type { TargetLang } from '../settings.js';
 import { TranslationCache } from '../translation-cache.js';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -17,6 +24,38 @@ const say = (text: string, isError = false): void => {
   message.classList.toggle('error', isError);
 };
 const errorText = (e: unknown): string => (e instanceof ApiError || e instanceof Error ? e.message : 'Erreur inattendue');
+
+/** Sélecteur de langue cible : « Recommandées » (fr, en) puis « Bêta », comme sur le site. */
+function fillLanguageSelect(): void {
+  const select = $<HTMLSelectElement>('target-lang');
+  const groups = groupTargetLanguages();
+  for (const [key, list] of [['recommended', groups.recommended], ['beta', groups.beta]] as const) {
+    const group = document.createElement('optgroup');
+    group.label = TARGET_LANGUAGE_GROUP_LABELS[key];
+    for (const l of list) group.append(new Option(targetLanguageOptionText(l), l.code));
+    select.append(group);
+  }
+}
+
+/** Avertissement (aria-live) quand une langue bêta est sélectionnée. */
+function showLanguageWarning(code: string): void {
+  const warning = $('lang-warning');
+  const beta = targetLanguageInfo(code)?.tier === 'beta';
+  warning.textContent = beta ? BETA_LANGUAGE_WARNING : '';
+  warning.hidden = !beta;
+}
+
+/** Le compte fait foi : on lit la préférence au chargement et on l'applique au réglage local (et donc à la clé de cache). */
+async function syncLanguage(apiUrl: string, token: string): Promise<void> {
+  try {
+    const { targetLanguage } = await new ApiClient({ baseUrl: apiUrl, token }).preferences();
+    await saveSettings({ targetLang: targetLanguage });
+    $<HTMLSelectElement>('target-lang').value = targetLanguage;
+    showLanguageWarning(targetLanguage);
+  } catch {
+    /* API injoignable ou ancienne version : on garde le réglage local */
+  }
+}
 
 /** Demande (au clic de l'utilisateur) l'accès à l'hôte de l'API s'il n'est pas déjà couvert. */
 async function ensureHostAccess(apiUrl: string): Promise<boolean> {
@@ -59,12 +98,14 @@ async function render(): Promise<void> {
   const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
   $<HTMLInputElement>('api-url').value = settings.apiUrl;
   $<HTMLSelectElement>('target-lang').value = settings.targetLang;
+  showLanguageWarning(settings.targetLang);
   const loggedIn = token !== undefined;
   $('login-view').hidden = loggedIn;
   $('main-view').hidden = !loggedIn;
   if (loggedIn) {
     $('user-email').textContent = email ?? '';
     await refreshQuota(settings.apiUrl, token);
+    await syncLanguage(settings.apiUrl, token);
     await refreshSeries(settings.apiUrl, token, settings.seriesId);
   }
 }
@@ -107,7 +148,19 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', (ev) => {
 
 $<HTMLSelectElement>('target-lang').addEventListener('change', (ev) => {
   const value = (ev.target as HTMLSelectElement).value;
-  void saveSettings({ targetLang: (value === 'en' ? 'en' : 'fr') satisfies TargetLang });
+  if (!isTargetLanguage(value)) return;
+  showLanguageWarning(value);
+  void (async () => {
+    await saveSettings({ targetLang: value });
+    const [{ apiUrl }, token] = await Promise.all([getSettings(), getToken()]);
+    if (!token) return;
+    try {
+      await new ApiClient({ baseUrl: apiUrl, token }).setTargetLanguage(value);
+      say('Langue enregistrée sur votre compte');
+    } catch (e) {
+      say(`Langue appliquée sur ce navigateur seulement : ${errorText(e)}`, true);
+    }
+  })();
 });
 
 $<HTMLSelectElement>('series').addEventListener('change', (ev) => {
@@ -148,4 +201,5 @@ $('select-image').addEventListener('click', () => {
   })();
 });
 
+fillLanguageSelect();
 void render();

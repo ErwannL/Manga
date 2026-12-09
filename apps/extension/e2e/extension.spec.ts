@@ -143,6 +143,41 @@ test.describe.serial('extension MV3', () => {
     await popup.close();
   });
 
+  test('langue cible : sélecteur groupé, avertissement bêta, synchronisé avec le compte', async () => {
+    const accountLang = async (): Promise<string> => {
+      const login = await fetch(`${apiUrl}/auth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
+      });
+      const { token } = (await login.json()) as { token: string };
+      const prefs = await fetch(`${apiUrl}/me/preferences`, { headers: { authorization: `Bearer ${token}` } });
+      return ((await prefs.json()) as { targetLanguage: string }).targetLanguage;
+    };
+    const popup = await openPopup();
+    const select = popup.locator('#target-lang');
+    await expect(select).toHaveValue('fr');
+    await expect(select.locator('optgroup')).toHaveCount(2);
+    await expect(popup.locator('#lang-warning')).toBeHidden();
+    await expect(popup.locator('#lang-warning')).toHaveAttribute('aria-live', 'polite');
+
+    await select.selectOption('ja');
+    await expect(popup.locator('#lang-warning')).toBeVisible();
+    await expect(popup.locator('#message')).toContainText('enregistrée');
+    expect(await accountLang()).toBe('ja');
+
+    // Le compte fait foi : à la réouverture, la préférence du compte est relue.
+    await popup.close();
+    const again = await openPopup();
+    await expect(again.locator('#target-lang')).toHaveValue('ja');
+    await expect(again.locator('#lang-warning')).toBeVisible();
+
+    await again.locator('#target-lang').selectOption('fr');
+    await expect(again.locator('#lang-warning')).toBeHidden();
+    await expect.poll(accountLang).toBe('fr');
+    await again.close();
+  });
+
   test('mode sélection : survol + clic affiche l’overlay positionné sur l’image', async () => {
     const page = await context.newPage();
     await page.goto(pageUrl);

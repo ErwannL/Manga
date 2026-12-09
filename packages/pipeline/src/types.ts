@@ -1,4 +1,4 @@
-import type { Lang } from './langs.js';
+import type { Lang, TargetLanguageCode } from './langs.js';
 
 export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
 
@@ -50,7 +50,7 @@ export interface Translation {
   targetLang: TargetLang;
 }
 
-export type TargetLang = 'fr' | 'en';
+export type TargetLang = TargetLanguageCode;
 
 /** Page déjà traduite, transmise comme contexte aux pages suivantes. */
 export interface TranslatedPage {

@@ -125,12 +125,17 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 - Local : `docker run --rm -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=manga_test -p 5432:5432 postgres:16`, puis `DATABASE_URL_TEST=postgres://postgres:postgres@localhost:5432/manga_test npm run test:integration`.
 - CI : job `integration-postgres` (service `postgres:16` avec healthcheck, Node 22).
 
+## Langues cibles
+
+Liste fermée `TARGET_LANGUAGES` (`packages/shared/src/languages.ts`, codes BCP-47, libellé dans la langue + libellé FR). Français et anglais : qualité optimale (`tier: 'recommended'`) ; toutes les autres langues sont en bêta (qualité variable). Mémoire de série : glossaire, expressions et noms de personnages sont stockés **par langue cible** (`translations[lang]`, `renderings[lang]`, `names[lang]`) ; pour une langue donnée, seules les entrées de CETTE langue sont injectées dans le prompt. Les fiches personnages (registre, tics) sont rédigées en fr/en : pour une autre langue, un personnage n'est injecté que si son nom y est traduit explicitement.
+
 ## API
 
 - `POST /auth/register` (email, password, `acceptTerms: true`), `POST /auth/login`, `POST /auth/logout`
 - `POST /auth/token` (email, password) : jeton Bearer opaque pour l'extension, stocké haché comme les sessions ; toutes les routes protégées acceptent le cookie OU `Authorization: Bearer <jeton>`
+- `GET /me/preferences`, `PATCH /me/preferences` (`{ targetLanguage }`, liste fermée `TARGET_LANGUAGES` de `@manga/shared` : 76 langues, `fr` et `en` « recommandées », les autres « bêta » ; défaut `fr`, incluse dans l'export RGPD)
 - `GET /me`, `GET /me/usage` (quota + journal des coûts IA), `GET /me/export` (RGPD), `DELETE /me` (RGPD, confirmation par mot de passe)
-- `POST /pages/translate` : reçoit `{ image: { mimeType: png|jpeg|webp, data: <base64, 8 Mo max> }, sourceLang?, targetLang, seriesId?, chapterId? }` et renvoie `TranslatePageResponse` (`bubbles[{ bbox{x,y,w,h} relatifs 0..1, sourceText, translatedText }]`, `quota`, `warnings?`).
+- `POST /pages/translate` : reçoit `{ image: { mimeType: png|jpeg|webp, data: <base64, 8 Mo max> }, sourceLang?, targetLang?, seriesId?, chapterId? }` (`targetLang` : langue de la liste fermée ; absente, la préférence du compte est utilisée ; quota et tarif identiques pour toutes les langues) et renvoie `TranslatePageResponse` (`bubbles[{ bbox{x,y,w,h} relatifs 0..1, sourceText, translatedText }]`, `quota`, `warnings?`).
   Le vrai pipeline (`createPipeline`) est appelé : factice sans `ANTHROPIC_API_KEY`, réel (Anthropic) sinon. La page est réservée dans le quota avant l'appel et **remboursée** si le pipeline échoue ou dépasse `PIPELINE_TIMEOUT_MS` (échec : 502 `PIPELINE_FAILED` ; délai : 504 `PIPELINE_TIMEOUT`, messages génériques). Le délai dépassé ou la fermeture de la connexion par le client annule l'appel IA en cours (`AbortSignal` propagé à chaque étape puis à `client.messages.create`), le remboursement n'a lieu qu'une fois et aucune page de chapitre n'est enregistrée ; le coût d'un appel fournisseur déjà abouti reste journalisé (il est facturé). Les coûts rapportés par le pipeline sont journalisés (`AiCostService.record`, avec l'utilisateur). 402 `QUOTA_EXCEEDED` quand quota et crédits sont épuisés.
   - `chapterId` : les pages déjà traduites du chapitre (20 dernières, par utilisateur et par série) sont transmises comme contexte, puis la page courante est mémorisée.
   - `seriesId` (UUID d'une série dont l'utilisateur est propriétaire ou traducteur, sinon 404 ou 403 pour un correcteur) : la mémoire de série est utilisée (rappel, glossaire verrouillé appliqué) et `warnings[{ bubbleIndex, term, expected, locked, resolution }]` renvoie les écarts de cohérence.
@@ -210,7 +215,7 @@ RGPD : `GET /me/export` ajoute `memberships` et `history` (événements dont l'u
 
 ## Pipeline de traduction (`packages/pipeline`, `@manga/pipeline`)
 
-Détection des bulles → OCR (ja, ko, zh, en) → traduction FR/EN avec contexte du chapitre → nettoyage → lettrage.
+Détection des bulles → OCR (ja, ko, zh, en) → traduction vers la langue cible (liste fermée, fr/en recommandées) avec contexte du chapitre → nettoyage → lettrage.
 Chaque étape est une interface (`BubbleDetector`, `OcrEngine`, `Translator`, `Cleaner`, `Letterer`) ;
 `createPipeline(config)` assemble :
 
@@ -303,7 +308,7 @@ npm run build -w @manga/extension   # produit apps/extension/dist
 **Chargement « unpacked »** : `chrome://extensions` (ou `brave://`, `edge://`, `opera://extensions`) → activer le mode développeur → « Charger l'extension non empaquetée » → choisir `apps/extension/dist`.
 Notez l'ID affiché, puis lancez l'API avec `EXTENSION_ORIGINS=chrome-extension://<id>` (pour un `fetch` depuis une page de l'extension ; le service worker et la popup passent aussi par leurs host permissions).
 
-**Utilisation** : popup → Paramètres (URL de l'API, défaut `http://localhost:3000` ; `https` obligatoire hors localhost, l'accès à l'hôte est demandé à l'enregistrement) → connexion email / mot de passe → langue cible FR/EN, quota affiché.
+**Utilisation** : popup → Paramètres (URL de l'API, défaut `http://localhost:3000` ; `https` obligatoire hors localhost, l'accès à l'hôte est demandé à l'enregistrement) → connexion email / mot de passe → langue cible (sélecteur groupé « Recommandées » fr/en puis « Bêta », synchronisé avec le compte via `GET/PATCH /me/preferences`), quota affiché.
 - Clic droit sur une image → « Traduire cette image ».
 - Popup → « Sélectionner une image de la page » : survol puis clic, ou flèches / Tab puis Entrée au clavier ; Échap annule.
 

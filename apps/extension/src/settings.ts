@@ -1,6 +1,8 @@
+import { DEFAULT_TARGET_LANGUAGE, isTargetLanguage } from '@manga/shared';
+import type { TargetLanguageCode } from '@manga/shared';
 import { DEFAULT_API_URL, normalizeApiUrl } from './api-url.js';
 
-export type TargetLang = 'fr' | 'en';
+export type TargetLang = TargetLanguageCode;
 
 export interface Settings {
   apiUrl: string;
@@ -31,7 +33,7 @@ export async function getSettings(): Promise<Settings> {
     }
   }
   const seriesId = typeof raw.seriesId === 'string' && UUID.test(raw.seriesId) ? raw.seriesId : undefined;
-  return { apiUrl, targetLang: raw.targetLang === 'en' ? 'en' : 'fr', seriesId };
+  return { apiUrl, targetLang: isTargetLanguage(raw.targetLang) ? raw.targetLang : DEFAULT_TARGET_LANGUAGE, seriesId };
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {

@@ -1,4 +1,4 @@
-import type { AiCostLog, MemberRole, PageStatus, PlanId, SeriesRole, WorkBubble } from '@manga/shared';
+import type { AiCostLog, MemberRole, PageStatus, PlanId, SeriesRole, TargetLanguageCode, WorkBubble } from '@manga/shared';
 import type { SeriesMemoryStore } from '@manga/series-memory';
 
 export interface UserRecord {
@@ -10,6 +10,8 @@ export interface UserRecord {
   credits: number;
   termsAcceptedAt: Date;
   termsVersion: string;
+  /** Langue cible préférée (liste fermée, défaut 'fr'). */
+  targetLanguage: TargetLanguageCode;
   createdAt: Date;
 }
 
@@ -33,6 +35,8 @@ export interface UserRepository {
   addCredits(id: string, pages: number): Promise<void>;
   /** Plan courant (piloté par les événements de paiement vérifiés). */
   setPlan(id: string, plan: PlanId): Promise<void>;
+  /** Langue cible préférée du compte (déjà validée contre la liste fermée). */
+  setTargetLanguage(id: string, language: TargetLanguageCode): Promise<void>;
 }
 
 export interface SessionRepository {
