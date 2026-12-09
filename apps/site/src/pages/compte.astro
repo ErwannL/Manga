@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
 import { CREDIT_PACKS, DEFAULT_TARGET_LANGUAGE, TARGET_LANGUAGE_GROUP_LABELS, groupTargetLanguages, targetLanguageOptionText } from '@manga/shared';
 
 const languageGroups = groupTargetLanguages();
@@ -10,21 +11,21 @@ const languageGroups = groupTargetLanguages();
   description="Connexion, inscription, suivi de votre quota de pages, export de vos données et suppression du compte."
   noindex
 >
-  <h1>Mon compte</h1>
+  <PageHead kicker="Compte" title="Mon compte" jp="墨と紙">Votre quota, votre langue, vos clés et vos données, au même endroit.</PageHead>
   <p id="status" class="status" role="status" aria-live="polite"></p>
 
   <div id="guest">
-    <div class="grid">
-      <section class="card" aria-labelledby="login-title">
-        <h2 id="login-title" style="margin-top:0">Connexion</h2>
+    <div class="guest-grid">
+      <section class="panel sheet" aria-labelledby="login-title">
+        <h2 id="login-title">Connexion</h2>
         <form id="login-form">
           <label>Adresse e-mail <input type="email" name="email" autocomplete="email" required /></label>
           <label>Mot de passe <input type="password" name="password" autocomplete="current-password" required /></label>
           <button class="btn" type="submit">Se connecter</button>
         </form>
       </section>
-      <section class="card" aria-labelledby="register-title">
-        <h2 id="register-title" style="margin-top:0">Inscription</h2>
+      <section class="panel sheet" aria-labelledby="register-title">
+        <h2 id="register-title">Inscription</h2>
         <form id="register-form">
           <label>Adresse e-mail <input type="email" name="email" autocomplete="email" required /></label>
           <label>
@@ -67,7 +68,7 @@ const languageGroups = groupTargetLanguages();
     <section aria-labelledby="billing-title" id="billing">
       <h2 id="billing-title">Abonnement et crédits</h2>
       <p id="billing-msg" class="notice" role="status">Chargement…</p>
-      <p>
+      <p class="btn-row">
         <button class="btn" type="button" id="subscribe-monthly" data-kind="monthly" disabled>S’abonner (mensuel)</button>
         <button class="btn" type="button" id="subscribe-annual" data-kind="annual" disabled>S’abonner (annuel)</button>
         <button class="btn secondary" type="button" id="billing-portal" hidden>Gérer mon abonnement</button>
@@ -95,7 +96,7 @@ const languageGroups = groupTargetLanguages();
       <div id="new-key" class="secret-box" hidden>
         <p><strong>Copiez cette clé maintenant : elle ne sera plus jamais affichée.</strong> Si vous la perdez, révoquez-la et créez-en une autre.</p>
         <label>Votre nouvelle clé <input type="text" id="new-key-value" readonly autocomplete="off" spellcheck="false" /></label>
-        <p>
+        <p class="btn-row">
           <button class="btn" type="button" id="copy-key">Copier la clé</button>
           <button class="btn secondary" type="button" id="dismiss-key">J’ai copié la clé, la masquer</button>
         </p>

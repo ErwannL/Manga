@@ -33,9 +33,94 @@ describe('anneau de focus (WCAG 1.4.11, ≥ 3:1)', () => {
     expect(ratio(focus, '#ffffff')).toBeGreaterThanOrEqual(3);
     expect(ratio(focus, token('bg'))).toBeGreaterThanOrEqual(3);
     expect(ratio(focus, token('bg-alt'))).toBeGreaterThanOrEqual(3);
+    expect(ratio(focus, token('paper-hi'))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('a un anneau clair dédié sur les sections « encre de nuit »', () => {
+    expect(css).toMatch(/\.night :focus-visible\s*\{[^}]*outline-color:\s*var\(--focus-night\)/);
+    expect(ratio(token('focus-night'), token('night'))).toBeGreaterThanOrEqual(3);
+    expect(ratio(token('focus-night'), token('night-2'))).toBeGreaterThanOrEqual(3);
   });
 
   it('l’ancien orange ne passait pas (garde-fou du calcul)', () => {
     expect(ratio('#ff9f0a', '#ffffff')).toBeLessThan(3);
+  });
+});
+
+describe('palette « Encre & papier » : couples texte/fond WCAG AA', () => {
+  // [texte, fond, minimum] : 4.5 pour le texte courant, 3 pour les éléments graphiques et le grand texte.
+  const TEXT: [string, string][] = [
+    ['text', 'bg'],
+    ['text', 'bg-alt'],
+    ['text', 'paper-hi'],
+    ['muted', 'bg'],
+    ['muted', 'bg-alt'],
+    ['muted', 'paper-hi'],
+    ['link', 'bg'],
+    ['link', 'bg-alt'],
+    ['link', 'paper-hi'],
+    ['hanko-text', 'bg'],
+    ['hanko-text', 'bg-alt'],
+    ['hanko-text', 'paper-hi'],
+    ['primary-text', 'primary'],
+    ['paper-hi', 'hanko'], // bouton principal (« coup de tampon »)
+    ['paper-hi', 'hanko-text'], // bouton principal au survol
+    ['paper-hi', 'error'],
+    ['paper-hi', 'text'],
+    ['on-night', 'night'],
+    ['on-night', 'night-2'],
+    ['on-night-muted', 'night'],
+    ['on-night-muted', 'night-2'],
+    ['hanko-on-night', 'night'],
+    ['hanko-on-night', 'night-2'],
+    ['error', 'bg'],
+    ['error', 'paper-hi'],
+    ['ok', 'bg'],
+    ['ok', 'paper-hi'],
+    ['warn-text', 'warn-bg'],
+    ['disabled-text', 'disabled-bg'],
+  ];
+
+  it.each(TEXT)('--%s sur --%s ≥ 4,5:1', (fg, bg) => {
+    expect(ratio(token(fg), token(bg))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  const UI: [string, string][] = [
+    ['border', 'bg'],
+    ['border', 'paper-hi'],
+    ['hanko', 'bg'],
+    ['hanko', 'paper-hi'],
+    ['hanko-on-night', 'night'],
+    ['rule', 'bg'],
+    ['rule', 'paper-hi'],
+  ];
+
+  it.each(UI)('élément graphique --%s sur --%s ≥ 3:1', (fg, bg) => {
+    expect(ratio(token(fg), token(bg))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('un seul accent chromatique : le vermillon (les autres couleurs sont des encres neutres chaudes ou des états)', () => {
+    // Teinte (HSV) d'un hex : l'encre, le papier et leurs variantes restent dans le jaune-orangé très désaturé.
+    const hue = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+      const max = Math.max(r, g, b);
+      const d = max - Math.min(r, g, b);
+      if (d === 0) return 0;
+      const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return (h * 60 + 360) % 360;
+    };
+    const sat = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+      const max = Math.max(r, g, b);
+      return max === 0 ? 0 : (max - Math.min(r, g, b)) / max;
+    };
+    for (const name of ['bg', 'bg-alt', 'paper-hi', 'text', 'muted', 'night', 'night-2', 'on-night', 'on-night-muted']) {
+      const hex = token(name);
+      expect(sat(hex), `--${name} doit rester neutre`).toBeLessThan(0.35);
+      expect(hue(hex), `--${name} reste dans les tons chauds`).toBeLessThan(70);
+    }
+    // Interdit : bleu et violet (l'esthétique « SaaS IA » que le design écarte).
+    const forbidden = [...css.matchAll(/#([0-9a-fA-F]{6})\b/g)].map((m) => `#${m[1]}`).filter((hex) => sat(hex) > 0.25 && hue(hex) >= 180 && hue(hex) <= 330);
+    expect(forbidden).toEqual([]);
   });
 });

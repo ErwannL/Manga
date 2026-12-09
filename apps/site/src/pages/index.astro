@@ -1,64 +1,270 @@
 ---
 import Base from '../layouts/Base.astro';
-import HeroArt from '../components/HeroArt.astro';
-import MemoryArt from '../components/MemoryArt.astro';
+import { LANGUAGE_QUALITY_STATEMENT, TARGET_LANGUAGES as LANGS } from '@manga/shared';
+import type { TargetLanguageInfo } from '@manga/shared';
+
+const TARGET_LANGUAGES: readonly TargetLanguageInfo[] = LANGS;
+import { GLOSSARY, SEQUENCE, VOICE_SAMPLES, CHAPTER_COUNT } from '../lib/trial';
+
+const recommended = TARGET_LANGUAGES.filter((l) => l.tier === 'recommended');
+const beta = TARGET_LANGUAGES.filter((l) => l.tier === 'beta');
+
+// Rognages (en pixels de la page d'origine, 600 × 900) autour de la bulle où apparaît le sabre.
+const crops = [
+  { src: '/atelier/ch1-p1.png', x: 230, y: 40, w: 340, h: 180 },
+  { src: '/atelier/ch2-p2.png', x: 34, y: 218, w: 332, h: 180 },
+  { src: '/atelier/ch3-p1.png', x: 34, y: 218, w: 332, h: 180 },
+] as const;
+const cropStyle = (c: (typeof crops)[number]): string => `--x:${c.x};--y:${c.y};--w:${c.w};--h:${c.h}`;
+const split = (text: string): string[] => text.split(GLOSSARY.expected);
 ---
 
 <Base
-  title="Aide à la traduction de mangas, avec mémoire de série"
+  wide
+  title="Traduction de mangas légaux, avec mémoire de série"
   description="Extension de navigateur d’aide à la traduction et à la localisation de mangas légaux, avec une mémoire de série : personnages, façon de parler et glossaire constants sur des centaines de chapitres."
 >
-  <section class="hero">
-    <div>
-      <h1>Traduisez vos mangas légaux, avec un ton qui reste cohérent</h1>
+  <!-- Planche 1 : le geste -->
+  <section class="wrap hero" aria-labelledby="titre">
+    <div class="hero-copy panel tone">
+      <span class="stamp" aria-hidden="true">判</span>
+      <span class="vert jp" aria-hidden="true">墨と紙</span>
+      <p class="kicker">Atelier de localisation · Chrome, Brave, Edge, Opera</p>
+      <h1 id="titre">Chaque bulle garde <em>sa voix</em>.</h1>
       <p class="lead">
-        Une extension pour Chrome, Brave, Edge et Opera qui vous aide à traduire et localiser les pages que vous avez le droit de
-        traiter : plateformes officielles, éditeurs, auteurs indépendants, pages dont vous détenez les droits.
+        Lumiraw lit les bulles de la page que vous avez sous les yeux, les traduit en tenant compte de ce qui précède, et pose le texte
+        par-dessus. D’un chapitre à l’autre, il se souvient de qui parle, de sa façon de parler, et de comment s’appelle le sabre.
       </p>
       <div class="actions">
         <a class="btn" href="/telechargement/">Télécharger l’extension</a>
         <a class="btn secondary" href="/tarifs/">Voir les tarifs</a>
       </div>
-    </div>
-    <HeroArt />
-  </section>
-
-  <section aria-labelledby="memoire">
-    <h2 id="memoire">La mémoire de série : ce qui nous différencie</h2>
-    <div class="grid">
-      <div>
-        <p>
-          Traduire un chapitre est facile ; rester cohérent sur des centaines de chapitres l’est beaucoup moins. La mémoire de série
-          conserve, pour chaque œuvre :
-        </p>
-        <ul>
-          <li><strong>les personnages</strong> : noms, rôles, relations ;</li>
-          <li><strong>leur façon de parler</strong> : tutoiement, registre, tics de langage ;</li>
-          <li><strong>un glossaire constant</strong> : un terme traduit d’une façon le reste de la même manière, chapitre après chapitre.</li>
-        </ul>
-      </div>
-      <MemoryArt />
-    </div>
-  </section>
-
-  <section aria-labelledby="public">
-    <h2 id="public">Pour qui ?</h2>
-    <div class="grid">
-      <div class="card"><h3>Plateformes officielles</h3><p>Localisez des pages dont la plateforme a les droits de traitement.</p></div>
-      <div class="card"><h3>Éditeurs</h3><p>Préparez une traduction de travail cohérente avant relecture et lettrage.</p></div>
-      <div class="card"><h3>Auteurs indépendants</h3><p>Traduisez vos propres œuvres pour atteindre de nouveaux lecteurs.</p></div>
-      <div class="card"><h3>Vos propres pages</h3><p>Toute page que vous possédez ou que vous avez le droit de traiter.</p></div>
-    </div>
-  </section>
-
-  <section class="band" aria-labelledby="droits">
-    <div class="container">
-      <h2 id="droits" style="margin-top:0">Un outil, pas une bibliothèque</h2>
-      <p>
-        Le service ne publie, n’héberge ni ne diffuse aucune page, image ou scan. Il traite ce que vous lui envoyez, pour vous, et vous
-        êtes responsable de disposer des droits nécessaires (voir les <a href="/cgu/">CGU</a>). Vos pages ne servent jamais à entraîner un
-        modèle sans votre accord explicite.
+      <p class="fine">
+        Pour les pages que vous avez le droit de traiter : plateformes officielles, éditeurs, auteurs, vos propres planches.
       </p>
     </div>
+
+    <figure class="hero-bubble panel stack">
+      <span class="tag sfx" aria-hidden="true">Avant / après</span>
+      <div class="ba">
+        <figure>
+          <img
+            class="avant"
+            src="/atelier/bulle-avant.png"
+            width="600"
+            height="420"
+            alt="Une bulle de pensée à bord hérissé, en coréen : « 이거 심상치 않은데… »."
+          />
+          <figcaption class="legend">Avant : le coréen d’origine</figcaption>
+        </figure>
+        <figure>
+          <img
+            class="apres"
+            src="/atelier/bulle-apres.png"
+            width="600"
+            height="420"
+            alt="La même bulle, lettrée en français : « Ça sent pas bon, ça… »."
+          />
+          <figcaption class="legend">Après : lettrée en français</figcaption>
+        </figure>
+      </div>
+      <figcaption class="ba-caption">
+        <span>Une bulle coréenne, puis la même, en français.</span>
+        <button type="button" class="replay" id="replay-ink">Rejouer l’encre</button>
+      </figcaption>
+    </figure>
   </section>
+
+  <section class="wrap" aria-labelledby="gestes">
+    <h2 id="gestes" class="sr-only">Comment ça marche</h2>
+    <div class="steps">
+      <div class="panel">
+        <span class="num" aria-hidden="true">1</span>
+        <h3>Vous ouvrez une page</h3>
+        <p>
+          Une page ou une image, choisie dans votre navigateur. Le service n’héberge ni ne diffuse aucune page : il traite ce que vous lui
+          envoyez, pour vous.
+        </p>
+      </div>
+      <div class="panel">
+        <span class="num" aria-hidden="true">2</span>
+        <h3>Les bulles sont lues</h3>
+        <p>Détection des bulles, puis lecture du japonais, du coréen, du chinois ou de l’anglais.</p>
+      </div>
+      <div class="panel">
+        <span class="num" aria-hidden="true">3</span>
+        <h3>La traduction se pose dessus</h3>
+        <p>
+          Elle s’affiche en superposition, bulle par bulle, avec le contexte du chapitre et la mémoire de la série. Un bouton la masque
+          ou la réaffiche.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Planche 2 : la mémoire -->
+  <section class="planche night tone tone-bottom cut-top" aria-labelledby="memoire" style="margin-top:4rem">
+    <div class="wrap">
+      <span class="rail jp vert" aria-hidden="true">記憶</span>
+      <p class="planche-mark" style="color:var(--on-night-muted)">Planche 2</p>
+      <div class="memory-intro">
+        <h2 id="memoire">Un sabre garde son nom, de chapitre en chapitre.</h2>
+        <p>
+          Traduire un chapitre est facile ; rester fidèle sur des centaines est un autre métier. La mémoire de série retient les
+          personnages, leur façon de parler, un glossaire et les expressions qui reviennent. Voici ce que cela donne sur notre essai :{' '}
+          {`${CHAPTER_COUNT} chapitres écrits pour l’occasion, un guerrier, un sabre.`}
+        </p>
+      </div>
+
+      <div class="sequence">
+        {
+          SEQUENCE.map((b, i) => {
+            const c = crops[i]!;
+            const [before = '', after = ''] = split(b.translation);
+            return (
+              <article class={`panel chap c${i + 1}`} aria-label={`Chapitre ${b.chapter}`}>
+                <p class="band-title">
+                  <span class="sfx">Chapitre {b.chapter}</span>
+                  <span>Page d’essai</span>
+                </p>
+                <div class="crop" style={cropStyle(c)}>
+                  <img src={c.src} width="600" height="900" alt={`Bulle en japonais : « ${b.source} »`} loading="lazy" />
+                </div>
+                <p class="fr">
+                  {before}
+                  <mark class="term">{GLOSSARY.expected}</mark>
+                  {after}
+                </p>
+                <p class="src">Traduction produite avec la mémoire de la série, chapitre {b.chapter}.</p>
+              </article>
+            );
+          })
+        }
+
+        <div class="cards">
+          <article class="panel card-gloss" aria-label="Glossaire">
+            <span class="card-tab">Glossaire</span>
+            <div class="gloss-row">
+              <span class="jp" lang="ja">{GLOSSARY.source}</span>
+              <span class="arrow" aria-hidden="true">→</span>
+              <span class="fr-term">{GLOSSARY.expected}</span>
+            </div>
+            <ul class="meter" aria-hidden="true">
+              {Array.from({ length: GLOSSARY.conforming }, () => <li />)}
+            </ul>
+            <p class="small">
+              {GLOSSARY.occurrences} occurrences sur {GLOSSARY.chapters} chapitres, {GLOSSARY.conforming} traduites à l’identique : le terme ne
+              bouge pas.
+            </p>
+          </article>
+
+          <article class="panel card-char" aria-label="Fiche personnage">
+            <span class="card-tab">Fiche personnage</span>
+            <h3>Kotetsu <span class="jp" lang="ja">小鉄</span></h3>
+            <p class="role">Guerrier, porteur de la Lame d’Ombre-Lune. Compagne : Mio.</p>
+            <p class="small" style="margin-bottom:.4rem">
+              Sa politesse d’un autre temps (le « ござる » japonais) survit en français, sous trois formes :
+            </p>
+            <ul class="tic">
+              {
+                VOICE_SAMPLES.map((v) => (
+                  <li>
+                    {v.text}
+                    <span>Chapitre {v.chapter}</span>
+                  </li>
+                ))
+              }
+            </ul>
+          </article>
+        </div>
+
+        <div class="ghost" aria-label="Au-delà de l’essai">
+          <span class="nums" aria-hidden="true">Chapitre 12 … Chapitre 140</span>
+          <p>
+            <strong>L’essai couvre {CHAPTER_COUNT} chapitres, pas davantage.</strong> La mémoire est conçue pour continuer : garder le même
+            nom au chapitre 12, et au chapitre 140.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Planche 3 : les langues -->
+  <section class="planche" aria-labelledby="langues">
+    <div class="wrap">
+      <span class="rail jp vert" aria-hidden="true">翻訳</span>
+      <p class="planche-mark">Planche 3</p>
+      <div class="lang-head">
+        <h2 id="langues">{TARGET_LANGUAGES.length} langues, dont deux sur lesquelles nous mettons notre signature.</h2>
+        <div>
+          <p>
+            Lumiraw lit le japonais, le coréen, le chinois et l’anglais, puis traduit vers {TARGET_LANGUAGES.length} langues. Le français et
+            l’anglais sont testés à fond : c’est là que la qualité est optimale. Les {beta.length} autres sont en bêta. Elles marchent,
+            parfois très bien, parfois moins. Nous préférons vous le dire.
+          </p>
+          <p class="hint">{LANGUAGE_QUALITY_STATEMENT}</p>
+        </div>
+      </div>
+
+      <div class="lang-main">
+        {
+          recommended.map((l) => (
+            <div class="panel lang-big">
+              <span class="stamp" aria-hidden="true">{l.code.toUpperCase()}</span>
+              <div>
+                <span class="big" lang={l.code}>{l.label}</span>
+                <p>Qualité optimale, testée</p>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+      <div class="panel tone tone-fine" style="padding:1.5rem 1.6rem">
+        <p class="lang-beta-title">{beta.length} langues en bêta · qualité variable</p>
+        <ul class="chips">
+          {beta.map((l) => <li lang={l.code} dir={l.rtl ? 'rtl' : undefined}>{l.label}</li>)}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Planche 4 : les droits -->
+  <section class="planche tone tone-rev" style="background:var(--bg-alt)" aria-labelledby="public">
+    <div class="wrap two-col">
+      <div>
+        <p class="planche-mark">Planche 4</p>
+        <h2 id="public">Pour qui ?</h2>
+        <ul class="ledger">
+          <li><strong>Plateformes officielles</strong><span>Localiser des pages dont la plateforme a les droits de traitement.</span></li>
+          <li><strong>Éditeurs</strong><span>Préparer une traduction de travail cohérente avant relecture.</span></li>
+          <li><strong>Auteurs indépendants</strong><span>Traduire vos propres œuvres pour trouver de nouveaux lecteurs.</span></li>
+          <li><strong>Vos propres pages</strong><span>Toute page que vous possédez ou que vous avez le droit de traiter.</span></li>
+        </ul>
+      </div>
+      <div class="panel oath" aria-labelledby="droits">
+        <h2 id="droits">Un outil, pas une bibliothèque.</h2>
+        <p>
+          Le service ne publie, n’héberge ni ne diffuse aucune page, image ou scan. Il traite ce que vous lui envoyez, pour vous, et vous
+          êtes responsable de disposer des droits nécessaires (voir les <a href="/cgu/">CGU</a>).
+        </p>
+        <p>Vos pages ne servent jamais à entraîner un modèle sans votre accord explicite.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="planche closing" aria-labelledby="fin">
+    <div class="wrap">
+      <h2 id="fin">Posez la première bulle.</h2>
+      <p class="lead" style="margin-inline:auto">Une page de test, un compte gratuit, et vous entendrez la voix de vos personnages.</p>
+      <div class="actions">
+        <a class="btn" href="/telechargement/">Télécharger l’extension</a>
+        <a class="btn secondary" href="/compte/">Créer mon compte</a>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    import { initHero } from '../scripts/hero';
+    initHero();
+  </script>
 </Base>

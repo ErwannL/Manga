@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
 import { CHROME_STORE_URL, EDGE_STORE_URL, EXTENSION_ZIP_URL } from '../lib/config';
 
 const stores = [
@@ -12,14 +13,16 @@ const stores = [
   title="Télécharger l’extension"
   description="Installez l’extension Manifest V3 pour Chrome, Brave, Edge et Opera : liens des boutiques (bientôt) ou chargement du zip en mode développeur."
 >
-  <h1>Télécharger l’extension</h1>
-  <p class="lead">Compatible Chrome, Brave, Edge et Opera (Manifest V3).</p>
+  <PageHead kicker="Téléchargement" title="Télécharger l’extension" jp="翻訳">
+    Compatible Chrome, Brave, Edge et Opera (Manifest V3). Elle ne contient aucun secret : les clés, les quotas et la facturation restent
+    de notre côté.
+  </PageHead>
 
-  <h2>Boutiques d’extensions</h2>
-  <div class="grid">
+  <h2 class="section-title">Boutiques d’extensions</h2>
+  <div class="stores">
     {
       stores.map((store) => (
-        <div class="card">
+        <div class="panel store">
           <h3>{store.name}</h3>
           {store.url ? (
             <a class="btn" href={store.url} rel="noopener">
@@ -38,16 +41,15 @@ const stores = [
     }
   </div>
 
-  <h2>Installation manuelle (zip)</h2>
+  <h2 class="section-title">Installation manuelle (zip)</h2>
   <p>
     <a class="btn secondary" href={EXTENSION_ZIP_URL} download data-testid="zip-link">Charger le zip</a>
   </p>
-  <ol>
+  <ol class="how">
     <li>Téléchargez puis décompressez le zip dans un dossier.</li>
     <li>Ouvrez la page des extensions de votre navigateur (<code>chrome://extensions</code>, <code>edge://extensions</code>…).</li>
     <li>Activez le <em>mode développeur</em>.</li>
     <li>Cliquez sur <em>Charger l’extension non empaquetée</em> et choisissez le dossier décompressé.</li>
     <li>Connectez-vous avec votre <a href="/compte/">compte</a> depuis la fenêtre de l’extension.</li>
   </ol>
-  <p>L’extension ne contient aucun secret : les clés, quotas et la facturation restent côté serveur.</p>
 </Base>
