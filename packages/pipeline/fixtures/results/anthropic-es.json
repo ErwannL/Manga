@@ -1,0 +1,131 @@
+{
+  "pipeline": "anthropic",
+  "targetLang": "es",
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "maxCostMicroEur": 50000,
+  "totals": {
+    "pages": 1,
+    "calls": 2,
+    "inputTokens": 2355,
+    "outputTokens": 951,
+    "costMicroEur": 655,
+    "meanSimilarity": 1
+  },
+  "pages": [
+    {
+      "name": "page-01-ja",
+      "pageIndex": 0,
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 235,
+            "y": 45,
+            "width": 330,
+            "height": 170
+          },
+          "style": "speech",
+          "readingOrder": 0
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 40,
+            "y": 215,
+            "width": 320,
+            "height": 170
+          },
+          "style": "speech",
+          "readingOrder": 1
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 30,
+            "y": 565,
+            "width": 250,
+            "height": 170
+          },
+          "style": "speech",
+          "readingOrder": 2
+        }
+      ],
+      "ocr": [
+        {
+          "bubbleId": "b1",
+          "text": "おはよう！\n今日はいい天気だね。",
+          "sourceLang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "bubbleId": "b2",
+          "text": "うん、公園に行こう！",
+          "sourceLang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "bubbleId": "b3",
+          "text": "お弁当も持っていくよ。",
+          "sourceLang": "ja",
+          "confidence": 0.97
+        }
+      ],
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "¡Buenos días! Hace un día precioso, ¿eh?",
+          "targetLang": "es"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "¡Sí, vamos al parque!",
+          "targetLang": "es"
+        },
+        {
+          "bubbleId": "b3",
+          "text": "Y me llevo también el almuerzo.",
+          "targetLang": "es"
+        }
+      ],
+      "output": {
+        "width": 600,
+        "height": 900,
+        "mediaType": "image/png"
+      },
+      "sourceLang": "ja",
+      "detectedBubbles": 3,
+      "expectedBubbles": 3,
+      "evaluation": [
+        {
+          "expectedIndex": 0,
+          "expected": "おはよう！今日はいい天気だね。",
+          "bubbleId": "b1",
+          "ocr": "おはよう！\n今日はいい天気だね。",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 1,
+          "expected": "うん、公園に行こう！",
+          "bubbleId": "b2",
+          "ocr": "うん、公園に行こう！",
+          "similarity": 1
+        },
+        {
+          "expectedIndex": 2,
+          "expected": "お弁当も持っていくよ。",
+          "bubbleId": "b3",
+          "ocr": "お弁当も持っていくよ。",
+          "similarity": 1
+        }
+      ],
+      "usage": {
+        "calls": 2,
+        "inputTokens": 2355,
+        "outputTokens": 951,
+        "costMicroEur": 655
+      }
+    }
+  ]
+}
