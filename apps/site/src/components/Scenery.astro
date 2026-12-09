@@ -1,0 +1,154 @@
+---
+/*
+  Décor de nuit du héros : ciel indigo, soleil rouge, montagnes, pagode et torii en silhouette, branches de cerisier en fleurs.
+  Dessiné à la main en SVG (aucune image tierce, aucun lien externe), purement décoratif (aria-hidden).
+  `variant="night"` : le ciel du héros (peint ici, à partir des jetons CSS) ; `variant="day"` : bandeau de fin sur fond crème (Fuji, soleil, torii).
+*/
+interface Props {
+  variant?: 'night' | 'day';
+  class?: string;
+}
+const { variant = 'night', class: cls } = Astro.props;
+const INK = '#120a22';
+const FAR = '#3a2468';
+const MID = '#271650';
+const NEAR = '#170c33';
+const PETAL = '#ffc4d4';
+const PETAL_DEEP = '#f08fab';
+const BRANCH = '#4a2158';
+const BRANCH_HI = '#8a4a92';
+
+// Fleur de cerisier : 5 pétales ronds + cœur.
+const blossoms = [
+  [150, 96, 1.2], [214, 150, 1], [96, 168, 0.9], [262, 84, 0.8], [312, 190, 1.1], [46, 236, 0.9], [370, 248, 0.8], [180, 232, 0.7],
+  [1290, 70, 1.1], [1226, 130, 1], [1350, 160, 0.9], [1170, 62, 0.8], [1128, 190, 0.9], [1392, 232, 0.8], [1250, 214, 0.7], [1316, 262, 0.7],
+] as const;
+---
+
+<svg
+  class:list={['scenery', `scenery-${variant}`, cls]}
+  viewBox="0 0 1440 760"
+  preserveAspectRatio="xMidYMax slice"
+  xmlns="http://www.w3.org/2000/svg"
+  aria-hidden="true"
+  focusable="false"
+  stroke-linejoin="round"
+  stroke-linecap="round"
+>
+  <defs>
+    <g id={`bl-${variant}`}>
+      <circle cx="0" cy="-9" r="8" fill={PETAL}></circle>
+      <circle cx="8.6" cy="-2.8" r="8" fill={PETAL}></circle>
+      <circle cx="5.3" cy="7.3" r="8" fill={PETAL}></circle>
+      <circle cx="-5.3" cy="7.3" r="8" fill={PETAL}></circle>
+      <circle cx="-8.6" cy="-2.8" r="8" fill={PETAL}></circle>
+      <circle cx="3" cy="3" r="9" fill={PETAL_DEEP} opacity="0.55"></circle>
+      <circle cx="0" cy="0" r="3.2" fill="#ffe08a"></circle>
+    </g>
+  </defs>
+
+  {
+    variant === 'night' && (
+      <g>
+        <!-- étoiles -->
+        <g fill="#fff7ea">
+          <circle cx="120" cy="40" r="1.6"></circle><circle cx="420" cy="70" r="1.3"></circle><circle cx="560" cy="30" r="1.8"></circle>
+          <circle cx="700" cy="84" r="1.3"></circle><circle cx="860" cy="38" r="1.6"></circle><circle cx="990" cy="96" r="1.2"></circle>
+          <circle cx="1080" cy="34" r="1.7"></circle><circle cx="470" cy="150" r="1.1"></circle><circle cx="780" cy="160" r="1.2"></circle>
+        </g>
+        <!-- soleil rouge et halo -->
+        <circle cx="1090" cy="520" r="232" fill="#d8381f" opacity="0.14"></circle>
+        <circle cx="1090" cy="520" r="176" fill="#d8381f" opacity="0.22"></circle>
+        <circle cx="1090" cy="520" r="128" fill="#e8452a"></circle>
+        <path d="M980 478 A128 128 0 0 1 1180 430 A140 140 0 0 0 980 478 Z" fill="#f6704f" opacity="0.8"></path>
+        <!-- montagnes lointaines -->
+        <path d="M0 640 L120 560 L210 610 L330 520 L470 630 L590 580 L720 650 L860 560 L1000 640 L1140 570 L1290 640 L1440 560 L1440 760 L0 760 Z" fill={FAR}></path>
+        <path d="M0 690 L160 630 L300 676 L460 618 L640 690 L820 640 L1010 700 L1200 636 L1440 690 L1440 760 L0 760 Z" fill={MID}></path>
+        <!-- pagode (gauche) -->
+        <g fill={INK}>
+          <path d="M268 700 L268 330 L282 330 L282 700 Z"></path>
+          <path d="M214 700 L214 640 L336 640 L336 700 Z"></path>
+          <path d="M196 640 Q275 620 354 640 L336 606 L214 606 Z"></path>
+          <path d="M226 606 L226 560 L324 560 L324 606 Z"></path>
+          <path d="M206 560 Q275 540 344 560 L326 526 L224 526 Z"></path>
+          <path d="M238 526 L238 484 L312 484 L312 526 Z"></path>
+          <path d="M220 484 Q275 466 330 484 L316 454 L234 454 Z"></path>
+          <path d="M252 454 L252 420 L298 420 L298 454 Z"></path>
+          <path d="M238 420 Q275 404 312 420 L300 396 L250 396 Z"></path>
+          <path d="M273 396 L275 340 L277 396 Z"></path>
+        </g>
+        <g fill="#ffb347" opacity="0.9">
+          <rect x="258" y="662" width="8" height="12" rx="1"></rect><rect x="285" y="662" width="8" height="12" rx="1"></rect>
+          <rect x="262" y="570" width="6" height="10"></rect><rect x="284" y="570" width="6" height="10"></rect>
+        </g>
+        <!-- torii (droite) -->
+        <g fill={INK}>
+          <path d="M1196 700 L1202 540 L1218 540 L1214 700 Z"></path>
+          <path d="M1366 700 L1360 540 L1344 540 L1348 700 Z"></path>
+          <path d="M1170 520 Q1281 548 1392 520 L1396 540 Q1281 570 1166 540 Z"></path>
+          <path d="M1186 580 L1376 580 L1376 598 L1186 598 Z"></path>
+          <path d="M1270 556 L1292 556 L1292 580 L1270 580 Z"></path>
+        </g>
+        <path d="M1170 521 Q1281 549 1392 521" fill="none" stroke="#d8381f" stroke-width="5"></path>
+        <!-- sol et petites maisons -->
+        <path d="M0 724 L0 760 L1440 760 L1440 716 L1360 716 L1340 696 L1320 716 L1000 716 L980 700 L960 716 L640 722 L610 700 L580 722 L420 722 L400 706 L380 722 L0 724 Z" fill={NEAR}></path>
+        <g fill="#ffb347" opacity="0.85"><circle cx="600" cy="716" r="3"></circle><circle cx="960" cy="712" r="3"></circle><circle cx="1340" cy="712" r="3"></circle></g>
+      </g>
+    )
+  }
+
+  {
+    variant === 'day' && (
+      <g>
+        <!-- grand soleil rouge -->
+        <circle cx="1020" cy="470" r="200" fill="#d8381f"></circle>
+        <circle cx="1020" cy="470" r="200" fill="none" stroke="#1a1225" stroke-width="5"></circle>
+        <!-- Fuji (enneigé) -->
+        <path d="M640 760 L930 400 Q960 372 990 400 L1320 760 Z" fill="#3a2468" stroke="#1a1225" stroke-width="5"></path>
+        <path d="M930 400 Q960 372 990 400 L1034 452 L1004 440 L982 470 L960 438 L930 474 L900 442 Z" fill="#fffaf1" stroke="#1a1225" stroke-width="4"></path>
+        <!-- torii -->
+        <g fill="#1a1225">
+          <path d="M150 760 L160 520 L180 520 L176 760 Z"></path>
+          <path d="M360 760 L350 520 L330 520 L334 760 Z"></path>
+          <path d="M120 496 Q255 530 390 496 L394 520 Q255 556 116 520 Z"></path>
+          <path d="M140 580 L370 580 L370 600 L140 600 Z"></path>
+        </g>
+        <path d="M120 497 Q255 531 390 497" fill="none" stroke="#c8361d" stroke-width="6"></path>
+        <!-- pagode -->
+        <g fill="#1a1225">
+          <path d="M1210 760 L1210 600 L1330 600 L1330 760 Z"></path>
+          <path d="M1190 600 Q1270 578 1350 600 L1334 566 L1206 566 Z"></path>
+          <path d="M1222 566 L1222 520 L1318 520 L1318 566 Z"></path>
+          <path d="M1204 520 Q1270 500 1336 520 L1320 488 L1220 488 Z"></path>
+          <path d="M1236 488 L1236 450 L1304 450 L1304 488 Z"></path>
+          <path d="M1222 450 Q1270 432 1318 450 L1304 424 L1236 424 Z"></path>
+          <path d="M1268 424 L1270 380 L1272 424 Z"></path>
+        </g>
+      </g>
+    )
+  }
+
+  <!-- branches de cerisier : deux coins, fleurs et boutons -->
+  {
+    variant === 'night' && (
+      <g>
+        <path d="M-20 40 C80 70 150 60 230 120 C290 164 330 190 380 250" fill="none" stroke={BRANCH} stroke-width="18"></path>
+        <path d="M150 88 C190 60 240 70 270 90" fill="none" stroke={BRANCH} stroke-width="10"></path>
+        <path d="M120 232 C100 200 90 190 70 150" fill="none" stroke={BRANCH} stroke-width="9"></path>
+        <path d="M1460 30 C1360 60 1290 56 1220 110 C1170 150 1130 176 1096 210" fill="none" stroke={BRANCH} stroke-width="18"></path>
+        <path d="M1290 64 C1330 40 1370 56 1400 80" fill="none" stroke={BRANCH} stroke-width="10"></path>
+        <path d="M1240 150 C1280 170 1330 190 1380 240" fill="none" stroke={BRANCH} stroke-width="9"></path>
+        <g fill="none" stroke={BRANCH_HI} stroke-width="3" opacity="0.8">
+          <path d="M-20 34 C80 64 150 54 230 114 C290 158 330 184 380 244"></path>
+          <path d="M1460 24 C1360 54 1290 50 1220 104 C1170 144 1130 170 1096 204"></path>
+        </g>
+        {blossoms.map(([x, y, s]) => (
+          <use href={`#bl-${variant}`} transform={`translate(${x} ${y}) scale(${s * 1.5})`}></use>
+        ))}
+        <g fill={PETAL_DEEP}>
+          <circle cx="40" cy="120" r="5"></circle><circle cx="410" cy="238" r="5"></circle><circle cx="1058" cy="196" r="5"></circle><circle cx="1422" cy="130" r="5"></circle>
+        </g>
+      </g>
+    )
+  }
+</svg>
