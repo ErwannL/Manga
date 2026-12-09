@@ -50,11 +50,14 @@ export function workflowView(role: SeriesRole, page: Pick<WorkPage, 'status'> | 
   };
 }
 
+/** « 2026-12-08 10:00 » (UTC, tel que renvoyé par le serveur). */
+export const formatEventDate = (iso: string): string => iso.slice(0, 16).replace('T', ' ');
+
 /** Ligne lisible d'un événement d'historique (texte brut : l'affichage passe par textContent). */
 export function describeEvent(e: HistoryEvent): string {
   const who = e.authorLabel;
   const quote = (t: string | null): string => (t === null ? '∅' : `« ${t} »`);
-  const date = e.createdAt.slice(0, 16).replace('T', ' ');
+  const date = formatEventDate(e.createdAt);
   let what: string;
   if (e.type === 'bubble_edit') what = `bulle ${(e.bubbleIndex ?? 0) + 1} : ${quote(e.before)} → ${quote(e.after)}`;
   else if (e.type === 'transition') {
@@ -72,3 +75,29 @@ export const workflowLinkSchema = z.object({
   pageIndex: z.number().int().min(0).max(9999),
 });
 export type WorkflowLink = z.infer<typeof workflowLinkSchema>;
+
+/** Entrée de la frise d'historique : titre court, détail éventuel, auteur et date. */
+export interface TimelineEntry {
+  type: HistoryEvent['type'];
+  title: string;
+  /** Modification de texte : avant / après, à afficher en différence. */
+  edit: { before: string; after: string } | undefined;
+  detail: string | undefined;
+  meta: string;
+}
+
+export function timelineEntry(e: HistoryEvent): TimelineEntry {
+  // Le serveur peut déjà étiqueter l'auteur par son rôle (« Correcteur ») : on ne le répète pas.
+  const roleLabel = ROLE_LABELS[e.authorRole];
+  const meta = [e.authorLabel, ...(e.authorLabel === roleLabel ? [] : [roleLabel]), formatEventDate(e.createdAt)].join(' · ');
+  const bubble = e.bubbleIndex === null ? '' : ` de la bulle ${e.bubbleIndex + 1}`;
+  if (e.type === 'bubble_edit') {
+    return { type: e.type, title: `Texte modifié${bubble}`, edit: { before: e.before ?? '', after: e.after ?? '' }, detail: undefined, meta };
+  }
+  if (e.type === 'transition') {
+    const from = e.fromStatus ? STATUS_LABELS[e.fromStatus] : '∅';
+    const to = e.toStatus ? STATUS_LABELS[e.toStatus] : '∅';
+    return { type: e.type, title: `${from} → ${to}`, edit: undefined, detail: e.comment ?? undefined, meta };
+  }
+  return { type: e.type, title: `Commentaire${bubble}`, edit: undefined, detail: e.comment ?? undefined, meta };
+}

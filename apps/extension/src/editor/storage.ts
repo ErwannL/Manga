@@ -1,10 +1,12 @@
 import { storedEditsSchema } from './state.js';
 import type { EditDoc } from './state.js';
+import { z } from 'zod';
 import { workflowLinkSchema } from './workflow-model.js';
 import type { WorkflowLink } from './workflow-model.js';
 
 const EDITS_PREFIX = 'edits:';
 const LINK_PREFIX = 'workflow:';
+const REVIEW_PREFIX = 'review:';
 
 /** Plafond d'entrées par type (corrections, liens) dans chrome.storage.local ; au-delà, les plus anciennes sont supprimées. */
 export const MAX_EDIT_ENTRIES = 200;
@@ -23,6 +25,8 @@ export async function editsKey(imageUrl: string): Promise<string> {
 }
 
 const linkKey = async (imageUrl: string): Promise<string> => `${LINK_PREFIX}${await urlHash(imageUrl)}`;
+
+const validatedSchema = z.object({ validated: z.record(z.string(), z.string().max(5000)) });
 
 const savedAtOf = (v: unknown): number => {
   const t = (v as { savedAt?: unknown } | null | undefined)?.savedAt;
@@ -70,13 +74,26 @@ export async function saveLink(imageUrl: string, link: WorkflowLink, now: number
   await evictOldest(LINK_PREFIX, key, MAX_EDIT_ENTRIES);
 }
 
+/** Validations de bulles faites localement : identifiant de bulle -> texte validé (une modification du texte retire la validation). */
+export async function loadValidated(imageUrl: string): Promise<Record<string, string>> {
+  const key = `${REVIEW_PREFIX}${await urlHash(imageUrl)}`;
+  const parsed = validatedSchema.safeParse((await chrome.storage.local.get(key))[key]);
+  return parsed.success ? parsed.data.validated : {};
+}
+
+export async function saveValidated(imageUrl: string, validated: Record<string, string>, now: number = Date.now()): Promise<void> {
+  const key = `${REVIEW_PREFIX}${await urlHash(imageUrl)}`;
+  await chrome.storage.local.set({ [key]: { validated, savedAt: now } });
+  await evictOldest(REVIEW_PREFIX, key, MAX_EDIT_ENTRIES);
+}
+
 export async function clearEdits(imageUrl: string): Promise<void> {
-  await chrome.storage.local.remove(await editsKey(imageUrl));
+  await chrome.storage.local.remove([await editsKey(imageUrl), `${REVIEW_PREFIX}${await urlHash(imageUrl)}`]);
 }
 
 /** Efface toutes les corrections et tous les liens de l'éditeur (« Vider le cache », déconnexion). */
 export async function clearAllEditorData(): Promise<void> {
   const all = await chrome.storage.local.get(null);
-  const keys = Object.keys(all).filter((k) => k.startsWith(EDITS_PREFIX) || k.startsWith(LINK_PREFIX));
+  const keys = Object.keys(all).filter((k) => k.startsWith(EDITS_PREFIX) || k.startsWith(LINK_PREFIX) || k.startsWith(REVIEW_PREFIX));
   if (keys.length > 0) await chrome.storage.local.remove(keys);
 }

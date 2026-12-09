@@ -1,9 +1,11 @@
-import type { PageAction, SeriesRole, WorkBubble, WorkPage } from '@manga/shared';
+import type { HistoryEvent, PageAction, SeriesRole, WorkBubble, WorkPage } from '@manga/shared';
 import { ApiClient, ApiError } from '@manga/client-core';
 import { getSettings, getToken } from '../settings.js';
 import { loadLink, saveLink } from './storage.js';
-import { ACTION_LABELS, ROLE_LABELS, describeEvent, workflowView } from './workflow-model.js';
+import { ACTION_LABELS, ROLE_LABELS, STATUS_LABELS, timelineEntry, workflowView } from './workflow-model.js';
 import type { WorkflowLink } from './workflow-model.js';
+import { chronological, diffWords } from './review-model.js';
+import type { ReviewContext } from './review-model.js';
 
 export interface WorkflowHost {
   imageUrl: string;
@@ -11,6 +13,8 @@ export interface WorkflowHost {
   getBubbles(): WorkBubble[];
   /** Remplace les textes traduits ; false si le nombre de bulles diffère. */
   applyTexts(texts: string[]): boolean;
+  /** Transmet à l'éditeur le rôle, la page serveur et l'historique (undefined : page non liée). */
+  setReview(ctx: ReviewContext | undefined): void;
 }
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -20,8 +24,8 @@ const $ = <T extends HTMLElement>(id: string): T => {
 };
 
 /**
- * Panneau « workflow » de l'éditeur : visible seulement si l'utilisateur est connecté. Il lie l'image à une
- * série/chapitre/page côté serveur, affiche le statut et propose les actions permises pour le rôle.
+ * Workflow de l'éditeur : visible seulement si l'utilisateur est connecté. Il lie l'image à une
+ * série/chapitre/page côté serveur, affiche statut, rôle et historique, et propose les actions permises pour le rôle.
  * Le serveur revérifie tout (rôle, transition) : l'interface ne fait que masquer ce qui serait refusé.
  */
 export async function initWorkflow(host: WorkflowHost): Promise<void> {
@@ -30,8 +34,14 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
   const settings = await getSettings();
   const client = new ApiClient({ baseUrl: settings.apiUrl, token });
 
-  const section = $('workflow');
+  const context = $('wf-context');
+  const crumbs = $<HTMLOListElement>('crumbs');
+  const roleBadge = $('wf-role');
+  const pageChip = $('wf-page-status');
+  const linkOpen = $<HTMLButtonElement>('wf-link-open');
+  const dialog = $<HTMLDialogElement>('wf-link-dialog');
   const form = $<HTMLFormElement>('wf-link-form');
+  const linkError = $('wf-link-error');
   const seriesSelect = $<HTMLSelectElement>('wf-series');
   const chapterInput = $<HTMLInputElement>('wf-chapter');
   const pageInput = $<HTMLInputElement>('wf-page');
@@ -41,15 +51,21 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
   const saveBtn = $<HTMLButtonElement>('wf-save');
   const loadBtn = $<HTMLButtonElement>('wf-load');
   const historyEl = $<HTMLOListElement>('wf-history');
+  const historyEmpty = $('wf-history-empty');
+  const historyTab = $('tab-history');
   const actionBtns: Record<PageAction, HTMLButtonElement> = {
     submit: $('wf-submit'),
     request_changes: $('wf-request_changes'),
     approve: $('wf-approve'),
   };
 
+  let clearTimer = 0;
+  /** Message dans la zone live ; les confirmations s'effacent seules, les erreurs restent jusqu'à la prochaine action. */
   const say = (text: string, error = false): void => {
+    window.clearTimeout(clearTimer);
     stateEl.textContent = text;
     stateEl.classList.toggle('error', error);
+    if (!error && text) clearTimer = window.setTimeout(() => (stateEl.textContent = ''), 6000);
   };
   let refreshAfterConflict: () => Promise<void> = () => Promise.resolve();
   const fail = (e: unknown): void => {
@@ -71,11 +87,14 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
   let link: WorkflowLink | undefined;
   let role: SeriesRole | undefined;
   let page: WorkPage | undefined;
+  let events: HistoryEvent[] = [];
+  const seriesNames = new Map<string, string>();
 
   try {
     const series = await client.listSeries();
-    if (series.length === 0) return; // aucune série : le panneau reste masqué
+    if (series.length === 0) return; // aucune série : le workflow reste masqué
     for (const s of series) {
+      seriesNames.set(s.id, s.name);
       const opt = document.createElement('option');
       opt.value = s.id;
       opt.textContent = `${s.name} (${ROLE_LABELS[s.role]})`;
@@ -84,13 +103,114 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
   } catch {
     return; // API injoignable ou session expirée : l'éditeur local reste pleinement utilisable
   }
-  section.hidden = false;
+  context.hidden = false;
+
+  const li = (text: string, current = false): HTMLLIElement => {
+    const item = document.createElement('li');
+    item.textContent = text;
+    if (current) item.setAttribute('aria-current', 'page');
+    return item;
+  };
+  const renderCrumbs = (): void => {
+    if (!link) {
+      crumbs.replaceChildren(li('Page locale, non liée à une série', true));
+      linkOpen.textContent = 'Lier à une série';
+      return;
+    }
+    crumbs.replaceChildren(
+      li(seriesNames.get(link.seriesId) ?? 'Série'),
+      li(`Chapitre ${link.chapterId}`),
+      li(`Page ${link.pageIndex + 1}`, true),
+    );
+    linkOpen.textContent = 'Changer';
+  };
+  renderCrumbs();
+
+  const pushReview = (): void => {
+    if (!link || !role) return host.setReview(undefined);
+    const l = link;
+    host.setReview({
+      role,
+      page,
+      history: events,
+      comment: page
+        ? async (bubbleIndex, text) => {
+            try {
+              await client.commentWorkPage(l.seriesId, l.chapterId, l.pageIndex, text, bubbleIndex);
+              await loadHistory();
+              pushReview();
+              say(`Commentaire ajouté à la bulle ${bubbleIndex + 1}`);
+            } catch (e) {
+              fail(e);
+              throw e;
+            }
+          }
+        : undefined,
+    });
+  };
+
+  const renderTimeline = (): void => {
+    historyEmpty.hidden = events.length > 0;
+    historyEl.replaceChildren(
+      ...chronological(events)
+        .reverse()
+        .map((e) => {
+          const entry = timelineEntry(e);
+          const item = document.createElement('li');
+          item.dataset['type'] = entry.type;
+          const title = document.createElement('div');
+          title.className = 'ev';
+          title.textContent = entry.title;
+          item.append(title);
+          if (entry.edit) {
+            const detail = document.createElement('p');
+            detail.className = 'detail';
+            for (const op of diffWords(entry.edit.before, entry.edit.after)) {
+              const node = document.createElement(op.kind === 'ins' ? 'ins' : op.kind === 'del' ? 'del' : 'span');
+              node.textContent = op.text;
+              detail.append(node);
+            }
+            item.append(detail);
+          } else if (entry.detail) {
+            const detail = document.createElement('p');
+            detail.className = 'detail';
+            detail.textContent = entry.detail;
+            item.append(detail);
+          }
+          const meta = document.createElement('time');
+          meta.dateTime = e.createdAt;
+          meta.textContent = entry.meta;
+          item.append(meta);
+          return item;
+        }),
+    );
+  };
+
+  const loadHistory = async (): Promise<void> => {
+    events = [];
+    if (link && page) {
+      try {
+        events = await client.workPageHistory(link.seriesId, link.chapterId, link.pageIndex);
+      } catch {
+        /* l'historique est secondaire : le statut et les actions restent affichés */
+      }
+    }
+    renderTimeline();
+  };
 
   const render = async (): Promise<void> => {
     if (!link || !role) return;
     const view = workflowView(role, page);
-    say(view.summary);
+    renderCrumbs();
+    roleBadge.hidden = false;
+    roleBadge.textContent = ROLE_LABELS[role];
+    pageChip.hidden = false;
+    pageChip.textContent = page ? STATUS_LABELS[page.status] : 'Non enregistrée';
+    pageChip.dataset['status'] = page?.status ?? 'todo';
+    pageChip.title = view.summary;
+    say('');
     panel.hidden = false;
+    historyTab.hidden = false;
     saveBtn.disabled = !view.canSave;
     loadBtn.disabled = !view.canLoad;
     for (const action of Object.keys(actionBtns) as PageAction[]) {
@@ -98,17 +218,8 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
       btn.hidden = !view.actions.includes(action);
       btn.textContent = ACTION_LABELS[action];
     }
-    historyEl.replaceChildren();
-    if (!page) return;
-    try {
-      for (const e of await client.workPageHistory(link.seriesId, link.chapterId, link.pageIndex)) {
-        const li = document.createElement('li');
-        li.textContent = describeEvent(e);
-        historyEl.append(li);
-      }
-    } catch {
-      /* l'historique est secondaire : le statut et les actions restent affichés */
-    }
+    await loadHistory();
+    pushReview();
   };
 
   refreshAfterConflict = async (): Promise<void> => {
@@ -132,14 +243,31 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
     }
   };
 
+  linkOpen.addEventListener('click', () => {
+    linkError.textContent = '';
+    dialog.showModal();
+  });
+  $('wf-link-cancel').addEventListener('click', () => dialog.close());
+
   form.addEventListener('submit', (ev) => {
-    ev.preventDefault();
+    ev.preventDefault(); // le dialogue ne se ferme qu'après un lien réussi
+    linkError.textContent = '';
     const parsed = Number(pageInput.value);
-    if (!Number.isInteger(parsed) || parsed < 1) return say('Numéro de page invalide', true);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      linkError.textContent = 'Numéro de page invalide';
+      return say('Numéro de page invalide', true);
+    }
     const next: WorkflowLink = { seriesId: seriesSelect.value, chapterId: chapterInput.value.trim(), pageIndex: parsed - 1 };
-    void guarded(async () => {
-      await refresh(next);
-      await saveLink(host.imageUrl, next);
+    void (async () => {
+      try {
+        await refresh(next);
+        await saveLink(host.imageUrl, next);
+        dialog.close();
+        linkOpen.focus();
+      } catch (e) {
+        linkError.textContent = e instanceof ApiError ? e.message : 'Erreur inattendue';
+        fail(e);
+      }
     })();
   });
 
@@ -149,7 +277,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
       if (!link) return;
       page = await client.saveWorkPage(link.seriesId, link.chapterId, link.pageIndex, host.getBubbles(), page?.version);
       await render();
-      say(`Traduction enregistrée · ${stateEl.textContent ?? ''}`);
+      say('Traduction enregistrée sur le serveur');
     }),
   );
 
@@ -163,7 +291,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
         return say("Le nombre de bulles diffère de celui du serveur : texte non chargé", true);
       }
       await render();
-      say(`Texte du serveur chargé · ${stateEl.textContent ?? ''}`);
+      say('Texte du serveur chargé');
     }),
   );
 
@@ -185,6 +313,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
         page = await client.transitionWorkPage(link.seriesId, link.chapterId, link.pageIndex, action, comment || undefined);
         commentEl.value = '';
         await render();
+        say(`${ACTION_LABELS[action]} : fait`);
       }),
     );
   }
