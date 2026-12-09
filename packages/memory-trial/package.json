@@ -1,0 +1,22 @@
+{
+  "name": "@manga/memory-trial",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Essai réel de la mémoire de série : 3 chapitres de test traduits par le vrai pipeline, verdict de cohérence du glossaire.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "fixtures:generate": "npm run build -w @manga/pipeline && npm run build && node dist/cli/generate-fixtures.js",
+    "memory-trial": "npm run build -w @manga/shared -w @manga/lettering -w @manga/pipeline -w @manga/series-memory && npm run build && node dist/cli/memory-trial.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "@manga/pipeline": "^0.1.0",
+    "@manga/series-memory": "^1.0.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
+}

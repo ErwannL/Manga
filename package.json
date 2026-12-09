@@ -11,6 +11,7 @@
     "packages/lettering",
     "packages/pipeline",
     "packages/series-memory",
+    "packages/memory-trial",
     "apps/api",
     "apps/extension",
     "apps/site"
