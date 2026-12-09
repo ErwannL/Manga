@@ -1,17 +1,21 @@
 ---
 // En-tête de page intérieure : « page de titre » de manga, avec cachet et mot japonais décoratif (aria-hidden).
+// `mascot` : pose de Lumi (décorative) debout au bord de l'en-tête, avec lignes de vitesse derrière le titre.
+import Lumi from './Lumi.astro';
 interface Props {
   kicker: string;
   title: string;
   jp?: string;
+  mascot?: { pose: 'wave' | 'notebook' | 'stamp' | 'confused' | 'point'; say?: string };
 }
-const { kicker, title, jp } = Astro.props;
+const { kicker, title, jp, mascot } = Astro.props;
 ---
 
-<header class="page-head panel tone tone-rev">
+<header class:list={['page-head panel tone tone-rev speedlines', { 'has-lumi': mascot }]}>
   <span class="stamp" aria-hidden="true">判</span>
   {jp && <span class="vert jp" aria-hidden="true">{jp}</span>}
   <p class="kicker">{kicker}</p>
-  <h1>{title}</h1>
+  <h1 class="sparkle">{title}</h1>
   <div class="lead"><slot /></div>
+  {mascot && <Lumi class="head-lumi" pose={mascot.pose} say={mascot.say} />}
 </header>

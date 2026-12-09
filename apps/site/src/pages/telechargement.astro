@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import Lumi from '../components/Lumi.astro';
 import PageHead from '../components/PageHead.astro';
 import { CHROME_STORE_URL, EDGE_STORE_URL, EXTENSION_ZIP_URL } from '../lib/config';
 
@@ -19,6 +20,8 @@ const stores = [
   </PageHead>
 
   <h2 class="section-title">Boutiques d’extensions</h2>
+  <div class="stores-row">
+  <Lumi class="stores-lumi" pose="point" say="Par ici !" />
   <div class="stores">
     {
       stores.map((store) => (
@@ -39,6 +42,7 @@ const stores = [
         </div>
       ))
     }
+  </div>
   </div>
 
   <h2 class="section-title">Installation manuelle (zip)</h2>

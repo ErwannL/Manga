@@ -36,6 +36,21 @@
   --disabled-bg: #ddd5c3;
   --disabled-text: #4f4a3d;
 
+  /* Cel-shading : une teinte d'ombre dure + un éclat net, en retrait dans les cases. */
+  --paper-shade: #ece3cf;
+  --cel-inset: inset -6px -6px 0 var(--paper-shade), inset 3px 3px 0 #ffffff;
+  /* Lignes de vitesse (opaques, pour des couples de contraste vérifiables) */
+  --speed: #ddd5c3;
+  --speed-night: #2f2a22;
+  /* Ciel de crépuscule : UNIQUEMENT dans le héros. Texte clair (--on-sky) sur toutes les bandes (vérifié par test). */
+  --sky-night: #2a1f3d;
+  --sky-lilac: #5f4682;
+  --sky-coral: #b04a36;
+  --sky-sun: #e98a6c;
+  --on-sky: #fbf8f1;
+  --petal: #f4b6c0;
+  --petal-deep: #e58fa0;
+
   --radius: 2px;
   --max: 76rem;
   --serif: 'Fraunces', 'Shippori Mincho', Georgia, 'Times New Roman', serif;
@@ -128,9 +143,9 @@ img, svg { max-width: 100%; height: auto; }
 .tone-bottom::before { -webkit-mask-image: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.5) 40%, transparent 85%); mask-image: linear-gradient(0deg, #000 0%, rgba(0, 0, 0, 0.5) 40%, transparent 85%); }
 
 /* Case de planche : bord épais, ombre décalée (calque d'impression). */
-.panel { position: relative; isolation: isolate; background: var(--paper-hi); border: 3px solid var(--border); box-shadow: var(--shadow); }
+.panel { position: relative; isolation: isolate; background: var(--paper-hi); border: 3px solid var(--border); box-shadow: var(--cel-inset), var(--shadow); }
 .panel.stack::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--bg-alt); border: 3px solid var(--border); transform: rotate(-2.4deg) translate(-10px, 8px); }
-.night .panel { --ink-shadow: #000000; border-color: var(--bg); box-shadow: 6px 6px 0 var(--hanko); }
+.night .panel { --ink-shadow: #000000; border-color: var(--bg); box-shadow: var(--cel-inset), 6px 6px 0 var(--hanko); }
 .night .panel.stack::before { border-color: var(--bg); background: var(--night-2); }
 
 /* ───────── En-tête et pied ───────── */
@@ -328,7 +343,7 @@ a:hover { text-decoration-thickness: 3px; }
 .two-col { display: grid; gap: 2.5rem 4rem; }
 @media (min-width: 60rem) { .two-col { grid-template-columns: 0.9fr 1.1fr; align-items: start; } }
 
-.oath { padding: clamp(1.5rem, 3.4vw, 2.8rem); border-color: var(--hanko); box-shadow: 8px 8px 0 var(--hanko); }
+.oath { padding: clamp(1.5rem, 3.4vw, 2.8rem); border-color: var(--hanko); box-shadow: var(--cel-inset), 8px 8px 0 var(--hanko); }
 .oath h2 { font-size: clamp(1.6rem, 3.2vw, 2.4rem); }
 .oath p:last-child { margin-bottom: 0; }
 
@@ -348,7 +363,7 @@ a:hover { text-decoration-thickness: 3px; }
 
 /* Billets de papier (tarifs). */
 .tickets { display: grid; gap: 2.2rem 1.8rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
-.ticket { position: relative; overflow: hidden; background: var(--paper-hi); border: 3px solid var(--border); box-shadow: var(--shadow); padding: 1.4rem 1.5rem 1.5rem; display: flex; flex-direction: column; }
+.ticket { position: relative; overflow: hidden; background: var(--paper-hi); border: 3px solid var(--border); box-shadow: var(--cel-inset), var(--shadow); padding: 1.4rem 1.5rem 1.5rem; display: flex; flex-direction: column; }
 .ticket:nth-child(2) { transform: rotate(0.6deg); }
 .ticket:nth-child(3) { transform: rotate(-0.5deg); }
 .ticket .no { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.2rem; }
@@ -370,7 +385,7 @@ a:hover { text-decoration-thickness: 3px; }
 .seal-wrap { display: grid; justify-items: center; gap: 0.9rem; text-align: center; }
 .seal-wrap > p { margin: 0; font-size: 0.9rem; color: var(--muted); max-width: 14rem; }
 
-.notice { background: var(--paper-hi); color: var(--text); border: 3px solid var(--border); border-left: 14px solid var(--hanko); padding: 1rem 1.3rem; margin-block: 1.8rem; box-shadow: 5px 5px 0 var(--border); }
+.notice { background: var(--paper-hi); color: var(--text); border: 3px solid var(--border); border-left: 14px solid var(--hanko); padding: 1rem 1.3rem; margin-block: 1.8rem; box-shadow: var(--cel-inset), 5px 5px 0 var(--border); }
 .notice strong { color: inherit; font-family: var(--serif); font-size: 1.15em; }
 .legal h1 { font-size: clamp(2.1rem, 4.6vw, 3.4rem); }
 .legal h2 { font-size: 1.5rem; margin: 2.6rem 0 0.7rem; padding-top: 1.2rem; border-top: 3px solid var(--border); }
@@ -452,3 +467,128 @@ ul.plain li { margin-block: 0.7rem; }
   .btn:hover, .btn:active { transform: none; }
 }
 .hero-copy .kicker { padding-right: 4.5rem; }
+
+/* ───────── Direction artistique « anime » (par-dessus « Encre & papier ») ─────────
+   Tout est dessiné ici ou dans components/Lumi.astro : aplats, UNE ombre dure, contours d'encre, aucune image tierce.
+   Le ciel de crépuscule n'existe que dans le héros ; ailleurs, papier, encre et vermillon. */
+
+/* Lignes de vitesse / de concentration : derrière les titres clés, dégagées au centre pour ne pas gêner la lecture. */
+.speedlines { position: relative; isolation: isolate; }
+.speedlines::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg at var(--fx, 88%) var(--fy, 55%), var(--speed) 0 0.9deg, transparent 0.9deg 5.5deg);
+  -webkit-mask-image: radial-gradient(circle at var(--fx, 88%) var(--fy, 55%), transparent 0 12%, #000 38%, transparent 84%);
+  mask-image: radial-gradient(circle at var(--fx, 88%) var(--fy, 55%), transparent 0 12%, #000 38%, transparent 84%);
+}
+.speedlines.on-night { --speed: var(--speed-night); }
+.closing.speedlines { --fx: 50%; --fy: 50%; overflow: hidden; }
+.closing.speedlines::after {
+  -webkit-mask-image: radial-gradient(ellipse 70% 80% at 50% 50%, transparent 0 34%, #000 62%, transparent 100%);
+  mask-image: radial-gradient(ellipse 70% 80% at 50% 50%, transparent 0 34%, #000 62%, transparent 100%);
+}
+
+/* Étincelle d'emphase (étoile à quatre branches, SVG en data URI) collée au dernier mot : le joint de mot (U+2060) évite tout retour à la ligne orphelin. */
+.sparkle::after {
+  content: '\2060\2002'; display: inline; color: transparent; user-select: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 0 12.2 7.8 20 10 12.2 12.2 10 20 7.8 12.2 0 10 7.8 7.8Z' fill='%23c8361d' stroke='%2316140f' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat 0 6% / 0.4em 0.4em; margin-right: -0.1em;
+}
+.night .sparkle::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 0 12.2 7.8 20 10 12.2 12.2 10 20 7.8 12.2 0 10 7.8 7.8Z' fill='%23f0765c' stroke='%23f4efe6' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sparkle::after { animation: twinkle 3.2s ease-in-out infinite; }
+  @keyframes twinkle { 0%, 100% { opacity: 1; background-size: 0.4em 0.4em; } 50% { opacity: 0.45; background-size: 0.26em 0.26em; } }
+}
+
+/* Lumi : SVG inline, toujours décoratif (le texte voisin porte l'information). */
+.lumi { display: block; overflow: visible; }
+
+/* Héros : ciel de crépuscule en bandes (corail → lilas → nuit d'encre), toits en silhouette, pétales. */
+.hero-sky {
+  position: relative; isolation: isolate; overflow: hidden; padding-bottom: 5.5rem;
+  background:
+    radial-gradient(circle at 12% 7%, #fff 0 1.4px, transparent 2.2px),
+    radial-gradient(circle at 31% 14%, #fff 0 1.1px, transparent 2px),
+    radial-gradient(circle at 47% 5%, #fff 0 1.6px, transparent 2.4px),
+    radial-gradient(circle at 63% 12%, #fff 0 1.1px, transparent 2px),
+    radial-gradient(circle at 78% 6%, #fff 0 1.4px, transparent 2.2px),
+    radial-gradient(circle at 94% 15%, #fff 0 1.1px, transparent 2px),
+    linear-gradient(180deg,
+      var(--sky-night) 0%, var(--sky-night) 14%,
+      color-mix(in srgb, var(--sky-night) 55%, var(--sky-lilac)) 17%, color-mix(in srgb, var(--sky-night) 55%, var(--sky-lilac)) 30%,
+      var(--sky-lilac) 33%, var(--sky-lilac) 46%,
+      color-mix(in srgb, var(--sky-lilac) 50%, var(--sky-coral)) 49%, color-mix(in srgb, var(--sky-lilac) 50%, var(--sky-coral)) 62%,
+      var(--sky-coral) 65%, var(--sky-coral) 100%);
+  border-bottom: 3px solid var(--border);
+}
+.hero-sky::before { content: ''; position: absolute; z-index: 0; width: 11rem; height: 11rem; border-radius: 50%; background: var(--sky-sun); left: 50%; bottom: 9rem; margin-left: -5.5rem; }
+@media (min-width: 62rem) { .hero-sky::before { left: auto; right: 13%; margin-left: 0; bottom: 6.5rem; } }
+.hero-sky .hero { z-index: 1; padding-bottom: 1rem; }
+.roofline {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 5.2rem; z-index: 0; background: var(--night); pointer-events: none;
+  clip-path: polygon(0 100%, 0 70%, 5% 70%, 5% 55%, 8% 28%, 11% 55%, 11% 70%, 18% 70%, 18% 60%, 24% 60%, 24% 45%, 26.5% 18%, 29% 45%, 29% 60%, 36% 60%, 36% 75%, 44% 75%, 44% 50%, 47% 22%, 50% 50%, 50% 75%, 58% 75%, 58% 62%, 62% 62%, 62% 40%, 65% 12%, 68% 40%, 68% 62%, 76% 62%, 76% 72%, 84% 72%, 84% 52%, 87% 26%, 90% 52%, 90% 72%, 100% 72%, 100% 100%);
+}
+@media (min-width: 62rem) {
+  .hero-sky .hero-copy { grid-row: 1 / span 2; }
+  .hero-sky .hero-lumi { grid-column: 2; grid-row: 2; align-self: end; }
+}
+.hero-lumi { margin: 0; display: grid; justify-items: center; --speed: color-mix(in srgb, var(--sky-sun) 55%, transparent); --fx: 48%; --fy: 48%; }
+.hero-lumi::after { inset: -1.5rem -2rem 3rem; }
+.hero-lumi .lumi { width: min(100%, 24rem); height: auto; }
+.sky-line { margin: 0.4rem 0 0; font-family: var(--serif); font-style: italic; font-weight: 600; font-size: 1.1rem; color: var(--on-sky); text-align: center; }
+@media (min-width: 62rem) { .hero-lumi { margin-top: -1.5rem; } }
+
+.petals { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.petals span {
+  position: absolute; top: -24px; left: var(--x, 10%); width: var(--s, 14px); height: calc(var(--s, 14px) * 0.78);
+  background: var(--petal); border-radius: 100% 0 100% 0; box-shadow: inset -3px -3px 0 var(--petal-deep); opacity: 0.92;
+}
+.petals span:nth-child(1) { --x: 6%; --s: 15px; }
+.petals span:nth-child(2) { --x: 19%; --s: 11px; }
+.petals span:nth-child(3) { --x: 38%; --s: 13px; }
+.petals span:nth-child(4) { --x: 55%; --s: 10px; }
+.petals span:nth-child(5) { --x: 71%; --s: 15px; }
+.petals span:nth-child(6) { --x: 84%; --s: 12px; }
+.petals span:nth-child(7) { --x: 95%; --s: 11px; }
+@media (prefers-reduced-motion: no-preference) {
+  .petals span { animation: petal-fall var(--d, 19s) linear var(--delay, 0s) infinite; }
+  .petals span:nth-child(1) { --d: 21s; --delay: -3s; }
+  .petals span:nth-child(2) { --d: 17s; --delay: -9s; }
+  .petals span:nth-child(3) { --d: 23s; --delay: -14s; }
+  .petals span:nth-child(4) { --d: 18s; --delay: -6s; }
+  .petals span:nth-child(5) { --d: 25s; --delay: -18s; }
+  .petals span:nth-child(6) { --d: 20s; --delay: -11s; }
+  .petals span:nth-child(7) { --d: 16s; --delay: -1s; }
+  @keyframes petal-fall {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    25% { transform: translate(46px, 26vh) rotate(110deg); }
+    50% { transform: translate(-26px, 54vh) rotate(210deg); }
+    75% { transform: translate(52px, 82vh) rotate(300deg); }
+    100% { transform: translate(-8px, 112vh) rotate(400deg); }
+  }
+  .hero-lumi .lumi { animation: lumi-bob 4.6s ease-in-out infinite; }
+  @keyframes lumi-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+}
+@media (prefers-reduced-motion: reduce) { .petals { display: none; } }
+
+/* Lumi dans les pages intérieures. */
+.page-head .head-lumi { width: min(100%, 17rem); height: auto; margin: 1.5rem auto -1.2rem; }
+@media (min-width: 62rem) {
+  .page-head.has-lumi { padding-right: 21rem; }
+  .page-head.has-lumi .vert { display: none; }
+  .page-head .head-lumi { position: absolute; right: 1.2rem; bottom: 0.3rem; width: 19rem; margin: 0; z-index: 1; }
+}
+.lost-lumi { width: min(100%, 22rem); height: auto; margin: 0 auto 0.5rem; }
+.stores-row { display: grid; gap: 1.5rem 2rem; align-items: center; }
+.stores-lumi { width: min(100%, 20rem); height: auto; margin-inline: auto; }
+@media (min-width: 52rem) { .stores-row { grid-template-columns: minmax(15rem, 22rem) 1fr; } }
+/* Sur fond « nuit d'encre », Lumi se détache d'un disque de papier cerclé de vermillon (ses cheveux d'encre y seraient perdus). */
+.ghost-lumi { width: min(100%, 17rem); height: auto; margin-inline: auto; background: radial-gradient(circle 6.3rem at 44% 56%, var(--paper-hi) 0 calc(6.3rem - 4px), var(--hanko) calc(6.3rem - 4px) calc(6.3rem - 1px), transparent 6.3rem); }
+@media (min-width: 52rem) {
+  .sequence .ghost { grid-template-columns: 1fr 1.1fr 17rem; min-height: 14rem; }
+  .ghost .ghost-lumi { align-self: end; margin: -2rem -0.5rem -1rem 0; width: 17rem; }
+  .ghost .nums { font-size: clamp(2.4rem, 4vw, 3.4rem); }
+}
+.ghost.speedlines { --fx: 88%; --fy: 60%; }
+
+.sequence .ghost { padding-block: 2.2rem; }
