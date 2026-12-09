@@ -4,6 +4,7 @@ import { STRIP_ASPECT_THRESHOLD } from '@manga/shared';
 import type { Bubble } from '@manga/shared';
 import { fontStackFor } from './font-stacks.js';
 import { langRenderOptions } from './lang-render.js';
+import { I18nError } from './i18n/index.js';
 
 /** Côté maximal de la couche de rendu (pixels) d'une page ordinaire : borne la mémoire pour les très grandes pages. */
 export const MAX_LAYER_SIDE = 2400;
@@ -144,7 +145,7 @@ export function renderLayer(
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas indisponible');
+  if (!ctx) throw new I18nError('err.canvas');
   const reports = renderShapedPage(new LayerSurface(sourceCtx, ctx, width, height, lang), toSpecs(bubbles), langRenderOptions(lang));
   return { canvas, reports };
 }

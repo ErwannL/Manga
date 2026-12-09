@@ -1,4 +1,5 @@
 export * from './brand.js';
+export * from './i18n.js';
 export * from './languages.js';
 export * from './plans.js';
 export * from './reading.js';
