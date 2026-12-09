@@ -10,10 +10,11 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <title>Lumiraw : traduire une image</title>
+    <!-- Titre et textes : dictionnaires fr/en (packages/client-core/src/i18n), appliqués au démarrage. -->
+    <title>Lumiraw</title>
   </head>
   <body>
-    <a class="skip" href="#main">Aller au contenu</a>
+    <a class="skip" href="#main" data-i18n="mobile.skip"></a>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,4 +1,4 @@
-import { prepareImage, DEFAULT_MAX_IMAGE_LONG_SIDE } from '@manga/client-core';
+import { I18nError, prepareImage, DEFAULT_MAX_IMAGE_LONG_SIDE } from '@manga/client-core';
 import type { EncodedImage, PreparedInput } from '@manga/client-core';
 import { blobToBase64, canvasRasterizer } from './raster.js';
 import { checkPickedFile, fitsApiLimit, isApiMime } from './logic.js';
@@ -16,7 +16,7 @@ async function convertToJpeg(file: Blob): Promise<Blob> {
   try {
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas indisponible');
+    if (!ctx) throw new I18nError('err.canvas');
     ctx.drawImage(bitmap, 0, 0);
     return await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
   } finally {
@@ -31,20 +31,20 @@ async function convertToJpeg(file: Blob): Promise<Blob> {
  */
 export async function loadPickedImage(file: File): Promise<LoadedImage> {
   const check = checkPickedFile(file);
-  if (!check.ok) throw new Error(check.message);
+  if (!check.ok) throw new I18nError(check.key);
   let displayBlob: Blob = file;
   if (check.needsConversion) {
     try {
       displayBlob = await convertToJpeg(file);
     } catch {
-      throw new Error("Format d'image non pris en charge par ce navigateur (PNG, JPEG ou WebP).");
+      throw new I18nError('mobile.image.formatBrowser');
     }
   }
   const mimeType = displayBlob.type;
-  if (!isApiMime(mimeType)) throw new Error("Format d'image non pris en charge (PNG, JPEG ou WebP).");
+  if (!isApiMime(mimeType)) throw new I18nError('mobile.image.format');
   const encoded: EncodedImage = { mimeType, data: await blobToBase64(displayBlob) };
   const input = await prepareImage(encoded, DEFAULT_MAX_IMAGE_LONG_SIDE, canvasRasterizer);
   const images = input.kind === 'page' ? [input.prepared.image] : input.strip.tiles.map((t) => t.image);
-  if (!images.every((i) => fitsApiLimit(i.data))) throw new Error('Image trop lourde pour être envoyée (8 Mo maximum après réduction).');
+  if (!images.every((i) => fitsApiLimit(i.data))) throw new I18nError('mobile.image.tooHeavy');
   return { displayBlob, input };
 }

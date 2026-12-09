@@ -12,6 +12,8 @@ export default defineConfig({
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
+    // Réglage « Langue de l'interface » en `auto` : les parcours existants vérifient l'interface française.
+    locale: 'fr-FR',
     trace: 'retain-on-failure',
     launchOptions: {
       // PW_CHROMIUM_PATH : Chromium préinstallé dont la révision ne correspond pas à la version de Playwright.
