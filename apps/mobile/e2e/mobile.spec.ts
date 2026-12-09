@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { zipSync } from 'fflate';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
@@ -247,4 +249,115 @@ test('PWA : manifeste valide, service worker actif, cache limité à la coquille
   const after = await listCache();
   expect(after).toEqual(before);
   expect(after.every((u) => !u.includes('translate') && !u.includes('preferences') && !u.startsWith('blob'))).toBe(true);
+});
+
+/** CBZ généré pour le test (aucun contenu protégé) : les pages sont l'image CC0 du projet, dans le désordre alphabétique. */
+function makeCbz(names: string[]): { name: string; mimeType: string; buffer: Buffer } {
+  const png = new Uint8Array(readFileSync(FIXTURE));
+  const files: Record<string, Uint8Array> = { '__MACOSX/._p1.png': new Uint8Array([1]), 'notes.txt': new Uint8Array([1]) };
+  for (const n of names) files[n] = png;
+  return { name: 'tome.cbz', mimeType: 'application/zip', buffer: Buffer.from(zipSync(files, { level: 0 })) };
+}
+
+test('fichier CBZ : 3 pages, navigation, mention légale', async ({ page }) => {
+  await mockApi(page);
+  await login(page);
+  await expect(page.getByText('Ouvrez les fichiers que vous possédez ou avez le droit de traiter.')).toBeVisible();
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p10.png', 'p2.png', 'p1.png']));
+
+  await expect(page.getByRole('heading', { name: 'Lecteur' })).toBeVisible();
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 sur 3');
+  await expect(page.locator('img.page')).toHaveAttribute('src', /^blob:/);
+  const prev = page.getByRole('button', { name: 'Page précédente' }).first();
+  const next = page.getByRole('button', { name: 'Page suivante' }).first();
+  await expect(prev).toBeDisabled();
+  await next.click();
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 2 sur 3');
+  await next.click();
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 3 sur 3');
+  await expect(next).toBeDisabled();
+
+  // Liste des pages : 3 entrées, saut direct.
+  await page.getByText('Liste des pages').click();
+  await expect(page.locator('.thumbs button')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Aller à la page 1' }).click();
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 sur 3');
+  const violations = (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations;
+  expect(violations).toEqual([]);
+
+  // Sens de lecture : le choix est mémorisé.
+  await page.getByLabel('Sens de lecture').selectOption('ltr');
+  await expect(page.locator('.reader-nav').first()).toHaveAttribute('data-dir', 'ltr');
+
+  await page.getByRole('button', { name: 'Fermer le fichier' }).click();
+  await expect(page.getByRole('heading', { name: 'Traduire une image' })).toBeVisible();
+});
+
+test('fichier CBZ : traduire cette page envoie la page affichée (même endpoint, même quota)', async ({ page }) => {
+  const seen = await mockApi(page);
+  await login(page);
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p1.png', 'p2.png', 'p3.png']));
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 sur 3');
+  await page.getByRole('button', { name: 'Traduire cette page' }).click();
+  await expect(page.getByTestId('overlay')).toHaveAttribute('data-state', 'ready');
+  expect(seen.translateCalls).toBe(1);
+  expect(seen.translateAuth).toBe('Bearer tok-test');
+  expect(seen.translateBody).toMatchObject({ sourceLang: 'ja', targetLang: 'en', readingMode: 'manga' });
+  await expect(page.getByRole('status')).toContainText('6 pages restantes');
+});
+
+test('fichier CBZ : « Traduire tout » s’arrête quand le quota est épuisé', async ({ page }) => {
+  const seen = await mockApi(page, { translateStatus: 429 });
+  await login(page);
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p1.png', 'p2.png', 'p3.png']));
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 sur 3');
+  await page.getByRole('button', { name: 'Traduire tout' }).click();
+  await expect(page.getByRole('status')).toContainText('Quota épuisé');
+  expect(seen.translateCalls).toBe(1);
+});
+
+test('fichier CBR : message « convertissez en CBZ »', async ({ page }) => {
+  await mockApi(page);
+  await login(page);
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles({
+    name: 'tome.cbr',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00, 0, 0, 0, 0]),
+  });
+  await expect(page.getByRole('status')).toContainText('Format non pris en charge, convertissez en CBZ.');
+  await expect(page.getByRole('heading', { name: 'Traduire une image' })).toBeVisible();
+});
+
+/** PDF minimal de 2 pages blanches, généré pour le test. */
+function makePdf(): { name: string; mimeType: string; buffer: Buffer } {
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 150] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 150] >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return { name: 'livre.pdf', mimeType: 'application/pdf', buffer: Buffer.from(out) };
+}
+
+test('fichier PDF : pages rendues sur canvas (worker pdf.js, CSP respectée)', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await mockApi(page);
+  await login(page);
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makePdf());
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 sur 2');
+  await expect(page.locator('img.page')).toHaveAttribute('src', /^blob:/);
+  await expect.poll(() => page.locator('img.page').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(100);
+  await page.getByRole('button', { name: 'Page suivante' }).first().click();
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 2 sur 2');
+  expect(errors).toEqual([]);
 });
