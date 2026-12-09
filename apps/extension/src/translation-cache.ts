@@ -19,7 +19,7 @@ import { I18nError } from '@manga/client-core';
 export const MEMORY_VERSION_FALLBACK = NO_SERIES_MEMORY_VERSION;
 
 export const DEFAULT_MAX_ENTRIES = 500;
-export const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
+export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 
 export interface CachedTranslation {
   bubbles: Bubble[];

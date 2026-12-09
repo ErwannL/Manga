@@ -102,6 +102,7 @@ export const en: Record<MessageKey, string> = {
   'popup.urlSaved': 'URL saved, please sign in again',
   'popup.lang.saved': 'Language saved to your account',
   'popup.lang.localOnly': 'Language applied to this browser only: {error}',
+  'popup.cache.count': 'Cached pages: {n}',
   'popup.cache.cleared': 'Local cache cleared',
   'popup.cache.failed': 'Could not clear the cache',
   'popup.noTab': 'No active tab',

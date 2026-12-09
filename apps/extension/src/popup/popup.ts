@@ -12,7 +12,7 @@ import type { AppTranslator } from '@manga/client-core';
 import { hostPermissionPattern, normalizeApiUrl } from '@manga/client-core';
 import type { SimpleReply } from '../messages.js';
 import { getEmail, getSettings, getToken, saveSettings, setSession } from '../settings.js';
-import { clearLocalReadingData } from '../local-data.js';
+import { clearLocalReadingData, countCachedPages } from '../local-data.js';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -199,16 +199,29 @@ $<HTMLSelectElement>('ui-lang').addEventListener('change', (ev) => {
   void (async () => {
     await saveSettings({ uiLang: value });
     applyLanguage(value);
+    void refreshCacheCount();
     // Les textes issus du compte (quota, série) sont reconstruits dans la nouvelle langue.
     await render();
   })();
 });
+
+/** « Pages en cache : N » ; en cas d'échec de lecture, on masque simplement le compteur. */
+async function refreshCacheCount(): Promise<void> {
+  const el = $('cache-count');
+  try {
+    el.textContent = tr.t('popup.cache.count', { n: await countCachedPages() });
+  } catch {
+    el.textContent = '';
+  }
+}
+void refreshCacheCount();
 
 $('clear-cache').addEventListener('click', () => {
   void (async () => {
     try {
       await clearLocalReadingData();
       say(tr.t('popup.cache.cleared'));
+      await refreshCacheCount();
     } catch {
       say(tr.t('popup.cache.failed'), true);
     }

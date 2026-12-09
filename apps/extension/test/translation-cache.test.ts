@@ -13,6 +13,14 @@ function setup(opts: { maxEntries?: number; maxBytes?: number } = {}) {
   return new TranslationCache({ indexedDB: new IDBFactory(), now: () => ++t, ...opts });
 }
 
+describe('plafonds par défaut', () => {
+  it('500 entrées et 50 Mo', async () => {
+    const { DEFAULT_MAX_ENTRIES, DEFAULT_MAX_BYTES } = await import('../src/translation-cache.js');
+    expect(DEFAULT_MAX_ENTRIES).toBe(500);
+    expect(DEFAULT_MAX_BYTES).toBe(50 * 1024 * 1024);
+  });
+});
+
 describe('buildCacheKey', () => {
   it('est stable pour les mêmes entrées et change avec l’image, la langue, l’utilisateur et la version', async () => {
     const base = { imageBytes: bytes(1, 2, 3), targetLang: 'fr', user: 'a@x.fr' };
@@ -78,6 +86,16 @@ describe('TranslationCache', () => {
     await cache.put(c!, big);
     expect(await cache.count()).toBe(2);
     expect(await cache.get(a!.key)).toBeUndefined();
+  });
+
+  it('count() reflète les entrées et la série fait partie de la clé', async () => {
+    const cache = setup();
+    const a = await buildCacheKey({ imageBytes: bytes(1), targetLang: 'fr', seriesId: 's1' });
+    const b = await buildCacheKey({ imageBytes: bytes(1), targetLang: 'fr', seriesId: 's2' });
+    expect(a.key).not.toBe(b.key);
+    await cache.put(a, value('A'));
+    await cache.put(b, value('B'));
+    expect(await cache.count()).toBe(2);
   });
 
   it('vide le cache', async () => {

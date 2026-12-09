@@ -21,7 +21,7 @@ button { width: 100%; }
 details { padding: 0; }
 summary { cursor: pointer; font-weight: 600; padding: 12px 16px; border-radius: var(--r); list-style-position: inside; }
 details[open] summary { border-bottom: 1px solid var(--line); }
-#settings-form, #cache-info, #clear-cache { margin: 0; }
+#settings-form, #cache-info, #cache-count, #clear-cache { margin: 0; }
 details > form, details > p, details > button { margin: 16px; }
 details > form + p { margin-top: 8px; }
 details > label { display: block; margin: 16px 16px 0; }

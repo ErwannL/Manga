@@ -104,6 +104,7 @@ export const fr = {
   'popup.urlSaved': 'URL enregistrée, reconnectez-vous',
   'popup.lang.saved': 'Langue enregistrée sur votre compte',
   'popup.lang.localOnly': 'Langue appliquée sur ce navigateur seulement : {error}',
+  'popup.cache.count': 'Pages en cache : {n}',
   'popup.cache.cleared': 'Cache local vidé',
   'popup.cache.failed': 'Impossible de vider le cache',
   'popup.noTab': 'Aucun onglet actif',

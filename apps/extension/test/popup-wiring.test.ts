@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   setSession: vi.fn<(s: unknown) => Promise<void>>(),
 }));
 
-vi.mock('../src/local-data.js', () => ({ clearLocalReadingData: mocks.clearLocalReadingData }));
+vi.mock('../src/local-data.js', () => ({ clearLocalReadingData: mocks.clearLocalReadingData, countCachedPages: () => Promise.resolve(3) }));
 vi.mock('../src/settings.js', () => ({
   getSettings: () => Promise.resolve({ apiUrl: 'http://api.test', targetLang: 'fr', seriesId: undefined, uiLang: 'fr' }),
   getToken: mocks.getToken,
@@ -49,6 +49,10 @@ describe('popup : câblage des boutons « Vider le cache » et « Se déconnecte
     mocks.setSession.mockReset().mockResolvedValue(undefined);
     mocks.getToken.mockReset().mockResolvedValue('tok');
     document.getElementById('message')!.textContent = '';
+  });
+
+  it('affiche « Pages en cache : N »', () => {
+    expect(document.getElementById('cache-count')?.textContent).toBe('Pages en cache : 3');
   });
 
   it('« Vider le cache » appelle clearLocalReadingData et confirme', async () => {
