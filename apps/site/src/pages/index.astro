@@ -1,5 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
+import Lumi from '../components/Lumi.astro';
+import Petals from '../components/Petals.astro';
 import { LANGUAGE_QUALITY_STATEMENT, TARGET_LANGUAGES as LANGS } from '@manga/shared';
 import type { TargetLanguageInfo } from '@manga/shared';
 
@@ -24,13 +26,15 @@ const split = (text: string): string[] => text.split(GLOSSARY.expected);
   title="Traduction de mangas légaux, avec mémoire de série"
   description="Extension de navigateur d’aide à la traduction et à la localisation de mangas légaux, avec une mémoire de série : personnages, façon de parler et glossaire constants sur des centaines de chapitres."
 >
-  <!-- Planche 1 : le geste -->
+  <!-- Planche 1 : le geste (ciel de crépuscule, héros uniquement) -->
+  <div class="hero-sky">
+  <Petals />
   <section class="wrap hero" aria-labelledby="titre">
     <div class="hero-copy panel tone">
       <span class="stamp" aria-hidden="true">判</span>
       <span class="vert jp" aria-hidden="true">墨と紙</span>
       <p class="kicker">Atelier de localisation · Chrome, Brave, Edge, Opera</p>
-      <h1 id="titre">Chaque bulle garde <em>sa voix</em>.</h1>
+      <h1 id="titre" class="sparkle">Chaque bulle garde <em>sa voix</em>.</h1>
       <p class="lead">
         Lumiraw lit les bulles de la page que vous avez sous les yeux, les traduit en tenant compte de ce qui précède, et pose le texte
         par-dessus. D’un chapitre à l’autre, il se souvient de qui parle, de sa façon de parler, et de comment s’appelle le sabre.
@@ -73,7 +77,14 @@ const split = (text: string): string[] => text.split(GLOSSARY.expected);
         <button type="button" class="replay" id="replay-ink">Rejouer l’encre</button>
       </figcaption>
     </figure>
+
+    <figure class="hero-lumi speedlines">
+      <Lumi pose="wave" say="Bonjour !" />
+      <figcaption class="sky-line">Lumi, la traductrice de l’atelier</figcaption>
+    </figure>
   </section>
+  <div class="roofline" aria-hidden="true"></div>
+  </div>
 
   <section class="wrap" aria-labelledby="gestes">
     <h2 id="gestes" class="sr-only">Comment ça marche</h2>
@@ -108,7 +119,7 @@ const split = (text: string): string[] => text.split(GLOSSARY.expected);
       <span class="rail jp vert" aria-hidden="true">記憶</span>
       <p class="planche-mark" style="color:var(--on-night-muted)">Planche 2</p>
       <div class="memory-intro">
-        <h2 id="memoire">Un sabre garde son nom, de chapitre en chapitre.</h2>
+        <h2 id="memoire" class="sparkle">Un sabre garde son nom, de chapitre en chapitre.</h2>
         <p>
           Traduire un chapitre est facile ; rester fidèle sur des centaines est un autre métier. La mémoire de série retient les
           personnages, leur façon de parler, un glossaire et les expressions qui reviennent. Voici ce que cela donne sur notre essai :{' '}
@@ -178,12 +189,13 @@ const split = (text: string): string[] => text.split(GLOSSARY.expected);
           </article>
         </div>
 
-        <div class="ghost" aria-label="Au-delà de l’essai">
+        <div class="ghost speedlines on-night" aria-label="Au-delà de l’essai">
           <span class="nums" aria-hidden="true">Chapitre 12 … Chapitre 140</span>
           <p>
             <strong>L’essai couvre {CHAPTER_COUNT} chapitres, pas davantage.</strong> La mémoire est conçue pour continuer : garder le même
             nom au chapitre 12, et au chapitre 140.
           </p>
+          <Lumi class="ghost-lumi" pose="notebook" say="Je note tout." />
         </div>
       </div>
     </div>
@@ -252,9 +264,9 @@ const split = (text: string): string[] => text.split(GLOSSARY.expected);
     </div>
   </section>
 
-  <section class="planche closing" aria-labelledby="fin">
+  <section class="planche closing speedlines" aria-labelledby="fin">
     <div class="wrap">
-      <h2 id="fin">Posez la première bulle.</h2>
+      <h2 id="fin" class="sparkle">Posez la première bulle.</h2>
       <p class="lead" style="margin-inline:auto">Une page de test, un compte gratuit, et vous entendrez la voix de vos personnages.</p>
       <div class="actions">
         <a class="btn" href="/telechargement/">Télécharger l’extension</a>
