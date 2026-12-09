@@ -69,6 +69,24 @@ Le nom commercial (**Lumiraw**) vient d'une seule source : `PRODUCT_NAME` dans `
     - Neon → sauvegardes / restauration : vérifier la rétention du plan choisi.
     - Passage en production Stripe (clés `sk_live_…`, `STRIPE_ALLOW_LIVE=true`, nouveaux prix et nouveau webhook) : **hors de cette liste, décision à prendre avec Fable** une fois tout ce qui précède vert.
 
+## Documentation
+
+| Document | Contenu |
+|---|---|
+| [docs/guide-demarrage.md](docs/guide-demarrage.md) ([EN](docs/guide-demarrage.en.md)) | Guide utilisateur : installer l'extension, compte, traduire une page, mémoire de série, éditeur et relecture, sens de lecture, webtoons, PWA mobile |
+| [docs/faq.md](docs/faq.md) ([EN](docs/faq.en.md)) | FAQ : quotas, vie privée et RGPD, formats et langues, pourquoi aucune page n'est hébergée, coûts |
+| [docs/script-video.md](docs/script-video.md) | Script de la vidéo de présentation (1 min 40) |
+| [docs/formats.md](docs/formats.md) | Formats pris en charge, sens de lecture, bandes verticales |
+| [docs/costs.md](docs/costs.md) | Coûts IA mesurés |
+| [demo/DEMO.md](demo/DEMO.md) | Démo scriptée, captures, vidéo |
+
+**Langue de l'interface** : l'extension et la PWA mobile existent en français (défaut) et en anglais. Réglage « Langue de
+l'interface » (Automatique selon `navigator.language`, Français, English) dans les paramètres de la popup, et sur l'écran de
+connexion / principal de la PWA. Les textes sont des clés typées (`packages/client-core/src/i18n/{fr,en}.ts`, le type impose les
+mêmes clés dans les deux langues ; module `packages/shared/src/i18n.ts`), le nom et la description du manifest passent par
+`apps/extension/_locales/{fr,en}`. Pour ajouter un texte : l'ajouter dans `fr.ts` et `en.ts`. Les tests vérifient la parité des
+clés, l'absence de valeur vide et signalent les textes français écrits en dur. Le site et les pages légales restent en français.
+
 ## Installation
 
 Node 22+ (requis par Astro) (voir `.nvmrc`).

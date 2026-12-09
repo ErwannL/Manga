@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../src/local-data.js', () => ({ clearLocalReadingData: mocks.clearLocalReadingData }));
 vi.mock('../src/settings.js', () => ({
-  getSettings: () => Promise.resolve({ apiUrl: 'http://api.test', targetLang: 'fr', seriesId: undefined }),
+  getSettings: () => Promise.resolve({ apiUrl: 'http://api.test', targetLang: 'fr', seriesId: undefined, uiLang: 'fr' }),
   getToken: mocks.getToken,
   getEmail: () => Promise.resolve('a@x.fr'),
   saveSettings: () => Promise.resolve(),

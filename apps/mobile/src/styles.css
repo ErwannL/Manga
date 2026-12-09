@@ -17,6 +17,7 @@ h1:focus { outline: none; }
 .lead { color: var(--muted); }
 .field { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.75rem 0; }
 label { font-weight: 600; }
+.lang { margin-top: 2rem; }
 input[type="email"], input[type="password"], select {
   font: inherit; min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 2px solid var(--dark); border-radius: 8px; background: #fff; color: var(--fg);
 }

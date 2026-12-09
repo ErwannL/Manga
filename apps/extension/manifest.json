@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "__PRODUCT_NAME__ - traduction de pages",
+  "name": "__MSG_extName__",
+  "default_locale": "fr",
   "version": "0.1.0",
-  "description": "Traduit une image ou une page de manga que vous avez le droit de lire, avec un affichage superposé.",
+  "description": "__MSG_extDescription__",
   "minimum_chrome_version": "110",
   "permissions": ["activeTab", "contextMenus", "storage", "scripting"],
   "host_permissions": ["http://localhost/*"],
   "optional_host_permissions": ["https://*/*", "http://127.0.0.1/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
-    "default_title": "__PRODUCT_NAME__ - traduction",
+    "default_title": "__MSG_extActionTitle__",
     "default_popup": "popup.html",
     "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
   },

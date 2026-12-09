@@ -1,5 +1,6 @@
 import { base64ToBlob, blobToBase64 } from './image-capture.js';
 import type { Candidate, Rasterizer } from '@manga/client-core';
+import { I18nError } from '@manga/client-core';
 
 /** Rendu réel : `OffscreenCanvas` (content script comme service worker), sans toucher au DOM de la page. */
 export const canvasRasterizer: Rasterizer = {
@@ -14,7 +15,7 @@ export const canvasRasterizer: Rasterizer = {
     try {
       const canvas = new OffscreenCanvas(size.width, size.height);
       const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas indisponible');
+      if (!ctx) throw new I18nError('err.canvas');
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       if (crop) ctx.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, size.width, size.height);

@@ -2,6 +2,7 @@ import type { ShapedReport } from '@manga/lettering';
 import { LayerSurface } from '@manga/client-core';
 import { renderEditedPage } from './page-render.js';
 import type { EditDoc } from './state.js';
+import { I18nError } from '@manga/client-core';
 
 /**
  * Rendu canvas de la page éditée : mêmes surface (`LayerSurface`), polices embarquées et fonctions de forme
@@ -23,7 +24,7 @@ export class PageRenderer {
     copy.height = canvas.height;
     const source = copy.getContext('2d', { willReadFrequently: true });
     const target = canvas.getContext('2d');
-    if (!source || !target) throw new Error('Canvas indisponible');
+    if (!source || !target) throw new I18nError('err.canvas');
     source.drawImage(image, 0, 0, canvas.width, canvas.height);
     this.source = source;
     this.target = target;

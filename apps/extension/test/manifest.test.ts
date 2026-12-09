@@ -5,8 +5,9 @@ import { z } from 'zod';
 const manifestSchema = z.object({
   manifest_version: z.literal(3),
   name: z.string().min(1),
+  default_locale: z.literal('fr'),
   version: z.string().regex(/^\d+(\.\d+){0,3}$/),
-  description: z.string().max(132),
+  description: z.string().min(1),
   minimum_chrome_version: z.string(),
   permissions: z.array(z.string()),
   host_permissions: z.array(z.string()),
@@ -26,6 +27,18 @@ describe('manifest.json', () => {
     expect(manifest.action.default_popup).toBe('popup.html');
     expect(Object.keys(manifest.icons).sort()).toEqual(['128', '16', '48']);
     expect(Number(manifest.minimum_chrome_version)).toBeGreaterThanOrEqual(102); // storage.session
+  });
+
+  it('localise son nom et sa description : __MSG__, langue par défaut fr, messages fr et en présents (description <= 132 car.)', () => {
+    expect(manifest.name).toBe('__MSG_extName__');
+    expect(manifest.description).toBe('__MSG_extDescription__');
+    expect((raw as { action: { default_title: string } }).action.default_title).toBe('__MSG_extActionTitle__');
+    const messages = z.record(z.string(), z.object({ message: z.string().min(1) }));
+    const fr = messages.parse(JSON.parse(readFileSync(new URL('../_locales/fr/messages.json', import.meta.url), 'utf8')));
+    const en = messages.parse(JSON.parse(readFileSync(new URL('../_locales/en/messages.json', import.meta.url), 'utf8')));
+    expect(Object.keys(en).sort()).toEqual(Object.keys(fr).sort());
+    expect(Object.keys(fr).sort()).toEqual(['extActionTitle', 'extDescription', 'extName']);
+    for (const dict of [fr, en]) expect(dict['extDescription']?.message.length).toBeLessThanOrEqual(132);
   });
 
   it('demande des permissions minimales', () => {

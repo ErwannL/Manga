@@ -4,6 +4,7 @@
  * (qualité variable, aucune garantie). Le pipeline accepte n'importe quelle langue de cette liste.
  */
 import { z } from 'zod';
+import type { Locale } from './i18n.js';
 
 export type TargetLanguageTier = 'recommended' | 'beta';
 
@@ -129,17 +130,54 @@ export function groupTargetLanguages(): { recommended: TargetLanguageInfo[]; bet
   return { recommended: all.filter((l) => l.tier === 'recommended'), beta: all.filter((l) => l.tier === 'beta') };
 }
 
+/** Textes d'interface liés aux langues cibles (sélecteurs, avertissement, mention de qualité), par langue d'interface. */
+export interface LanguageMessages {
+  groupRecommended: string;
+  groupBeta: string;
+  betaWarning: string;
+  qualityStatement: string;
+}
+
+export const LANGUAGE_MESSAGES: Readonly<Record<Locale, LanguageMessages>> = {
+  fr: {
+    groupRecommended: 'Recommandées (plus précises)',
+    groupBeta: 'Bêta — qualité variable',
+    betaWarning: 'Langue en bêta : la qualité de la traduction peut varier. Le français et l’anglais restent les plus précis.',
+    qualityStatement: 'Français et anglais : qualité optimale. Plus de 50 autres langues en bêta.',
+  },
+  en: {
+    groupRecommended: 'Recommended (most accurate)',
+    groupBeta: 'Beta — quality varies',
+    betaWarning: 'Beta language: translation quality may vary. French and English remain the most accurate.',
+    qualityStatement: 'French and English: optimal quality. More than 50 other languages in beta.',
+  },
+};
+
 export const TARGET_LANGUAGE_GROUP_LABELS = {
-  recommended: 'Recommandées (plus précises)',
-  beta: 'Bêta — qualité variable',
+  recommended: LANGUAGE_MESSAGES.fr.groupRecommended,
+  beta: LANGUAGE_MESSAGES.fr.groupBeta,
 } as const;
 
-/** Libellé d'option : autonyme, suivi du nom français quand il diffère (ex. « Español (Espagnol) »). */
-export const targetLanguageOptionText = (l: TargetLanguageInfo): string => (l.label === l.labelFr ? l.label : `${l.label} (${l.labelFr})`);
+/** Nom de la langue dans la langue d'interface : français = `labelFr` ; anglais = nom anglais (Intl.DisplayNames), repli sur `labelFr`. */
+export function targetLanguageName(l: TargetLanguageInfo, locale: Locale = 'fr'): string {
+  if (locale === 'fr') return l.labelFr;
+  try {
+    const name = new Intl.DisplayNames([locale], { type: 'language' }).of(l.code);
+    if (name && name !== l.code) return name;
+  } catch {
+    /* environnement sans Intl.DisplayNames : repli sur le nom français */
+  }
+  return l.labelFr;
+}
+
+/** Libellé d'option : autonyme, suivi du nom dans la langue d'interface quand il diffère (ex. « Español (Espagnol) », « Español (Spanish) »). */
+export const targetLanguageOptionText = (l: TargetLanguageInfo, locale: Locale = 'fr'): string => {
+  const name = targetLanguageName(l, locale);
+  return l.label === name ? l.label : `${l.label} (${name})`;
+};
 
 /** Avertissement affiché (aria-live) quand une langue bêta est choisie. */
-export const BETA_LANGUAGE_WARNING =
-  'Langue en bêta : la qualité de la traduction peut varier. Le français et l’anglais restent les plus précis.';
+export const BETA_LANGUAGE_WARNING = LANGUAGE_MESSAGES.fr.betaWarning;
 
 /** Mention honnête sur la qualité (pages Fonctionnalités et Tarifs). */
-export const LANGUAGE_QUALITY_STATEMENT = 'Français et anglais : qualité optimale. Plus de 50 autres langues en bêta.';
+export const LANGUAGE_QUALITY_STATEMENT = LANGUAGE_MESSAGES.fr.qualityStatement;

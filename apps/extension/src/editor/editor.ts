@@ -5,16 +5,15 @@ import type { FetchImageReply } from '../messages.js';
 import { ensureFonts } from '../fonts.js';
 import { PageRenderer } from './canvas-surface.js';
 import { overflowingIds } from './page-render.js';
-import { getSettings } from '../settings.js';
-import { isRtlLang } from '@manga/client-core';
+import { getSettings, getTranslator } from '../settings.js';
+import { applyI18n, errorText, frTranslator, isRtlLang } from '@manga/client-core';
+import type { AppTranslator } from '@manga/client-core';
 import { initWorkflow } from './workflow.js';
 import { clearEdits, loadEdits, loadValidated, saveEdits, saveValidated } from './storage.js';
 import { boxToPx, docFromApi, History, mergeSaved, normalizeFontSize, setBoxPx, updateBubble } from './state.js';
 import type { EditBubble, EditDoc } from './state.js';
 import { markUntranslated } from './untranslated.js';
 import {
-  BUBBLE_STATUS_LABELS,
-  SHORTCUTS,
   baselineTexts,
   bubbleThread,
   changeRequests,
@@ -22,8 +21,10 @@ import {
   diffWords,
   hasChanges,
   isReviewMode,
+  bubbleStatusLabel,
   progress,
   shortcutFor,
+  shortcuts,
   stepIndex,
 } from './review-model.js';
 import type { BubbleStatus, ReviewContext } from './review-model.js';
@@ -48,6 +49,9 @@ const redoBtn = $<HTMLButtonElement>('redo');
 const resetBtn = $<HTMLButtonElement>('reset');
 const exportBtn = $<HTMLButtonElement>('export');
 
+/** Traducteur courant, fixé au démarrage (`main`) selon le réglage « Langue de l'interface ». */
+let tr: AppTranslator = frTranslator;
+
 const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let statusTimer = 0;
@@ -63,7 +67,7 @@ function setStatus(text: string, error = false): void {
 async function fetchImageBlob(url: string): Promise<Blob> {
   if (url.startsWith('data:')) return (await fetch(url)).blob();
   const reply = (await chrome.runtime.sendMessage({ type: 'fetch-image', url })) as FetchImageReply | undefined;
-  if (!reply?.ok) throw new Error(reply?.message ?? "Téléchargement de l'image impossible");
+  if (!reply?.ok) throw new Error(reply?.message ?? tr.t('ed.msg.imageDownloadFailed'));
   return base64ToBlob(reply.data, reply.mimeType);
 }
 
@@ -72,18 +76,20 @@ function decodeImage(blob: Blob): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Image illisible"));
+    img.onerror = () => reject(new Error(tr.t('ed.msg.imageUnreadable')));
     img.src = objectUrl;
   });
 }
 
 function fileName(imageUrl: string): string {
+  const suffix = tr.t('ed.fileSuffix');
+  const fallback = tr.t('ed.defaultFileName');
   try {
     const last = new URL(imageUrl).pathname.split('/').filter(Boolean).pop() ?? '';
     const base = last.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_');
-    return `${base || 'page'}-localise.png`;
+    return `${base || fallback}-${suffix}.png`;
   } catch {
-    return 'page-localise.png';
+    return `${fallback}-${suffix}.png`;
   }
 }
 
@@ -125,19 +131,21 @@ interface Controls {
 }
 
 async function main(): Promise<void> {
+  tr = await getTranslator();
+  applyI18n(document, tr);
   const id = new URLSearchParams(location.search).get('id');
-  if (!id) return setStatus("Aucune page à éditer : lancez l'éditeur depuis l'overlay de traduction.", true);
+  if (!id) return setStatus(tr.t('ed.msg.noPage'), true);
   const stored = (await chrome.storage.session.get(`editor:${id}`))[`editor:${id}`] as unknown;
   const session = sessionSchema.safeParse(stored);
-  if (!session.success) return setStatus('Session expirée : relancez le mode éditeur depuis la page.', true);
+  if (!session.success) return setStatus(tr.t('ed.msg.sessionExpired'), true);
   const { imageUrl } = session.data;
 
-  setStatus("Chargement de l'image…");
+  setStatus(tr.t('ed.msg.loadingImage'));
   let image: HTMLImageElement;
   try {
     image = await decodeImage(await fetchImageBlob(imageUrl));
   } catch (e) {
-    return setStatus(e instanceof Error ? e.message : "Chargement de l'image impossible", true);
+    return setStatus(e instanceof Error ? errorText(e, tr) : tr.t('ed.msg.imageLoadFailed'), true);
   }
   const size = { width: image.naturalWidth, height: image.naturalHeight };
   canvas.width = size.width;
@@ -192,8 +200,8 @@ async function main(): Promise<void> {
       else c.text.removeAttribute('aria-invalid');
       c.warning.textContent = tooLong
         ? b.fontSize
-          ? 'Texte trop long pour cette taille de police : réduisez le texte, la police ou agrandissez la bulle.'
-          : 'Texte trop long : il ne tient pas dans la bulle, même à la taille minimale. Raccourcissez-le ou agrandissez la bulle.'
+          ? tr.t('ed.overflow.fixedFont')
+          : tr.t('ed.overflow.autoFont')
         : '';
     }
     canvas.dataset['overflow'] = String(overflow.size);
@@ -224,7 +232,7 @@ async function main(): Promise<void> {
     const ops = before === undefined ? [] : diffWords(before, after);
     c.diff.hidden = !hasChanges(ops);
     if (c.diff.hidden) return c.diff.replaceChildren();
-    const label = el('span', 'field-label', 'Modifié depuis la soumission');
+    const label = el('span', 'field-label', tr.t('ed.diff.label'));
     const body = document.createElement('div');
     for (const op of ops) {
       const node = op.kind === 'ins' ? el('ins') : op.kind === 'del' ? el('del') : el('span');
@@ -246,28 +254,28 @@ async function main(): Promise<void> {
       if (!c) return;
       const status = statusOf(b, requests);
       statuses.push(status);
-      c.chip.textContent = BUBBLE_STATUS_LABELS[status];
+      c.chip.textContent = bubbleStatusLabel(status, tr);
       c.chip.dataset['status'] = status;
       c.pin.dataset['status'] = status;
-      c.pin.setAttribute('aria-label', `Bulle ${i + 1}, ${BUBBLE_STATUS_LABELS[status].toLowerCase()}`);
+      c.pin.setAttribute('aria-label', tr.t('ed.bubble.status', { n: i + 1, status: bubbleStatusLabel(status, tr).toLowerCase() }));
       c.fieldset.dataset['status'] = status;
       if (c.untranslatedNote) {
         c.untranslatedNote.hidden = status !== 'untranslated';
-        c.fieldset.setAttribute('aria-label', status === 'untranslated' ? `Bulle ${i + 1}, non traduit` : `Bulle ${i + 1}`);
+        c.fieldset.setAttribute('aria-label', status === 'untranslated' ? tr.t('ed.bubble.untranslated', { n: i + 1 }) : tr.t('ed.bubble', { n: i + 1 }));
       }
       const isValidated = status === 'validated';
       c.validate.setAttribute('aria-pressed', String(isValidated));
-      c.validate.textContent = isValidated ? '✓ Validé' : 'Valider';
+      c.validate.textContent = isValidated ? tr.t('ed.validated') : tr.t('ed.validate');
       renderDiff(c, reviewMode ? baseline?.[i] : undefined, b.text);
       c.reviewActions.hidden = !(reviewMode && review?.comment);
       if (c.reviewActions.hidden) c.requestForm.hidden = true;
     });
     const p = progress(statuses);
-    $('progress-text').textContent = `${p.done}/${p.total} bulles validées`;
+    $('progress-text').textContent = tr.t('ed.progress.text', { done: p.done, total: p.total });
     const bar = $('progress');
     bar.setAttribute('aria-valuemax', String(p.total));
     bar.setAttribute('aria-valuenow', String(p.done));
-    bar.setAttribute('aria-valuetext', `${p.done} bulle${p.done > 1 ? 's' : ''} validée${p.done > 1 ? 's' : ''} sur ${p.total}`);
+    bar.setAttribute('aria-valuetext', tr.tn('ed.progress.value', p.done, { done: p.done, total: p.total }));
     $('progress-bar').style.width = `${Math.round(p.ratio * 100)}%`;
     $('bubble-count').textContent = String(p.total);
   };
@@ -311,12 +319,12 @@ async function main(): Promise<void> {
   const persist = (): void => {
     window.clearTimeout(saveTimer);
     saveStateEl.dataset['state'] = 'saving';
-    saveStateEl.textContent = 'Enregistrement…';
+    saveStateEl.textContent = tr.t('ed.msg.saving');
     saveTimer = window.setTimeout(() => {
       void Promise.all([saveEdits(imageUrl, history.present), saveValidated(imageUrl, validated)]).then(() => {
         saveStateEl.dataset['state'] = 'saved';
-        const t = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-        saveStateEl.textContent = `Enregistré sur cet appareil à ${t}`;
+        const time = new Date().toLocaleTimeString(tr.locale === 'fr' ? 'fr-FR' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+        saveStateEl.textContent = tr.t('ed.msg.savedAt', { time });
       });
     }, 250);
   };
@@ -401,10 +409,10 @@ async function main(): Promise<void> {
     const fieldset = document.createElement('fieldset');
     fieldset.className = 'card';
     fieldset.tabIndex = -1; // focalisable par programme (repère, j / k) sans s'ajouter à l'ordre de tabulation
-    const legend = el('legend', undefined, `Bulle ${i + 1}`);
+    const legend = el('legend', undefined, tr.t('ed.bubble', { n: i + 1 }));
     const head = el('div', 'card-head');
     const chip = el('span', 'chip');
-    const validate = el('button', 'validate sm secondary', 'Valider');
+    const validate = el('button', 'validate sm secondary', tr.t('ed.validate'));
     validate.type = 'button';
     validate.setAttribute('aria-pressed', 'false');
     validate.setAttribute('aria-keyshortcuts', 'Control+Enter');
@@ -412,7 +420,7 @@ async function main(): Promise<void> {
     (head.firstElementChild as HTMLElement).setAttribute('aria-hidden', 'true');
 
     const source = el('p', 'source');
-    source.append(el('span', 'k', "Texte d'origine"), document.createTextNode(b.sourceText || '(vide)'));
+    source.append(el('span', 'k', tr.t('ed.sourceText')), document.createTextNode(b.sourceText || tr.t('ed.sourceEmpty')));
     const text = document.createElement('textarea');
     text.lang = targetLang;
     text.rows = 1;
@@ -420,10 +428,10 @@ async function main(): Promise<void> {
     fieldset.append(legend, head, source);
     let untranslatedNote: HTMLElement | undefined;
     if (b.untranslated) {
-      markUntranslated(document, fieldset, i);
+      markUntranslated(document, fieldset, i, tr);
       untranslatedNote = fieldset.lastElementChild as HTMLElement;
     }
-    makeField(fieldset, 'Texte traduit', text, `t-${b.id}`, 'field-label');
+    makeField(fieldset, tr.t('ed.translatedText'), text, `t-${b.id}`, 'field-label');
     // Région live permanente (vide tant que le texte tient) : le lecteur d'écran annonce l'alerte à son apparition.
     const warning = el('p', 'warn');
     warning.id = `warn-${b.id}`;
@@ -432,12 +440,12 @@ async function main(): Promise<void> {
     const diff = el('div', 'diff');
     diff.hidden = true;
     diff.setAttribute('role', 'group');
-    diff.setAttribute('aria-label', `Changements de la bulle ${i + 1}`);
+    diff.setAttribute('aria-label', tr.t('ed.bubble.diffLabel', { n: i + 1 }));
 
     // Relecture : demander une modification = commentaire de bulle (route existante), jamais d'effet sur le statut de la page.
     const reviewActions = el('div', 'actions-row');
     reviewActions.hidden = true;
-    const requestBtn = el('button', 'sm secondary', 'Demander une modification');
+    const requestBtn = el('button', 'sm secondary', tr.t('ed.requestChange'));
     requestBtn.type = 'button';
     reviewActions.append(requestBtn);
     const requestForm = el('form', 'request-form');
@@ -445,8 +453,8 @@ async function main(): Promise<void> {
     const requestText = document.createElement('textarea');
     requestText.maxLength = 2000;
     requestText.rows = 2;
-    makeField(requestForm, 'Modification demandée', requestText, `rq-${b.id}`, 'field-label');
-    const requestSend = el('button', 'sm primary', 'Envoyer la demande');
+    makeField(requestForm, tr.t('ed.requestedChange'), requestText, `rq-${b.id}`, 'field-label');
+    const requestSend = el('button', 'sm primary', tr.t('ed.sendRequest'));
     requestSend.type = 'submit';
     const requestRow = el('div', 'actions-row');
     requestRow.append(requestSend);
@@ -455,33 +463,33 @@ async function main(): Promise<void> {
     const thread = el('div', 'thread');
     thread.hidden = true;
     const threadList = el('ol');
-    threadList.setAttribute('aria-label', `Commentaires de la bulle ${i + 1}`);
+    threadList.setAttribute('aria-label', tr.t('ed.bubble.thread', { n: i + 1 }));
     const threadForm = el('form');
     threadForm.hidden = true;
     const threadInput = document.createElement('input');
     threadInput.type = 'text';
     threadInput.maxLength = 2000;
-    threadInput.placeholder = 'Ajouter un commentaire';
+    threadInput.placeholder = tr.t('ed.addComment');
     threadInput.id = `cm-${b.id}`;
-    threadInput.setAttribute('aria-label', `Commenter la bulle ${i + 1}`);
-    const threadSend = el('button', 'sm secondary', 'Commenter');
+    threadInput.setAttribute('aria-label', tr.t('ed.bubble.commentAria', { n: i + 1 }));
+    const threadSend = el('button', 'sm secondary', tr.t('ed.comment'));
     threadSend.type = 'submit';
     threadForm.append(threadInput, threadSend);
     thread.append(threadList, threadForm);
 
     const geometry = el('details', 'geometry');
-    geometry.append(el('summary', undefined, 'Position et police'));
+    geometry.append(el('summary', undefined, tr.t('ed.geometry')));
     const grid = el('div', 'grid');
     const x = numberInput(0, size.width);
     const y = numberInput(0, size.height);
     const width = numberInput(1, size.width);
     const height = numberInput(1, size.height);
     const font = numberInput(0, 200);
-    makeField(grid, 'X (px)', x, `x-${b.id}`);
-    makeField(grid, 'Y (px)', y, `y-${b.id}`);
-    makeField(grid, 'Largeur (px)', width, `w-${b.id}`);
-    makeField(grid, 'Hauteur (px)', height, `h-${b.id}`);
-    makeField(grid, 'Police (px, 0 = auto)', font, `f-${b.id}`);
+    makeField(grid, tr.t('ed.field.x'), x, `x-${b.id}`);
+    makeField(grid, tr.t('ed.field.y'), y, `y-${b.id}`);
+    makeField(grid, tr.t('ed.field.width'), width, `w-${b.id}`);
+    makeField(grid, tr.t('ed.field.height'), height, `h-${b.id}`);
+    makeField(grid, tr.t('ed.field.font'), font, `f-${b.id}`);
     geometry.append(grid);
     fieldset.append(warning, diff, reviewActions, requestForm, thread, geometry);
     li.append(fieldset);
@@ -570,14 +578,14 @@ async function main(): Promise<void> {
     const b = history.present.bubbles.find((x) => x.id === bid);
     if (!b) return false;
     if (on && !canValidate(bid)) {
-      setStatus(`Bulle ${indexOf(bid) + 1} : rien à valider, la traduction manque.`, true);
+      setStatus(tr.t('ed.msg.nothingToValidate', { n: indexOf(bid) + 1 }), true);
       return false;
     }
     if (review?.reviewBubble) {
       // Page liée : la validation est enregistrée sur le serveur, pour le texte déjà enregistré.
       const idx = indexOf(bid);
       if (review.page?.bubbles[idx]?.translatedText !== b.text) {
-        setStatus(`Bulle ${idx + 1} : enregistrez la traduction sur le serveur avant de la valider.`, true);
+        setStatus(tr.t('ed.msg.saveBeforeValidate', { n: idx + 1 }), true);
         return false;
       }
       void review.reviewBubble(idx, on ? 'validated' : null).catch(() => undefined); // l'erreur est affichée par le workflow
@@ -593,7 +601,7 @@ async function main(): Promise<void> {
     const b = history.present.bubbles.find((x) => x.id === bid);
     if (!b) return;
     const on = validatedTextOf(b) !== b.text;
-    if (setValidated(bid, on)) setStatus(`Bulle ${indexOf(bid) + 1} : ${on ? 'validée' : 'validation retirée'}`);
+    if (setValidated(bid, on)) setStatus(tr.t(on ? 'ed.msg.bubbleValidated' : 'ed.msg.bubbleUnvalidated', { n: indexOf(bid) + 1 }));
   }
 
   // --- Onglets du panneau ---------------------------------------------------------------------
@@ -625,7 +633,7 @@ async function main(): Promise<void> {
 
   const helpDialog = $<HTMLDialogElement>('help-dialog');
   const shortcutList = $('shortcut-list');
-  for (const s of SHORTCUTS) {
+  for (const s of shortcuts(tr)) {
     const dt = el('dt');
     s.keys.forEach((k) => dt.append(el('kbd', undefined, k)));
     shortcutList.append(dt, el('dd', undefined, s.label));
@@ -635,8 +643,8 @@ async function main(): Promise<void> {
 
   // --- Annuler / rétablir / réinitialiser / raccourcis ----------------------------------------
 
-  undoBtn.addEventListener('click', () => jump(history.undo(), 'Modification annulée'));
-  redoBtn.addEventListener('click', () => jump(history.redo(), 'Modification rétablie'));
+  undoBtn.addEventListener('click', () => jump(history.undo(), tr.t('ed.msg.undone')));
+  redoBtn.addEventListener('click', () => jump(history.redo(), tr.t('ed.msg.redone')));
   resetBtn.addEventListener('click', () => {
     history.seal();
     history.commit(original, 'reset');
@@ -646,7 +654,7 @@ async function main(): Promise<void> {
     syncFields();
     syncButtons();
     redraw();
-    setStatus("Traduction d'origine rétablie (annulable)");
+    setStatus(tr.t('ed.msg.resetDone'));
   });
 
   const isTyping = (t: EventTarget | null): boolean =>
@@ -658,10 +666,10 @@ async function main(): Promise<void> {
       const k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) {
         e.preventDefault();
-        return jump(history.undo(), 'Modification annulée');
+        return jump(history.undo(), tr.t('ed.msg.undone'));
       } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
         e.preventDefault();
-        return jump(history.redo(), 'Modification rétablie');
+        return jump(history.redo(), tr.t('ed.msg.redone'));
       }
     }
     const action = shortcutFor(e, isTyping(e.target));
@@ -705,7 +713,7 @@ async function main(): Promise<void> {
         if (!bid) break;
         if (selected === undefined) select(bid, { scroll: false });
         if (!setValidated(bid, true)) break;
-        setStatus(`Bulle ${indexOf(bid) + 1} validée`);
+        setStatus(tr.t('ed.msg.bubbleValidatedShort', { n: indexOf(bid) + 1 }));
         const nextIdx = stepIndex(indexOf(bid), order.length, 1);
         const nextId = order[nextIdx];
         if (nextId && nextId !== bid) select(nextId, { focusCard: true });
@@ -726,7 +734,7 @@ async function main(): Promise<void> {
     render();
     canvas.toBlob((blob) => {
       exportBtn.disabled = false;
-      if (!blob) return setStatus("L'export PNG a échoué", true);
+      if (!blob) return setStatus(tr.t('ed.msg.exportFailed'), true);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -735,7 +743,7 @@ async function main(): Promise<void> {
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      setStatus(`PNG exporté (${size.width} × ${size.height} px)`);
+      setStatus(tr.t('ed.msg.exported', { width: size.width, height: size.height }));
     }, 'image/png');
   });
 
@@ -746,7 +754,7 @@ async function main(): Promise<void> {
   render();
   exportBtn.disabled = false;
   const n = history.present.bubbles.length;
-  setStatus(n === 0 ? 'Aucune bulle à éditer' : `${n} bulle${n > 1 ? 's' : ''} à éditer`);
+  setStatus(n === 0 ? tr.t('ed.msg.noBubbles') : tr.tn('ed.msg.bubblesToEdit', n));
 
   // Workflow traducteur → correcteur (facultatif : seulement si connecté et membre d'au moins une série).
   void initWorkflow({
@@ -771,4 +779,4 @@ async function main(): Promise<void> {
   }).catch(() => undefined);
 }
 
-main().catch((e: unknown) => setStatus(e instanceof Error ? e.message : 'Erreur inattendue', true));
+main().catch((e: unknown) => setStatus(errorText(e, tr), true));

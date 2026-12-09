@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "__PRODUCT_NAME__ - traduction de pages",
+    "description": "Nom de l'extension (boutique et page des extensions)."
+  },
+  "extDescription": {
+    "message": "Traduit une image ou une page de manga que vous avez le droit de lire, avec un affichage superposé.",
+    "description": "Description courte de l'extension (132 caractères maximum)."
+  },
+  "extActionTitle": {
+    "message": "__PRODUCT_NAME__ - traduction",
+    "description": "Infobulle du bouton de la barre d'outils."
+  }
+}

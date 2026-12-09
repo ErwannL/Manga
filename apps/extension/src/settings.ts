@@ -1,6 +1,7 @@
-import { DEFAULT_TARGET_LANGUAGE, isTargetLanguage, READING_MODES } from '@manga/shared';
-import type { ReadingMode, TargetLanguageCode } from '@manga/shared';
-import { DEFAULT_API_URL, normalizeApiUrl } from '@manga/client-core';
+import { DEFAULT_TARGET_LANGUAGE, isTargetLanguage, isUiLanguagePref, READING_MODES } from '@manga/shared';
+import type { ReadingMode, TargetLanguageCode, UiLanguagePref } from '@manga/shared';
+import { DEFAULT_API_URL, normalizeApiUrl, translatorFor } from '@manga/client-core';
+import type { AppTranslator } from '@manga/client-core';
 import { DEFAULT_MAX_IMAGE_LONG_SIDE, sanitizeMaxLongSide } from '@manga/client-core';
 
 export type TargetLang = TargetLanguageCode;
@@ -14,6 +15,8 @@ export interface Settings {
   maxImageLongSide: number;
   /** « Sens de lecture » : `auto` (défaut, déduit de la langue lue et des proportions), `manga` ←, `webtoon` ↓, `comics` →. */
   readingMode: ReadingMode;
+  /** « Langue de l'interface » : `auto` (défaut, suit `navigator.language`), `fr` ou `en`. */
+  uiLang: UiLanguagePref;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,12 +27,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * non exposé aux content scripts par défaut).
  */
 export async function getSettings(): Promise<Settings> {
-  const raw = (await chrome.storage.local.get(['apiUrl', 'targetLang', 'seriesId', 'maxImageLongSide', 'readingMode'])) as {
+  const raw = (await chrome.storage.local.get(['apiUrl', 'targetLang', 'seriesId', 'maxImageLongSide', 'readingMode', 'uiLang'])) as {
     apiUrl?: unknown;
     targetLang?: unknown;
     seriesId?: unknown;
     maxImageLongSide?: unknown;
     readingMode?: unknown;
+    uiLang?: unknown;
   };
   let apiUrl = DEFAULT_API_URL;
   if (typeof raw.apiUrl === 'string') {
@@ -42,7 +46,8 @@ export async function getSettings(): Promise<Settings> {
   const seriesId = typeof raw.seriesId === 'string' && UUID.test(raw.seriesId) ? raw.seriesId : undefined;
   const maxImageLongSide = raw.maxImageLongSide === undefined ? DEFAULT_MAX_IMAGE_LONG_SIDE : sanitizeMaxLongSide(raw.maxImageLongSide);
   const readingMode = (READING_MODES as readonly unknown[]).includes(raw.readingMode) ? (raw.readingMode as ReadingMode) : 'auto';
-  return { apiUrl, targetLang: isTargetLanguage(raw.targetLang) ? raw.targetLang : DEFAULT_TARGET_LANGUAGE, seriesId, maxImageLongSide, readingMode };
+  const uiLang = isUiLanguagePref(raw.uiLang) ? raw.uiLang : 'auto';
+  return { apiUrl, targetLang: isTargetLanguage(raw.targetLang) ? raw.targetLang : DEFAULT_TARGET_LANGUAGE, seriesId, maxImageLongSide, readingMode, uiLang };
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {
@@ -67,4 +72,10 @@ export async function getEmail(): Promise<string | undefined> {
 export async function setSession(session: { token: string; email: string } | undefined): Promise<void> {
   if (session === undefined) await chrome.storage.session.remove(['token', 'email']);
   else await chrome.storage.session.set(session);
+}
+
+/** Traducteur de l'interface selon le réglage « Langue de l'interface » (lu à chaque appel : le réglage peut changer à tout moment). */
+export async function getTranslator(): Promise<AppTranslator> {
+  const raw = (await chrome.storage.local.get('uiLang')) as { uiLang?: unknown };
+  return translatorFor(raw.uiLang);
 }

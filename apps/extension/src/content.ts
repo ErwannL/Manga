@@ -1,11 +1,11 @@
 import { base64ToBlob, captureImage } from './image-capture.js';
 import type { ContentMessage, OpenEditorMessage, TranslateMessage, TranslateReply } from './messages.js';
-import { prepareImage, translateStrip } from '@manga/client-core';
+import { errorText, prepareImage, translateStrip } from '@manga/client-core';
 import { createOverlay } from './overlay.js';
 import type { OverlayController } from './overlay.js';
 import { canvasRasterizer } from './raster.js';
 import { startSelection } from './selection.js';
-import { getSettings } from './settings.js';
+import { getSettings, getTranslator } from './settings.js';
 
 // Le script peut être injecté plusieurs fois (menu contextuel, popup) : un seul jeu d'écouteurs.
 const GUARD = '__mangaExtensionContent';
@@ -18,6 +18,7 @@ if (!g[GUARD]) {
 
   const translateImage = async (img: HTMLImageElement): Promise<void> => {
     overlays.get(img)?.destroy();
+    const tr = await getTranslator();
     const overlay = createOverlay(
       img,
       () => overlays.delete(img),
@@ -25,9 +26,10 @@ if (!g[GUARD]) {
         const message: OpenEditorMessage = { type: 'open-editor', imageUrl: img.currentSrc || img.src, bubbles: [...bubbles] };
         void chrome.runtime.sendMessage(message);
       },
+      tr,
     );
     overlays.set(img, overlay);
-    overlay.setStatus('Traduction en cours…');
+    overlay.setStatus(tr.t('content.translating'));
     try {
       const image = await captureImage(img);
       // Réduction avant l'envoi (premier poste de coût IA) ; les bulles reviennent en coordonnées relatives (0..1),
@@ -43,7 +45,7 @@ if (!g[GUARD]) {
         overlay.setSource(bitmap);
         const mode = readingMode === 'auto' ? 'webtoon' : readingMode;
         const total = strip.tiles.length;
-        overlay.setStatus(`Traduction en cours… (tranche 1/${total})`);
+        overlay.setStatus(tr.t('content.translatingTile', { done: 1, total }));
         const out = await translateStrip(strip, {
           direction: mode === 'manga' ? 'rtl' : mode === 'comics' ? 'ltr' : 'ttb',
           translateTile: async ({ prepared: tile, tileIndex, tileCount, chapterId }) => {
@@ -54,23 +56,23 @@ if (!g[GUARD]) {
               tile: { index: tileIndex, count: tileCount, chapterId },
             };
             const reply = (await chrome.runtime.sendMessage(message)) as TranslateReply | undefined;
-            if (!reply) throw new Error('Pas de réponse du service worker');
+            if (!reply) throw new Error(tr.t('content.noReply'));
             if (!reply.ok) throw new Error(reply.message);
             return { bubbles: reply.result.bubbles, cached: reply.cached };
           },
           onProgress: ({ done, bubbles }) => {
             overlay.setBubbles(bubbles);
-            if (done < total) overlay.setStatus(`Traduction en cours… (tranche ${done + 1}/${total})`);
+            if (done < total) overlay.setStatus(tr.t('content.translatingTile', { done: done + 1, total }));
           },
         });
         const n = out.bubbles.length;
-        const tail = out.truncated ? ' Bande trop longue : la fin n’est pas traduite.' : '';
+        const tail = out.truncated ? ` ${tr.t('content.truncated')}` : '';
         if (out.error !== undefined) {
-          const why = out.error instanceof Error ? out.error.message : 'Erreur inattendue';
-          overlay.setStatus(`${why} (tranches traduites : ${out.tilesDone}/${out.tileCount}).${tail}`);
+          const why = errorText(out.error, tr);
+          overlay.setStatus(`${tr.t('content.stripError', { why, done: out.tilesDone, total: out.tileCount })}${tail}`);
         } else {
-          const cachedNote = out.tilesCached > 0 ? `, dont ${out.tilesCached} depuis le cache local` : '';
-          overlay.setStatus(`${n} bulle${n > 1 ? 's' : ''} traduite${n > 1 ? 's' : ''} (${out.tileCount} tranches${cachedNote}).${tail}`);
+          const cached = out.tilesCached > 0 ? tr.t('content.stripCached', { n: out.tilesCached }) : '';
+          overlay.setStatus(`${tr.t('content.stripDone', { summary: tr.tn('common.bubblesTranslated', n), tiles: out.tileCount, cached })}${tail}`);
         }
         overlay.setBubbles(out.bubbles);
         return;
@@ -83,7 +85,7 @@ if (!g[GUARD]) {
           : {}),
       };
       const reply = (await chrome.runtime.sendMessage(message)) as TranslateReply | undefined;
-      if (!reply) throw new Error('Pas de réponse du service worker');
+      if (!reply) throw new Error(tr.t('content.noReply'));
       if (!reply.ok) {
         overlay.setStatus(reply.message);
         return;
@@ -91,9 +93,10 @@ if (!g[GUARD]) {
       const n = reply.result.bubbles.length;
       overlay.setSource(bitmap);
       overlay.setBubbles(reply.result.bubbles);
-      overlay.setStatus(n === 0 ? 'Aucune bulle détectée' : `${n} bulle${n > 1 ? 's' : ''} traduite${n > 1 ? 's' : ''}${reply.cached ? ' (depuis le cache local)' : ''}`);
+      const summary = tr.tn('common.bubblesTranslated', n);
+      overlay.setStatus(n === 0 ? tr.t('content.noBubbles') : reply.cached ? tr.t('content.fromCache', { summary }) : summary);
     } catch (e) {
-      overlay.setStatus(e instanceof Error ? e.message : 'Erreur inattendue');
+      overlay.setStatus(errorText(e, tr));
     }
   };
 
@@ -106,7 +109,9 @@ if (!g[GUARD]) {
     const msg = raw as ContentMessage;
     if (msg.type === 'start-selection') {
       stopSelection?.();
-      stopSelection = startSelection((img) => void translateImage(img));
+      void getTranslator().then((tr) => {
+        stopSelection = startSelection((img) => void translateImage(img), undefined, tr);
+      });
     } else if (msg.type === 'translate-image') {
       const img = findBySrc(msg.srcUrl);
       if (img) void translateImage(img);

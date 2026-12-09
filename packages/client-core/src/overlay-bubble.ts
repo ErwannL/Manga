@@ -14,7 +14,7 @@ export const UNTRANSLATED_CSS = `
 `;
 
 /** Bloc de texte positionné sur une bulle (porte le texte pour les lecteurs d'écran ; marqué si non traduite). */
-export function createBubbleElement(doc: Document, b: BlockLayout, lang?: string): HTMLDivElement {
+export function createBubbleElement(doc: Document, b: BlockLayout, lang?: string, untranslatedAriaLabel: (text: string) => string = (text) => `${UNTRANSLATED_LABEL} : ${text}`): HTMLDivElement {
   const el = doc.createElement('div');
   el.className = 'bubble';
   if (lang) el.lang = lang;
@@ -23,7 +23,7 @@ export function createBubbleElement(doc: Document, b: BlockLayout, lang?: string
   if (b.untranslated) {
     el.classList.add(UNTRANSLATED_CLASS);
     el.setAttribute('role', 'group');
-    el.setAttribute('aria-label', `${UNTRANSLATED_LABEL} : ${b.text}`);
+    el.setAttribute('aria-label', untranslatedAriaLabel(b.text));
   }
   el.style.cssText = `left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px;font-size:${b.fontSize}px;`;
   return el;

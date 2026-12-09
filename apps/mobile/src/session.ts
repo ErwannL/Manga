@@ -1,4 +1,8 @@
+import { isUiLanguagePref } from '@manga/shared';
+import type { UiLanguagePref } from '@manga/shared';
+
 const KEY = 'manga.mobile.session';
+const LANG_KEY = 'manga.mobile.uiLang';
 
 export interface Session {
   token: string;
@@ -26,4 +30,22 @@ export function saveSession(storage: Pick<Storage, 'setItem'>, session: Session)
 
 export function clearSession(storage: Pick<Storage, 'removeItem'>): void {
   storage.removeItem(KEY);
+}
+
+/** Réglage « Langue de l'interface » (`auto`, `fr`, `en`) : préférence non sensible, conservée d'une visite à l'autre. */
+export function loadUiLang(storage: Pick<Storage, 'getItem'>): UiLanguagePref {
+  try {
+    const value = storage.getItem(LANG_KEY);
+    return isUiLanguagePref(value) ? value : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function saveUiLang(storage: Pick<Storage, 'setItem'>, pref: UiLanguagePref): void {
+  try {
+    storage.setItem(LANG_KEY, pref);
+  } catch {
+    /* stockage indisponible (navigation privée stricte) : le choix vaut pour la visite en cours */
+  }
 }

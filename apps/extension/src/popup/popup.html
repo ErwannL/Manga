@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>__PRODUCT_NAME__ - traduction</title>
+    <!-- Les textes de l'interface viennent des dictionnaires fr/en (packages/client-core/src/i18n) : data-i18n / data-i18n-attr. -->
+    <title data-i18n="popup.title"></title>
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -14,48 +15,56 @@
 
       <section id="login-view" hidden>
         <form id="login-form">
-          <label>Email <input id="email" type="email" autocomplete="username" required /></label>
-          <label>Mot de passe <input id="password" type="password" autocomplete="current-password" required /></label>
-          <button type="submit" class="primary">Se connecter</button>
+          <label><span data-i18n="common.email"></span> <input id="email" type="email" autocomplete="username" required /></label>
+          <label><span data-i18n="common.password"></span> <input id="password" type="password" autocomplete="current-password" required /></label>
+          <button type="submit" class="primary" data-i18n="common.login"></button>
         </form>
       </section>
 
       <section id="main-view" hidden>
-        <p>Connecté : <strong id="user-email"></strong></p>
-        <p id="quota">Quota : …</p>
+        <p><span data-i18n="popup.connected"></span> <strong id="user-email"></strong></p>
+        <p id="quota" data-i18n="popup.quota.loading"></p>
         <label>
-          Langue cible
+          <span data-i18n="popup.targetLang"></span>
           <select id="target-lang" aria-describedby="lang-warning"></select>
         </label>
         <p id="lang-warning" class="warning" role="status" aria-live="polite" hidden></p>
         <label>
-          Série (mémoire de série)
+          <span data-i18n="popup.series"></span>
           <select id="series">
-            <option value="">Aucune série</option>
+            <option value="" data-i18n="popup.series.none"></option>
           </select>
         </label>
         <label>
-          Sens de lecture
+          <span data-i18n="popup.readingMode"></span>
           <select id="reading-mode" aria-describedby="reading-mode-help">
-            <option value="auto">Auto (selon la langue et le format)</option>
-            <option value="manga">Manga ← (droite vers gauche)</option>
-            <option value="webtoon">Webtoon ↓ (haut vers bas)</option>
-            <option value="comics">Comics → (gauche vers droite)</option>
+            <option value="auto" data-i18n="popup.readingMode.auto"></option>
+            <option value="manga" data-i18n="popup.readingMode.manga"></option>
+            <option value="webtoon" data-i18n="popup.readingMode.webtoon"></option>
+            <option value="comics" data-i18n="popup.readingMode.comics"></option>
           </select>
         </label>
-        <p id="reading-mode-help" class="hint">Ordre des bulles : contexte de traduction et numéros de l'éditeur.</p>
-        <button id="select-image" type="button" class="primary">Sélectionner une image de la page</button>
-        <button id="logout" type="button" class="ghost">Se déconnecter</button>
+        <p id="reading-mode-help" class="hint" data-i18n="popup.readingMode.help"></p>
+        <button id="select-image" type="button" class="primary" data-i18n="popup.selectImage"></button>
+        <button id="logout" type="button" class="ghost" data-i18n="common.logout"></button>
       </section>
 
       <details id="settings">
-        <summary>Paramètres</summary>
+        <summary data-i18n="popup.settings"></summary>
+        <label>
+          <span data-i18n="uiLang.label"></span>
+          <select id="ui-lang">
+            <option value="auto" data-i18n="uiLang.auto"></option>
+            <option value="fr" data-i18n="uiLang.fr"></option>
+            <option value="en" data-i18n="uiLang.en"></option>
+          </select>
+        </label>
         <form id="settings-form">
-          <label>URL de l'API <input id="api-url" type="url" required /></label>
-          <button type="submit" class="secondary">Enregistrer</button>
+          <label><span data-i18n="popup.apiUrl"></span> <input id="api-url" type="url" required /></label>
+          <button type="submit" class="secondary" data-i18n="common.save"></button>
         </form>
-        <p id="cache-info">Les traductions déjà obtenues sont gardées dans ce navigateur (aucune image) pour ne pas être retraduites.</p>
-        <button id="clear-cache" type="button" class="secondary">Vider le cache</button>
+        <p id="cache-info" data-i18n="popup.cacheInfo"></p>
+        <button id="clear-cache" type="button" class="secondary" data-i18n="popup.clearCache"></button>
       </details>
     </main>
     <script src="popup.js"></script>

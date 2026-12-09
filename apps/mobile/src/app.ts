@@ -1,9 +1,10 @@
-import { DEFAULT_TARGET_LANGUAGE, PRODUCT_NAME } from '@manga/shared';
-import type { Bubble, QuotaStatus, TargetLanguageCode } from '@manga/shared';
-import { ApiClient, ApiError } from '@manga/client-core';
-import { clearSession, loadSession, saveSession } from './session.js';
+import { DEFAULT_TARGET_LANGUAGE, PRODUCT_NAME, isUiLanguagePref } from '@manga/shared';
+import type { Bubble, QuotaStatus, TargetLanguageCode, UiLanguagePref } from '@manga/shared';
+import { ApiClient, ApiError, applyI18n, errorText, translatorFor } from '@manga/client-core';
+import type { AppTranslator, MessageKey } from '@manga/client-core';
+import { clearSession, loadSession, loadUiLang, saveSession, saveUiLang } from './session.js';
 import type { Session } from './session.js';
-import { RIGHTS_NOTICE, describeError, languageLabel, quotaSummary } from './logic.js';
+import { describeError, languageLabel, quotaSummary } from './logic.js';
 import { loadPickedImage } from './image-io.js';
 import { translatePrepared } from './strip.js';
 import type { LoadedImage } from './image-io.js';
@@ -11,12 +12,12 @@ import { mountOverlay } from './overlay-view.js';
 import type { OverlayView } from './overlay-view.js';
 
 const SOURCE_LANGS = [
-  ['ja', 'Japonais'],
-  ['ko', 'Coréen'],
-  ['zh', 'Chinois'],
-  ['en', 'Anglais'],
-  ['fr', 'Français'],
-] as const;
+  ['ja', 'mobile.src.ja'],
+  ['ko', 'mobile.src.ko'],
+  ['zh', 'mobile.src.zh'],
+  ['en', 'mobile.src.en'],
+  ['fr', 'mobile.src.fr'],
+] as const satisfies ReadonlyArray<readonly [string, MessageKey]>;
 type SourceLang = (typeof SOURCE_LANGS)[number][0];
 
 type Child = Node | string;
@@ -39,12 +40,22 @@ export interface AppOptions {
   root: HTMLElement;
   apiUrl: string;
   storage: Storage;
+  /** Stockage durable du réglage « Langue de l'interface » ; sans lui, le réglage vaut pour la session de la page. */
+  langStorage?: Pick<Storage, 'getItem' | 'setItem'>;
+  /** Langues du navigateur pour le réglage `auto` (défaut : `navigator.languages`). */
+  languages?: readonly string[];
   fetch?: typeof fetch;
 }
 
 /** Application : écran de connexion, puis écran « Traduire une image » (choix, envoi, résultat superposé). */
-export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions): void {
+export function startApp({ root, apiUrl, storage, langStorage, languages, fetch: fetchImpl }: AppOptions): void {
   let session: Session | undefined = loadSession(storage);
+  let uiLang: UiLanguagePref = langStorage ? loadUiLang(langStorage) : 'auto';
+  let tr: AppTranslator = translatorFor(uiLang, languages);
+  /** Écran affiché : sert à le reconstruire quand la langue de l'interface change. */
+  let screen: 'login' | 'main' = 'login';
+  /** Texte d'erreur (clé) affiché sur l'écran de connexion, pour le traduire au changement de langue. */
+  let loginMessageKey: MessageKey | undefined;
   let targetLang: TargetLanguageCode = DEFAULT_TARGET_LANGUAGE;
   /** Vrai une fois /me/preferences lue ; sinon on n'envoie pas de langue et le serveur applique celle du compte. */
   let prefsLoaded = false;
@@ -70,6 +81,35 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
     firstMount = false;
   };
 
+  /** Textes de la page elle-même (titre, lien d'évitement, langue du document). */
+  const applyPageTexts = (): void => {
+    applyI18n(document, tr);
+    document.title = tr.t('mobile.title', { brand: PRODUCT_NAME });
+  };
+
+  /** Sélecteur « Langue de l'interface » : change la langue sans recharger la page ni perdre la session. */
+  const languageSelector = (): HTMLElement => {
+    const select = h(
+      'select',
+      { id: 'ui-lang', name: 'ui-lang' },
+      h('option', { value: 'auto' }, tr.t('uiLang.auto')),
+      h('option', { value: 'fr' }, tr.t('uiLang.fr')),
+      h('option', { value: 'en' }, tr.t('uiLang.en')),
+    );
+    select.value = uiLang;
+    select.addEventListener('change', () => {
+      if (!isUiLanguagePref(select.value)) return;
+      uiLang = select.value;
+      if (langStorage) saveUiLang(langStorage, uiLang);
+      tr = translatorFor(uiLang, languages);
+      applyPageTexts();
+      if (screen === 'main') mountMain();
+      else showLogin(loginMessageKey ? tr.t(loginMessageKey) : undefined);
+      document.getElementById('ui-lang')?.focus();
+    });
+    return h('div', { class: 'field lang' }, h('label', { for: 'ui-lang' }, tr.t('uiLang.label')), select);
+  };
+
   const logout = (message?: string): void => {
     releaseImage();
     const token = session?.token;
@@ -83,22 +123,25 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
   };
 
   function showLogin(message?: string): void {
+    screen = 'login';
+    loginMessageKey = undefined;
     const error = h('p', { class: 'error', role: 'alert', id: 'login-error' }, message ?? '');
     const email = h('input', { id: 'email', name: 'email', type: 'email', autocomplete: 'username', required: true, 'aria-describedby': 'login-error' });
     const password = h('input', { id: 'password', name: 'password', type: 'password', autocomplete: 'current-password', required: true, 'aria-describedby': 'login-error' });
-    const submit = h('button', { type: 'submit', class: 'primary' }, 'Se connecter');
+    const submit = h('button', { type: 'submit', class: 'primary' }, tr.t('common.login'));
     const form = h(
       'form',
       { novalidate: true },
-      h('div', { class: 'field' }, h('label', { for: 'email' }, 'Adresse e-mail'), email),
-      h('div', { class: 'field' }, h('label', { for: 'password' }, 'Mot de passe'), password),
+      h('div', { class: 'field' }, h('label', { for: 'email' }, tr.t('mobile.login.email')), email),
+      h('div', { class: 'field' }, h('label', { for: 'password' }, tr.t('common.password')), password),
       error,
       submit,
     );
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       if (!email.value.trim() || !password.value) {
-        error.textContent = 'Saisissez votre e-mail et votre mot de passe.';
+        loginMessageKey = 'mobile.login.missing';
+        error.textContent = tr.t(loginMessageKey);
         return;
       }
       submit.disabled = true;
@@ -110,7 +153,8 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
           saveSession(storage, session);
           await showMain();
         } catch (e) {
-          error.textContent = e instanceof ApiError && e.status === 401 ? 'E-mail ou mot de passe incorrect.' : describeError(e).message;
+          loginMessageKey = e instanceof ApiError && e.status === 401 ? 'mobile.login.invalid' : undefined;
+          error.textContent = loginMessageKey ? tr.t(loginMessageKey) : describeError(e, tr).message;
           submit.disabled = false;
         }
       })();
@@ -120,8 +164,9 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
         'main',
         { id: 'main' },
         h('h1', { tabindex: '-1' }, PRODUCT_NAME),
-        h('p', { class: 'lead' }, 'Connectez-vous avec votre compte pour traduire une image.'),
+        h('p', { class: 'lead' }, tr.t('mobile.login.lead')),
         form,
+        languageSelector(),
       ),
     );
   }
@@ -133,23 +178,24 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
       prefsLoaded = true;
       // Mise à jour en place : ne jamais reconstruire l'écran (une image déjà choisie serait perdue).
       const el = document.querySelector('[data-testid="target-lang"]');
-      if (el) el.textContent = languageLabel(targetLang);
+      if (el) el.textContent = languageLabel(targetLang, tr);
     } catch (e) {
-      const d = describeError(e);
+      const d = describeError(e, tr);
       if (d.unauthorized) return logout(d.message);
     }
   }
 
   function mountMain(): void {
+    screen = 'main';
     releaseImage();
     const status = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const sourceLang = h(
       'select',
       { id: 'source-lang', name: 'source-lang' },
-      ...SOURCE_LANGS.map(([code, label]) => h('option', { value: code }, label)),
+      ...SOURCE_LANGS.map(([code, key]) => h('option', { value: code }, tr.t(key))),
     );
-    const results = h('section', { 'aria-label': 'Résultat', class: 'results' });
-    const translateBtn = h('button', { type: 'button', class: 'primary', disabled: true }, 'Traduire');
+    const results = h('section', { 'aria-label': tr.t('mobile.results'), class: 'results' });
+    const translateBtn = h('button', { type: 'button', class: 'primary', disabled: true }, tr.t('mobile.translate'));
     const preview = h('div', { class: 'stage', hidden: true });
     let loaded: LoadedImage | undefined;
 
@@ -164,27 +210,31 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
       results.replaceChildren();
       translateBtn.disabled = true;
       preview.hidden = true;
-      setStatus('Préparation de l’image…');
+      setStatus(tr.t('mobile.preparing'));
       try {
         loaded = await loadPickedImage(file);
       } catch (e) {
-        setStatus(e instanceof Error ? e.message : 'Image illisible.');
+        setStatus(e instanceof Error ? errorText(e, tr) : tr.t('mobile.file.unreadable'));
         return;
       }
       objectUrl = URL.createObjectURL(loaded.displayBlob);
-      const img = h('img', { src: objectUrl, alt: 'Image choisie, avant traduction', class: 'page' });
+      const img = h('img', { src: objectUrl, alt: tr.t('mobile.imageAlt'), class: 'page' });
       preview.replaceChildren(img);
       preview.hidden = false;
       translateBtn.disabled = false;
       if (loaded.input.kind === 'strip') {
         const { tiles, plan } = loaded.input.strip;
-        setStatus(
-          `Bande verticale prête : ${tiles.length} tranches, soit ${tiles.length} pages du quota.` +
-            (plan.truncated ? ' Bande trop longue : la fin ne sera pas traduite.' : ''),
-        );
+        setStatus(tr.t('mobile.stripReady', { tiles: tiles.length }) + (plan.truncated ? ` ${tr.t('mobile.stripTruncated')}` : ''));
       } else {
         const { sentSize, originalSize, resized } = loaded.input.prepared;
-        setStatus(resized ? `Image prête (réduite de ${originalSize.width}×${originalSize.height} à ${sentSize.width}×${sentSize.height}).` : 'Image prête.');
+        setStatus(
+          resized
+            ? tr.t('mobile.imageReadyResized', {
+                from: `${originalSize.width}×${originalSize.height}`,
+                to: `${sentSize.width}×${sentSize.height}`,
+              })
+            : tr.t('mobile.imageReady'),
+        );
       }
       translateBtn.focus();
     };
@@ -204,25 +254,25 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
       const current = loaded;
       if (!current) return;
       translateBtn.disabled = true;
-      setStatus('Traduction en cours…');
+      setStatus(tr.t('mobile.translating'));
       void (async () => {
         try {
           const res = await translatePrepared(
             client(),
             current.input,
             { sourceLang: sourceLang.value as SourceLang, ...(prefsLoaded ? { targetLang } : {}) },
-            (done, total) => setStatus(`Traduction en cours… (tranche ${Math.min(done + 1, total)}/${total})`),
+            (done, total) => setStatus(tr.t('mobile.translatingTile', { done: Math.min(done + 1, total), total })),
           );
           if (res.error !== undefined && res.bubbles.length === 0) throw res.error;
           if (res.quota) quota = res.quota;
           await showResult(res.bubbles, current);
           const n = res.bubbles.length;
-          const partial = res.error !== undefined ? ` ${describeError(res.error).message} Les tranches suivantes n’ont pas été envoyées.` : '';
-          const tail = res.truncated ? ' Bande trop longue : la fin n’est pas traduite.' : '';
-          setStatus(`${n} bulle${n > 1 ? 's' : ''} traduite${n > 1 ? 's' : ''}.${quota ? ` ${quotaSummary(quota)}.` : ''}${partial}${tail}`);
-          if (quota) quotaLine.textContent = quotaSummary(quota);
+          const partial = res.error !== undefined ? ` ${describeError(res.error, tr).message} ${tr.t('mobile.partial')}` : '';
+          const tail = res.truncated ? ` ${tr.t('content.truncated')}` : '';
+          setStatus(`${tr.tn('mobile.translated', n)}${quota ? ` ${quotaSummary(quota, tr)}.` : ''}${partial}${tail}`);
+          if (quota) quotaLine.textContent = quotaSummary(quota, tr);
         } catch (e) {
-          const d = describeError(e);
+          const d = describeError(e, tr);
           if (d.unauthorized) return logout(d.message);
           setStatus(d.message);
           translateBtn.disabled = false;
@@ -240,24 +290,24 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
       } catch {
         bitmap = undefined; // sans source, le nettoyage suppose un fond blanc
       }
-      img.alt = 'Page traduite : le texte des bulles est lisible ci-dessous';
+      img.alt = tr.t('mobile.resultAlt');
       overlay = mountOverlay(preview, img, bubbles, bitmap);
-      const toggle = h('button', { type: 'button', 'aria-pressed': 'false', class: 'secondary' }, 'Masquer la traduction');
+      const toggle = h('button', { type: 'button', 'aria-pressed': 'false', class: 'secondary' }, tr.t('mobile.hideTranslation'));
       let hidden = false;
       toggle.addEventListener('click', () => {
         hidden = !hidden;
         overlay?.setHidden(hidden);
-        toggle.textContent = hidden ? 'Afficher la traduction' : 'Masquer la traduction';
+        toggle.textContent = hidden ? tr.t('mobile.showTranslation') : tr.t('mobile.hideTranslation');
         toggle.setAttribute('aria-pressed', String(hidden));
       });
-      const again = h('button', { type: 'button', class: 'secondary' }, 'Nouvelle image');
+      const again = h('button', { type: 'button', class: 'secondary' }, tr.t('mobile.newImage'));
       again.addEventListener('click', () => mountMain());
       results.replaceChildren(h('div', { class: 'actions' }, toggle, again));
     };
 
-    const logoutBtn = h('button', { type: 'button', class: 'link' }, 'Se déconnecter');
+    const logoutBtn = h('button', { type: 'button', class: 'link' }, tr.t('common.logout'));
     logoutBtn.addEventListener('click', () => logout());
-    const quotaLine = h('span', { class: 'quota' }, quota ? quotaSummary(quota) : '');
+    const quotaLine = h('span', { class: 'quota' }, quota ? quotaSummary(quota, tr) : '');
 
     mount(
       h(
@@ -266,26 +316,28 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
         h(
           'header',
           { class: 'bar' },
-          h('h1', { tabindex: '-1' }, 'Traduire une image'),
+          h('h1', { tabindex: '-1' }, tr.t('mobile.heading')),
           h('p', { class: 'account' }, `${session?.email ?? ''} `, logoutBtn),
         ),
-        h('p', { class: 'notice' }, h('strong', {}, 'Important : '), `traitez ${RIGHTS_NOTICE}.`),
-        h('p', { class: 'meta' }, 'Langue cible : ', h('strong', { 'data-testid': 'target-lang' }, languageLabel(targetLang)), ' · ', quotaLine),
-        h('div', { class: 'field' }, h('label', { for: 'source-lang' }, "Langue de l'image"), sourceLang),
+        h('p', { class: 'notice' }, h('strong', {}, tr.t('mobile.notice.lead')), tr.t('mobile.notice.body', { rights: tr.t('mobile.rights') })),
+        h('p', { class: 'meta' }, tr.t('mobile.targetLang'), h('strong', { 'data-testid': 'target-lang' }, languageLabel(targetLang, tr)), ' · ', quotaLine),
+        h('div', { class: 'field' }, h('label', { for: 'source-lang' }, tr.t('mobile.sourceLang')), sourceLang),
         h(
           'div',
           { class: 'pickers' },
-          h('label', { class: 'button secondary' }, 'Choisir une image', galleryInput),
-          h('label', { class: 'button secondary' }, 'Photographier', cameraInput),
+          h('label', { class: 'button secondary' }, tr.t('mobile.pick'), galleryInput),
+          h('label', { class: 'button secondary' }, tr.t('mobile.camera'), cameraInput),
         ),
         translateBtn,
         status,
         preview,
         results,
+        languageSelector(),
       ),
     );
   }
 
+  applyPageTexts();
   if (session) void showMain();
   else showLogin();
 }

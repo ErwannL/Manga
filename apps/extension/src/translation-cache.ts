@@ -1,5 +1,6 @@
 import { NO_SERIES_MEMORY_VERSION } from '@manga/shared';
 import type { Bubble, SeriesWarningDto } from '@manga/shared';
+import { I18nError } from '@manga/client-core';
 
 /**
  * Cache local des traductions (IndexedDB de l'extension uniquement).
@@ -86,14 +87,14 @@ const STORE = 'translations';
 const done = (tx: IDBTransaction): Promise<void> =>
   new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Transaction IndexedDB en échec'));
-    tx.onabort = () => reject(tx.error ?? new Error('Transaction IndexedDB annulée'));
+    tx.onerror = () => reject(tx.error ?? new I18nError('err.idb.transaction'));
+    tx.onabort = () => reject(tx.error ?? new I18nError('err.idb.aborted'));
   });
 
 const req = <T>(r: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error ?? new Error('Requête IndexedDB en échec'));
+    r.onerror = () => reject(r.error ?? new I18nError('err.idb.request'));
   });
 
 export class TranslationCache {
@@ -121,7 +122,7 @@ export class TranslationCache {
         store.createIndex('group', 'group');
       };
       r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error ?? new Error('Ouverture IndexedDB impossible'));
+      r.onerror = () => reject(r.error ?? new I18nError('err.idb.open'));
     });
     return this.db;
   }

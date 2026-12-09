@@ -3,6 +3,7 @@ import type { Bubble, ReadingDirection } from '@manga/shared';
 import { ENCODE_QUALITY, fitWithin, pickSmallest } from './downscale.js';
 import type { EncodedImage, PreparedImage, Rasterizer, Size } from './downscale.js';
 import { prepareForUpload } from './downscale.js';
+import { I18nError } from './i18n/index.js';
 
 /**
  * Bandes verticales (webtoon, manhwa) : une image dont hauteur / largeur dépasse `STRIP_ASPECT_THRESHOLD` n'est jamais
@@ -116,7 +117,7 @@ export async function prepareStrip(
   for (const tile of plan.tiles) {
     const sentSize = fitWithin({ width: originalSize.width, height: tile.height }, maxLongSide);
     const encoded = await encodeBest(image, sentSize, { x: 0, y: tile.y, width: originalSize.width, height: tile.height }, raster);
-    if (!encoded) throw new Error(`Tranche ${tile.index + 1} impossible à encoder`);
+    if (!encoded) throw new I18nError('err.tileEncode', { n: tile.index + 1 });
     tiles.push({ tile, image: encoded, sentSize });
   }
   return { originalSize, plan, tiles };

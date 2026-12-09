@@ -1,4 +1,6 @@
 import type { BubbleReview, BubbleReviewStatus, HistoryEvent, PageStatus, SeriesRole, WorkPage } from '@manga/shared';
+import { frTranslator } from '@manga/client-core';
+import type { AppTranslator } from '@manga/client-core';
 
 /** Ce que le workflow serveur apporte à l'éditeur : rôle, page, historique, et l'envoi de commentaires. */
 export interface ReviewContext {
@@ -99,13 +101,8 @@ export const hasChanges = (ops: DiffOp[]): boolean => ops.some((o) => o.kind !==
 
 export type BubbleStatus = 'todo' | 'translated' | 'review' | 'validated' | 'untranslated';
 
-export const BUBBLE_STATUS_LABELS: Record<BubbleStatus, string> = {
-  todo: 'À traduire',
-  translated: 'Traduit',
-  review: 'À relire',
-  validated: 'Validé',
-  untranslated: 'Non traduit',
-};
+/** Libellé d'un statut de bulle dans la langue de l'interface. */
+export const bubbleStatusLabel = (status: BubbleStatus, tr: AppTranslator = frTranslator): string => tr.t(`ed.status.${status}`);
 
 export interface StatusInput {
   text: string;
@@ -231,13 +228,17 @@ export function shortcutFor(e: KeyLike, typing: boolean): ShortcutAction | undef
   }
 }
 
-export const SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
-  { keys: ['j'], label: 'Bulle suivante' },
-  { keys: ['k'], label: 'Bulle précédente' },
-  { keys: ['Entrée'], label: 'Modifier la traduction de la bulle' },
-  { keys: ['Ctrl', 'Entrée'], label: 'Valider la bulle et passer à la suivante' },
-  { keys: ['Échap'], label: 'Quitter le champ de saisie' },
-  { keys: ['Ctrl', 'Z'], label: 'Annuler' },
-  { keys: ['Ctrl', 'Y'], label: 'Rétablir' },
-  { keys: ['?'], label: 'Afficher cette aide' },
-];
+/** Raccourcis affichés dans l'aide (touches et libellés dans la langue de l'interface). */
+export function shortcuts(tr: AppTranslator = frTranslator): ReadonlyArray<{ keys: string[]; label: string }> {
+  const enter = tr.t('ed.key.enter');
+  return [
+    { keys: ['j'], label: tr.t('ed.shortcut.next') },
+    { keys: ['k'], label: tr.t('ed.shortcut.prev') },
+    { keys: [enter], label: tr.t('ed.shortcut.edit') },
+    { keys: ['Ctrl', enter], label: tr.t('ed.shortcut.validate') },
+    { keys: [tr.t('ed.key.escape')], label: tr.t('ed.shortcut.leave') },
+    { keys: ['Ctrl', 'Z'], label: tr.t('ed.shortcut.undo') },
+    { keys: ['Ctrl', 'Y'], label: tr.t('ed.shortcut.redo') },
+    { keys: ['?'], label: tr.t('ed.shortcut.help') },
+  ];
+}

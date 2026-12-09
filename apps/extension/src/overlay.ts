@@ -1,7 +1,8 @@
 import type { Bubble } from '@manga/shared';
 import { ensureFonts } from './fonts.js';
 import { computeOverlayLayout } from '@manga/client-core';
-import { UNTRANSLATED_CSS, createBubbleElement } from '@manga/client-core';
+import { UNTRANSLATED_CSS, createBubbleElement, frTranslator } from '@manga/client-core';
+import type { AppTranslator } from '@manga/client-core';
 import type { OverlayLayout } from '@manga/client-core';
 import { renderLayer } from '@manga/client-core';
 import type { LayerRender } from '@manga/client-core';
@@ -53,6 +54,7 @@ export function createOverlay(
   img: HTMLImageElement,
   onClose?: () => void,
   onEdit?: (bubbles: readonly Bubble[]) => void,
+  tr: AppTranslator = frTranslator,
 ): OverlayController {
   const host = document.createElement('div');
   host.setAttribute(OVERLAY_HOST_ATTR, '');
@@ -71,7 +73,7 @@ export function createOverlay(
   const toolbar = document.createElement('div');
   toolbar.className = 'toolbar';
   toolbar.setAttribute('role', 'toolbar');
-  toolbar.setAttribute('aria-label', 'Traduction du manga');
+  toolbar.setAttribute('aria-label', tr.t('overlay.toolbar'));
   const status = document.createElement('span');
   status.className = 'status';
   status.setAttribute('role', 'status');
@@ -79,13 +81,13 @@ export function createOverlay(
   toggle.type = 'button';
   const editBtn = document.createElement('button');
   editBtn.type = 'button';
-  editBtn.textContent = 'Mode éditeur';
-  editBtn.setAttribute('aria-label', "Ouvrir le mode éditeur pour corriger et exporter la page");
+  editBtn.textContent = tr.t('overlay.edit');
+  editBtn.setAttribute('aria-label', tr.t('overlay.edit.aria'));
   editBtn.disabled = true;
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.textContent = 'Fermer';
-  closeBtn.setAttribute('aria-label', 'Fermer la traduction');
+  closeBtn.textContent = tr.t('common.close');
+  closeBtn.setAttribute('aria-label', tr.t('overlay.close.aria'));
   toolbar.append(status, toggle, editBtn, closeBtn);
   frame.append(layerCanvas, bubbleLayer, toolbar);
   root.append(style, frame);
@@ -106,9 +108,9 @@ export function createOverlay(
   let destroyed = false;
 
   const syncToggle = (): void => {
-    toggle.textContent = hidden ? 'Afficher' : 'Masquer';
+    toggle.textContent = hidden ? tr.t('common.show') : tr.t('common.hide');
     toggle.setAttribute('aria-pressed', String(hidden));
-    toggle.setAttribute('aria-label', hidden ? 'Afficher la traduction' : 'Masquer la traduction');
+    toggle.setAttribute('aria-label', hidden ? tr.t('overlay.show.aria') : tr.t('overlay.hide.aria'));
     frame.classList.toggle('hidden', hidden);
   };
   toggle.addEventListener('click', () => {
@@ -183,7 +185,7 @@ export function createOverlay(
     // La barre d'outils reste visible même si le haut de l'image est sorti de l'écran.
     toolbar.style.top = `${Math.max(4, 4 - f.top)}px`;
     bubbleLayer.replaceChildren(
-      ...layout.blocks.map((b) => createBubbleElement(document, b, lang)),
+      ...layout.blocks.map((b) => createBubbleElement(document, b, lang, (text) => tr.t('overlay.untranslated', { text }))),
     );
   };
 

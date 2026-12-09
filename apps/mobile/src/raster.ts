@@ -1,3 +1,4 @@
+import { I18nError } from '@manga/client-core';
 import type { Candidate, Rasterizer } from '@manga/client-core';
 
 export function blobToBase64(blob: Blob): Promise<string> {
@@ -7,7 +8,7 @@ export function blobToBase64(blob: Blob): Promise<string> {
       const url = String(reader.result);
       resolve(url.slice(url.indexOf(',') + 1));
     };
-    reader.onerror = () => reject(new Error('Lecture de l’image impossible'));
+    reader.onerror = () => reject(new I18nError('err.readImage'));
     reader.readAsDataURL(blob);
   });
 }
@@ -32,7 +33,7 @@ export const canvasRasterizer: Rasterizer = {
     try {
       const canvas = new OffscreenCanvas(size.width, size.height);
       const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas indisponible');
+      if (!ctx) throw new I18nError('err.canvas');
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       if (crop) ctx.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, size.width, size.height);

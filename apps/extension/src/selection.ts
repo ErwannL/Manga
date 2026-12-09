@@ -1,3 +1,6 @@
+import { frTranslator } from '@manga/client-core';
+import type { AppTranslator } from '@manga/client-core';
+
 export const SELECTION_HOST_ATTR = 'data-manga-selection';
 const MIN_SIDE_PX = 48;
 
@@ -26,7 +29,7 @@ export function listCandidates(doc: Document = document): HTMLImageElement[] {
  * Mode sélection : survol (souris) ou clavier (flèches / Tab, Entrée pour valider, Échap pour annuler).
  * Renvoie une fonction d'arrêt idempotente.
  */
-export function startSelection(onPick: (img: HTMLImageElement) => void, onCancel?: () => void): () => void {
+export function startSelection(onPick: (img: HTMLImageElement) => void, onCancel?: () => void, tr: AppTranslator = frTranslator): () => void {
   const host = document.createElement('div');
   host.setAttribute(SELECTION_HOST_ATTR, '');
   host.style.cssText = 'all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;';
@@ -39,7 +42,7 @@ export function startSelection(onPick: (img: HTMLImageElement) => void, onCancel
   banner.className = 'banner';
   banner.setAttribute('role', 'status');
   banner.setAttribute('aria-live', 'polite');
-  banner.textContent = 'Sélection : survolez ou utilisez les flèches, Entrée pour traduire, Échap pour annuler';
+  banner.textContent = tr.t('selection.banner');
   root.append(style, outline, banner);
   document.documentElement.append(host);
 
@@ -59,7 +62,7 @@ export function startSelection(onPick: (img: HTMLImageElement) => void, onCancel
     if (img === current) return;
     current = img;
     draw();
-    if (img) banner.textContent = `Image sélectionnée (${img.naturalWidth}×${img.naturalHeight}) : Entrée pour traduire, Échap pour annuler`;
+    if (img) banner.textContent = tr.t('selection.selected', { width: img.naturalWidth, height: img.naturalHeight });
   };
 
   const imageAt = (x: number, y: number): HTMLImageElement | undefined => {

@@ -1,13 +1,14 @@
 import {
-  BETA_LANGUAGE_WARNING,
+  LANGUAGE_MESSAGES,
   READING_MODES,
-  TARGET_LANGUAGE_GROUP_LABELS,
   groupTargetLanguages,
   isTargetLanguage,
+  isUiLanguagePref,
   targetLanguageInfo,
   targetLanguageOptionText,
 } from '@manga/shared';
-import { ApiClient, ApiError } from '@manga/client-core';
+import { ApiClient, ApiError, applyI18n, errorText, frTranslator, translatorFor } from '@manga/client-core';
+import type { AppTranslator } from '@manga/client-core';
 import { hostPermissionPattern, normalizeApiUrl } from '@manga/client-core';
 import type { SimpleReply } from '../messages.js';
 import { getEmail, getSettings, getToken, saveSettings, setSession } from '../settings.js';
@@ -19,30 +20,37 @@ const $ = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
+/** Traducteur courant (réglage « Langue de l'interface ») ; remplacé par `applyLanguage`. */
+let tr: AppTranslator = frTranslator;
+
 const message = $('message');
 const say = (text: string, isError = false): void => {
   message.textContent = text;
   message.classList.toggle('error', isError);
 };
-const errorText = (e: unknown): string => (e instanceof ApiError || e instanceof Error ? e.message : 'Erreur inattendue');
+const failText = (e: unknown): string => errorText(e, tr);
 
-/** Sélecteur de langue cible : « Recommandées » (fr, en) puis « Bêta », comme sur le site. */
+/** Sélecteur de langue cible : « Recommandées » (fr, en) puis « Bêta », comme sur le site. Reconstruit au changement de langue de l'interface. */
 function fillLanguageSelect(): void {
   const select = $<HTMLSelectElement>('target-lang');
+  const current = select.value;
+  select.replaceChildren();
   const groups = groupTargetLanguages();
-  for (const [key, list] of [['recommended', groups.recommended], ['beta', groups.beta]] as const) {
+  const messages = LANGUAGE_MESSAGES[tr.locale];
+  for (const [label, list] of [[messages.groupRecommended, groups.recommended], [messages.groupBeta, groups.beta]] as const) {
     const group = document.createElement('optgroup');
-    group.label = TARGET_LANGUAGE_GROUP_LABELS[key];
-    for (const l of list) group.append(new Option(targetLanguageOptionText(l), l.code));
+    group.label = label;
+    for (const l of list) group.append(new Option(targetLanguageOptionText(l, tr.locale), l.code));
     select.append(group);
   }
+  if (current) select.value = current;
 }
 
 /** Avertissement (aria-live) quand une langue bêta est sélectionnée. */
 function showLanguageWarning(code: string): void {
   const warning = $('lang-warning');
   const beta = targetLanguageInfo(code)?.tier === 'beta';
-  warning.textContent = beta ? BETA_LANGUAGE_WARNING : '';
+  warning.textContent = beta ? LANGUAGE_MESSAGES[tr.locale].betaWarning : '';
   warning.hidden = !beta;
 }
 
@@ -69,15 +77,15 @@ async function refreshQuota(apiUrl: string, token: string): Promise<void> {
   const quotaEl = $('quota');
   try {
     const q = await new ApiClient({ baseUrl: apiUrl, token }).usage();
-    quotaEl.textContent = `Quota : ${q.pagesRemaining} page(s) restante(s) sur ${q.pagesPerPeriod} (plan ${q.plan}), crédits : ${q.credits}`;
+    quotaEl.textContent = tr.t('popup.quota.summary', { remaining: q.pagesRemaining, total: q.pagesPerPeriod, plan: q.plan, credits: q.credits });
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       await setSession(undefined);
       await render();
-      say('Session expirée, reconnectez-vous', true);
+      say(tr.t('popup.sessionExpired'), true);
       return;
     }
-    quotaEl.textContent = `Quota indisponible : ${errorText(e)}`;
+    quotaEl.textContent = tr.t('popup.quota.unavailable', { error: failText(e) });
   }
 }
 
@@ -86,7 +94,7 @@ async function refreshSeries(apiUrl: string, token: string, selected: string | u
   const select = $<HTMLSelectElement>('series');
   try {
     const list = await new ApiClient({ baseUrl: apiUrl, token }).listSeries();
-    select.replaceChildren(new Option('Aucune série', ''));
+    select.replaceChildren(new Option(tr.t('popup.series.none'), ''));
     for (const s of list) select.append(new Option(s.name, s.id));
     if (selected !== undefined && !list.some((s) => s.id === selected)) await saveSettings({ seriesId: undefined });
     select.value = selected !== undefined && list.some((s) => s.id === selected) ? selected : '';
@@ -95,8 +103,17 @@ async function refreshSeries(apiUrl: string, token: string, selected: string | u
   }
 }
 
+/** Applique la langue de l'interface (réglage `auto`, `fr` ou `en`) aux textes statiques et aux listes remplies par script. */
+function applyLanguage(pref: unknown): void {
+  tr = translatorFor(pref);
+  applyI18n(document, tr);
+  $<HTMLSelectElement>('ui-lang').value = isUiLanguagePref(pref) ? pref : 'auto';
+  fillLanguageSelect();
+}
+
 async function render(): Promise<void> {
   const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
+  applyLanguage(settings.uiLang);
   $<HTMLInputElement>('api-url').value = settings.apiUrl;
   $<HTMLSelectElement>('target-lang').value = settings.targetLang;
   $<HTMLSelectElement>('reading-mode').value = settings.readingMode;
@@ -115,10 +132,10 @@ async function render(): Promise<void> {
 $<HTMLFormElement>('login-form').addEventListener('submit', (ev) => {
   ev.preventDefault();
   void (async () => {
-    say('Connexion…');
+    say(tr.t('popup.signingIn'));
     try {
       const { apiUrl } = await getSettings();
-      if (!(await ensureHostAccess(apiUrl))) throw new Error("Accès à l'API refusé");
+      if (!(await ensureHostAccess(apiUrl))) throw new Error(tr.t('popup.apiAccessDenied'));
       const email = $<HTMLInputElement>('email').value.trim();
       const res = await new ApiClient({ baseUrl: apiUrl }).login(email, $<HTMLInputElement>('password').value);
       await setSession({ token: res.token, email: res.user.email });
@@ -126,7 +143,7 @@ $<HTMLFormElement>('login-form').addEventListener('submit', (ev) => {
       say('');
       await render();
     } catch (e) {
-      say(errorText(e), true);
+      say(failText(e), true);
     }
   })();
 });
@@ -136,14 +153,14 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', (ev) => {
   void (async () => {
     try {
       const apiUrl = normalizeApiUrl($<HTMLInputElement>('api-url').value);
-      if (!(await ensureHostAccess(apiUrl))) throw new Error("Accès à l'API refusé");
+      if (!(await ensureHostAccess(apiUrl))) throw new Error(tr.t('popup.apiAccessDenied'));
       await saveSettings({ apiUrl });
       // Un jeton émis par une autre API n'est pas valable ici.
       await setSession(undefined);
-      say('URL enregistrée, reconnectez-vous');
+      say(tr.t('popup.urlSaved'));
       await render();
     } catch (e) {
-      say(errorText(e), true);
+      say(failText(e), true);
     }
   })();
 });
@@ -158,9 +175,9 @@ $<HTMLSelectElement>('target-lang').addEventListener('change', (ev) => {
     if (!token) return;
     try {
       await new ApiClient({ baseUrl: apiUrl, token }).setTargetLanguage(value);
-      say('Langue enregistrée sur votre compte');
+      say(tr.t('popup.lang.saved'));
     } catch (e) {
-      say(`Langue appliquée sur ce navigateur seulement : ${errorText(e)}`, true);
+      say(tr.t('popup.lang.localOnly', { error: failText(e) }), true);
     }
   })();
 });
@@ -176,13 +193,24 @@ $<HTMLSelectElement>('series').addEventListener('change', (ev) => {
   void saveSettings({ seriesId: value === '' ? undefined : value });
 });
 
+$<HTMLSelectElement>('ui-lang').addEventListener('change', (ev) => {
+  const value = (ev.target as HTMLSelectElement).value;
+  if (!isUiLanguagePref(value)) return;
+  void (async () => {
+    await saveSettings({ uiLang: value });
+    applyLanguage(value);
+    // Les textes issus du compte (quota, série) sont reconstruits dans la nouvelle langue.
+    await render();
+  })();
+});
+
 $('clear-cache').addEventListener('click', () => {
   void (async () => {
     try {
       await clearLocalReadingData();
-      say('Cache local vidé');
+      say(tr.t('popup.cache.cleared'));
     } catch {
-      say('Impossible de vider le cache', true);
+      say(tr.t('popup.cache.failed'), true);
     }
   })();
 });
@@ -203,12 +231,12 @@ $('select-image').addEventListener('click', () => {
     // Quand la popup est ouverte dans un onglet (tests), `tabId` peut être passé en paramètre d'URL.
     const forced = Number(new URLSearchParams(location.search).get('tabId'));
     const tabId = Number.isInteger(forced) && forced > 0 ? forced : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
-    if (tabId === undefined) return say('Aucun onglet actif', true);
+    if (tabId === undefined) return say(tr.t('popup.noTab'), true);
     const reply = (await chrome.runtime.sendMessage({ type: 'start-selection', tabId })) as SimpleReply | undefined;
     if (reply?.ok) window.close();
-    else say(reply?.message ?? 'Échec', true);
+    else say(reply?.message ?? tr.t('popup.failed'), true);
   })();
 });
 
-fillLanguageSelect();
+applyLanguage(undefined); // première peinture selon la langue du navigateur ; `render` applique ensuite le réglage enregistré
 void render();

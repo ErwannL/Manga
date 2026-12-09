@@ -1,3 +1,5 @@
+import { I18nError } from './i18n/index.js';
+
 /** Remplacé au build par esbuild (`MANGA_API_URL`, voir build.mjs) ; non défini sous vitest. */
 declare const __DEFAULT_API_URL__: string | undefined;
 
@@ -14,13 +16,13 @@ export function normalizeApiUrl(input: string): string {
   try {
     url = new URL(input.trim());
   } catch {
-    throw new Error("URL d'API invalide");
+    throw new I18nError('err.apiUrl.invalid');
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error("URL d'API invalide (http ou https attendu)");
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new I18nError('err.apiUrl.scheme');
   if (url.protocol === 'http:' && !LOCAL_HOSTS.has(url.hostname)) {
-    throw new Error('https est obligatoire hors localhost');
+    throw new I18nError('err.apiUrl.https');
   }
-  if (url.username !== '' || url.password !== '') throw new Error("L'URL ne doit pas contenir d'identifiants");
+  if (url.username !== '' || url.password !== '') throw new I18nError('err.apiUrl.credentials');
   return url.origin;
 }
 

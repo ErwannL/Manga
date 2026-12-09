@@ -1,9 +1,9 @@
 import { canReviewBubbles } from '@manga/shared';
 import type { BubbleReview, HistoryEvent, PageAction, SeriesRole, WorkBubble, WorkPage } from '@manga/shared';
-import { ApiClient, ApiError } from '@manga/client-core';
-import { getSettings, getToken } from '../settings.js';
+import { ApiClient, ApiError, errorText } from '@manga/client-core';
+import { getSettings, getToken, getTranslator } from '../settings.js';
 import { loadLink, saveLink } from './storage.js';
-import { ACTION_LABELS, ROLE_LABELS, STATUS_LABELS, timelineEntry, workflowView } from './workflow-model.js';
+import { actionLabel, roleLabel, statusLabel, timelineEntry, workflowView } from './workflow-model.js';
 import type { WorkflowLink } from './workflow-model.js';
 import { chronological, diffWords, serverReviewState } from './review-model.js';
 import type { ReviewContext } from './review-model.js';
@@ -33,6 +33,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
   const token = await getToken();
   if (!token) return;
   const settings = await getSettings();
+  const tr = await getTranslator();
   const client = new ApiClient({ baseUrl: settings.apiUrl, token });
 
   const context = $('wf-context');
@@ -75,14 +76,11 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
       void refreshAfterConflict()
         .catch(() => undefined)
         .then(() =>
-          say(
-            "La page a été modifiée par quelqu'un d'autre depuis votre dernier chargement. Cliquez sur « Charger le texte du serveur », vérifiez, puis réessayez.",
-            true,
-          ),
+          say(tr.t('wf.stale'), true),
         );
       return;
     }
-    say(e instanceof ApiError ? e.message : 'Erreur inattendue', true);
+    say(e instanceof ApiError ? errorText(e, tr) : tr.t('err.unexpected'), true);
   };
 
   let link: WorkflowLink | undefined;
@@ -101,7 +99,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
       seriesNames.set(s.id, s.name);
       const opt = document.createElement('option');
       opt.value = s.id;
-      opt.textContent = `${s.name} (${ROLE_LABELS[s.role]})`;
+      opt.textContent = `${s.name} (${roleLabel(s.role, tr)})`;
       seriesSelect.append(opt);
     }
   } catch {
@@ -117,16 +115,16 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
   };
   const renderCrumbs = (): void => {
     if (!link) {
-      crumbs.replaceChildren(li('Page locale, non liée à une série', true));
-      linkOpen.textContent = 'Lier à une série';
+      crumbs.replaceChildren(li(tr.t('wf.crumb.local'), true));
+      linkOpen.textContent = tr.t('ed.link.open');
       return;
     }
     crumbs.replaceChildren(
-      li(seriesNames.get(link.seriesId) ?? 'Série'),
-      li(`Chapitre ${link.chapterId}`),
-      li(`Page ${link.pageIndex + 1}`, true),
+      li(seriesNames.get(link.seriesId) ?? tr.t('wf.crumb.series')),
+      li(tr.t('wf.crumb.chapter', { chapter: link.chapterId })),
+      li(tr.t('wf.crumb.page', { n: link.pageIndex + 1 }), true),
     );
-    linkOpen.textContent = 'Changer';
+    linkOpen.textContent = tr.t('ed.link.change');
   };
   renderCrumbs();
 
@@ -145,7 +143,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
           ? async (bubbleIndex, status) => {
               try {
                 const text = p.bubbles[bubbleIndex]?.translatedText;
-                if (text === undefined) throw new Error('Bulle inconnue du serveur');
+                if (text === undefined) throw new Error(tr.t('wf.unknownBubble'));
                 if (status === null) await client.clearBubbleReview(p.id, bubbleIndex);
                 else await client.reviewBubble(p.id, bubbleIndex, status, text);
                 await loadReviews();
@@ -162,7 +160,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
               await client.commentWorkPage(l.seriesId, l.chapterId, l.pageIndex, text, bubbleIndex);
               await loadHistory();
               pushReview();
-              say(`Commentaire ajouté à la bulle ${bubbleIndex + 1}`);
+              say(tr.t('wf.commentAdded', { n: bubbleIndex + 1 }));
             } catch (e) {
               fail(e);
               throw e;
@@ -178,7 +176,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
       ...chronological(events)
         .reverse()
         .map((e) => {
-          const entry = timelineEntry(e);
+          const entry = timelineEntry(e, tr);
           const item = document.createElement('li');
           item.dataset['type'] = entry.type;
           const title = document.createElement('div');
@@ -236,12 +234,12 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
 
   const render = async (): Promise<void> => {
     if (!link || !role) return;
-    const view = workflowView(role, page);
+    const view = workflowView(role, page, tr);
     renderCrumbs();
     roleBadge.hidden = false;
-    roleBadge.textContent = ROLE_LABELS[role];
+    roleBadge.textContent = roleLabel(role, tr);
     pageChip.hidden = false;
-    pageChip.textContent = page ? STATUS_LABELS[page.status] : 'Non enregistrée';
+    pageChip.textContent = page ? statusLabel(page.status, tr) : tr.t('wf.status.unsaved');
     pageChip.dataset['status'] = page?.status ?? 'todo';
     pageChip.title = view.summary;
     say('');
@@ -252,7 +250,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
     for (const action of Object.keys(actionBtns) as PageAction[]) {
       const btn = actionBtns[action];
       btn.hidden = !view.actions.includes(action);
-      btn.textContent = ACTION_LABELS[action];
+      btn.textContent = actionLabel(action, tr);
     }
     await loadHistory();
     await loadReviews();
@@ -291,8 +289,8 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
     linkError.textContent = '';
     const parsed = Number(pageInput.value);
     if (!Number.isInteger(parsed) || parsed < 1) {
-      linkError.textContent = 'Numéro de page invalide';
-      return say('Numéro de page invalide', true);
+      linkError.textContent = tr.t('wf.invalidPage');
+      return say(tr.t('wf.invalidPage'), true);
     }
     const next: WorkflowLink = { seriesId: seriesSelect.value, chapterId: chapterInput.value.trim(), pageIndex: parsed - 1 };
     void (async () => {
@@ -302,7 +300,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
         dialog.close();
         linkOpen.focus();
       } catch (e) {
-        linkError.textContent = e instanceof ApiError ? e.message : 'Erreur inattendue';
+        linkError.textContent = e instanceof ApiError ? errorText(e, tr) : tr.t('err.unexpected');
         fail(e);
       }
     })();
@@ -314,7 +312,7 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
       if (!link) return;
       page = await client.saveWorkPage(link.seriesId, link.chapterId, link.pageIndex, host.getBubbles(), page?.version);
       await render();
-      say('Traduction enregistrée sur le serveur');
+      say(tr.t('wf.saved'));
     }),
   );
 
@@ -323,12 +321,12 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
     guarded(async () => {
       if (!link) return;
       page = await client.getWorkPage(link.seriesId, link.chapterId, link.pageIndex);
-      if (!page) return say('Aucune traduction sur le serveur', true);
+      if (!page) return say(tr.t('wf.noServerTranslation'), true);
       if (!host.applyTexts(page.bubbles.map((b) => b.translatedText))) {
-        return say("Le nombre de bulles diffère de celui du serveur : texte non chargé", true);
+        return say(tr.t('wf.bubbleCountDiffers'), true);
       }
       await render();
-      say('Texte du serveur chargé');
+      say(tr.t('wf.loaded'));
     }),
   );
 
@@ -340,17 +338,17 @@ export async function initWorkflow(host: WorkflowHost): Promise<void> {
         const comment = commentEl.value.trim();
         if (action === 'request_changes' && comment === '') {
           commentEl.focus();
-          return say('Un commentaire est obligatoire pour demander des changements', true);
+          return say(tr.t('wf.commentRequired'), true);
         }
         // Le texte affiché dans l'éditeur doit être celui qui est soumis ou approuvé : on l'enregistre d'abord
         // quand le rôle peut le modifier.
-        if (action === 'submit' && workflowView(role ?? 'translator', page).canSave) {
+        if (action === 'submit' && workflowView(role ?? 'translator', page, tr).canSave) {
           page = await client.saveWorkPage(link.seriesId, link.chapterId, link.pageIndex, host.getBubbles(), page?.version);
         }
         page = await client.transitionWorkPage(link.seriesId, link.chapterId, link.pageIndex, action, comment || undefined);
         commentEl.value = '';
         await render();
-        say(`${ACTION_LABELS[action]} : fait`);
+        say(tr.t('wf.actionDone', { action: actionLabel(action, tr) }));
       }),
     );
   }
