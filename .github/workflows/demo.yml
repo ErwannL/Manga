@@ -1,5 +1,5 @@
 name: Démo
-# Déclenchement manuel uniquement : produit les vidéos et captures de la démo (voir demo/DEMO.md).
+# Déclenchement manuel uniquement : produit la vidéo MP4 et les captures de la démo (voir demo/DEMO.md).
 on:
   workflow_dispatch:
 jobs:
@@ -19,13 +19,15 @@ jobs:
       - run: xvfb-run --auto-servernum npx playwright test -c demo/playwright.config.ts
         env:
           CI: 'true'
+      # Vidéo MP4 1280×720 unique (concat des webm par onglet, ordre chronologique) : ffmpeg système, libx264.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm run demo:video
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: demo-lumiraw
           path: |
+            demo/output/video/demo-lumiraw.mp4
             demo/output/screenshots
-            demo/output/videos-site
-            demo/output/videos-extension
             demo/output/exports
           if-no-files-found: error
