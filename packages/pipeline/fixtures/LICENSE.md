@@ -21,3 +21,11 @@ Le texte est rendu avec **Noto Sans CJK** (variantes JP, KR et SC), copyright Go
 de la police, et les glyphes rendus dans une image (texte composé avec la police) ne sont pas soumis à
 l'OFL : les PNG restent sous CC0. La police elle-même n'est pas redistribuée dans ce dépôt (paquet Debian
 `fonts-noto-cjk`, nécessaire uniquement pour régénérer les images).
+
+## Fixtures « formats » (carte 288)
+
+Le dossier `formats/` (`format-webtoon-ko.png`, `format-manga-ja-vertical.png`, `format-manhua-zh.png`, `format-comics-en.png`
+et `formats.json`) est **créé par le projet** avec `make-format-fixtures.mjs` : bande verticale couleur 800×6000, page de manga
+noir et blanc à texte vertical, page de manhua couleur, page de comics. Cases, aplats, dégradés, trames et dialogues banals
+inventés, aucune œuvre existante, aucun scan ni art tiers. Mêmes conditions que ci-dessus : **CC0 1.0**, texte rendu avec
+Noto Sans CJK (SIL OFL 1.1, non redistribuée).

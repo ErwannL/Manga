@@ -59,6 +59,57 @@ export function sampleBackground(region: Pixels, options: SampleOptions = {}): R
   return { r: Math.round(best.r / best.n), g: Math.round(best.g / best.n), b: Math.round(best.b / best.n) };
 }
 
+/**
+ * Couleur médiane (par canal) des pixels opaques de l'intérieur de la bulle (les pixels de `mask`, sinon toute la région).
+ * Le texte d'origine couvre une minorité des pixels : la médiane donne la couleur du papier de la bulle, blanche,
+ * jaune pâle, grise ou sombre (pages couleur, webtoon, manhua), sans supposer du blanc. Histogramme de 256 niveaux par
+ * canal : O(n). Sans pixel exploitable, retourne du blanc.
+ */
+export function sampleMedianColor(region: Pixels, mask?: (x: number, y: number) => boolean): Rgb {
+  const { width, height, data } = region;
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)] as const;
+  let n = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (mask && !mask(x, y)) continue;
+      const o = (y * width + x) * 4;
+      if ((data[o + 3] ?? 255) < 128) continue;
+      hist[0][data[o] ?? 0] = (hist[0][data[o] ?? 0] ?? 0) + 1;
+      hist[1][data[o + 1] ?? 0] = (hist[1][data[o + 1] ?? 0] ?? 0) + 1;
+      hist[2][data[o + 2] ?? 0] = (hist[2][data[o + 2] ?? 0] ?? 0) + 1;
+      n++;
+    }
+  }
+  if (n === 0) return WHITE;
+  const half = n / 2;
+  const median = (h: Uint32Array): number => {
+    let acc = 0;
+    for (let v = 0; v < 256; v++) {
+      acc += h[v] ?? 0;
+      if (acc >= half) return v;
+    }
+    return 255;
+  };
+  return { r: median(hist[0]), g: median(hist[1]), b: median(hist[2]) };
+}
+
+/** Écart de luminance au-delà duquel la médiane est jugée polluée par le texte (bulle très chargée) et le bord l'emporte. */
+const TEXT_HEAVY_LUMINANCE_GAP = 0.3;
+
+/**
+ * Fond d'une bulle pour le nettoyage : médiane de l'intérieur (`interior`, défaut : toute la région), avec garde-fou :
+ * si la médiane est très éloignée en luminance de la couleur dominante du bord (`rim`, anneau de la bulle), c'est que
+ * le texte couvre plus de la moitié de la zone et la couleur du bord est préférée.
+ */
+export function sampleBubbleBackground(
+  region: Pixels,
+  options: { interior?: (x: number, y: number) => boolean; rim?: SampleOptions } = {},
+): Rgb {
+  const median = sampleMedianColor(region, options.interior);
+  const rim = sampleBackground(region, options.rim ?? { inset: 0, band: 3 });
+  return Math.abs(luminance(median) - luminance(rim)) > TEXT_HEAVY_LUMINANCE_GAP ? rim : median;
+}
+
 const channel = (v: number): number => {
   const s = v / 255;
   return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;

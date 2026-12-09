@@ -1,5 +1,6 @@
 import {
   BETA_LANGUAGE_WARNING,
+  READING_MODES,
   TARGET_LANGUAGE_GROUP_LABELS,
   groupTargetLanguages,
   isTargetLanguage,
@@ -98,6 +99,7 @@ async function render(): Promise<void> {
   const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
   $<HTMLInputElement>('api-url').value = settings.apiUrl;
   $<HTMLSelectElement>('target-lang').value = settings.targetLang;
+  $<HTMLSelectElement>('reading-mode').value = settings.readingMode;
   showLanguageWarning(settings.targetLang);
   const loggedIn = token !== undefined;
   $('login-view').hidden = loggedIn;
@@ -161,6 +163,12 @@ $<HTMLSelectElement>('target-lang').addEventListener('change', (ev) => {
       say(`Langue appliquée sur ce navigateur seulement : ${errorText(e)}`, true);
     }
   })();
+});
+
+$<HTMLSelectElement>('reading-mode').addEventListener('change', (ev) => {
+  const value = (ev.target as HTMLSelectElement).value;
+  const mode = READING_MODES.find((m) => m === value);
+  if (mode) void saveSettings({ readingMode: mode });
 });
 
 $<HTMLSelectElement>('series').addEventListener('change', (ev) => {

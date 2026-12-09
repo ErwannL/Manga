@@ -34,6 +34,16 @@
             <option value="">Aucune série</option>
           </select>
         </label>
+        <label>
+          Sens de lecture
+          <select id="reading-mode" aria-describedby="reading-mode-help">
+            <option value="auto">Auto (selon la langue et le format)</option>
+            <option value="manga">Manga ← (droite vers gauche)</option>
+            <option value="webtoon">Webtoon ↓ (haut vers bas)</option>
+            <option value="comics">Comics → (gauche vers droite)</option>
+          </select>
+        </label>
+        <p id="reading-mode-help" class="hint">Ordre des bulles : contexte de traduction et numéros de l'éditeur.</p>
         <button id="select-image" type="button" class="primary">Sélectionner une image de la page</button>
         <button id="logout" type="button" class="ghost">Se déconnecter</button>
       </section>

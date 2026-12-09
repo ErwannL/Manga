@@ -1,4 +1,4 @@
-import { WHITE, sampleBackground, textColorFor } from './background.js';
+import { WHITE, sampleBubbleBackground, textColorFor } from './background.js';
 import { fitInShape } from './fit-shape.js';
 import type { ShapeFitResult } from './fit-shape.js';
 import type { RenderOptions } from './render.js';
@@ -58,17 +58,15 @@ export function applyCase(text: string, style: LetterStyle | undefined): string 
 }
 
 /**
- * Couleur de fond dominante de la bulle : pixels de la couronne intérieure (entre 80 % et 100 % de la
- * zone nettoyée), donc loin du texte situé au centre et à l'intérieur du trait.
+ * Couleur de fond de la bulle : médiane des pixels de l'intérieur de la zone nettoyée (le texte en couvre une minorité),
+ * avec la couronne extérieure (entre 80 % et 100 % de la zone) comme garde-fou pour les bulles très chargées.
  */
 function sampleShapeBackground(region: Pixels, originX: number, originY: number, shape: Shape): Rgb {
   const core = scaleShape(shape, 0.8);
-  return sampleBackground(region, {
-    mask: (x, y) => {
-      const gx = originX + x + 0.5;
-      const gy = originY + y + 0.5;
-      return containsPoint(shape, gx, gy) && !containsPoint(core, gx, gy);
-    },
+  const global = (x: number, y: number): [number, number] => [originX + x + 0.5, originY + y + 0.5];
+  return sampleBubbleBackground(region, {
+    interior: (x, y) => containsPoint(shape, ...global(x, y)),
+    rim: { mask: (x, y) => containsPoint(shape, ...global(x, y)) && !containsPoint(core, ...global(x, y)) },
   });
 }
 

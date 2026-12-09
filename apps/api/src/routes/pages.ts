@@ -105,6 +105,8 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
           `Image trop grande (${declared.width}×${declared.height} px) : le côté long ne doit pas dépasser ${maxSide} px. Réduisez l'image avant l'envoi.`,
         );
       }
+      // Quota : une requête = une page, tranche ou non (voir docs/formats.md) ; chaque tranche garde la limite par image.
+      if (input.tileCount !== undefined) request.log.info({ tileIndex: input.tileIndex, tileCount: input.tileCount }, 'strip tile');
       if (input.originalSize) request.log.info({ originalSize: input.originalSize, sentSize: declared }, 'image downscaled by client');
 
       // Contrôle d'accès : la série doit appartenir à l'utilisateur (404 sinon, pour ne rien révéler).
@@ -131,7 +133,14 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         width: size.width,
         height: size.height,
         sourceLang: input.sourceLang,
+        // Tranche d'une bande verticale : le modèle vision sait qu'une bulle peut être coupée par le bord haut/bas.
+        ...(input.tileIndex !== undefined && input.tileCount !== undefined
+          ? { tile: { index: input.tileIndex, count: input.tileCount } }
+          : {}),
       };
+      // Sens de lecture : réglage explicite ; à défaut une tranche de bande verticale se lit de haut en bas ; sinon `auto`
+      // (le pipeline déduit le sens de la langue lue et des proportions de la page).
+      const readingMode = input.readingMode ?? (page.tile ? 'webtoon' : undefined);
 
       // Contexte du chapitre : pages déjà traduites (scopées à l'utilisateur et à la série).
       const scope = seriesId ?? null;
@@ -231,6 +240,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
           targetLang,
           previousPages,
           signal: controller.signal,
+          ...(readingMode ? { readingMode } : {}),
           ...(chapterId !== undefined ? { chapterId } : {}),
           ...(series ? { series } : {}),
         });

@@ -27,7 +27,7 @@ export const canvasRasterizer: Rasterizer = {
     bitmap.close();
     return size;
   },
-  async encode(image, size, types) {
+  async encode(image, size, types, crop) {
     const bitmap = await createImageBitmap(base64ToBlob(image.data, image.mimeType));
     try {
       const canvas = new OffscreenCanvas(size.width, size.height);
@@ -35,7 +35,8 @@ export const canvasRasterizer: Rasterizer = {
       if (!ctx) throw new Error('Canvas indisponible');
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(bitmap, 0, 0, size.width, size.height);
+      if (crop) ctx.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, size.width, size.height);
+      else ctx.drawImage(bitmap, 0, 0, size.width, size.height);
       const out: Candidate[] = [];
       for (const t of types) {
         // Un type non supporté est remplacé par du PNG par le navigateur : `pickSmallest` lit le type réellement produit.

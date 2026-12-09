@@ -1,0 +1,258 @@
+[
+  {
+    "name": "format-webtoon-ko",
+    "format": "webtoon",
+    "sourceLang": "ko",
+    "readingDirection": "ttb",
+    "width": 800,
+    "height": 6000,
+    "bubbles": [
+      {
+        "id": "b1",
+        "order": 0,
+        "text": "안녕! 오늘 날씨가 좋네.",
+        "vertical": false,
+        "bbox": {
+          "x": 150,
+          "y": 310,
+          "width": 500,
+          "height": 180
+        }
+      },
+      {
+        "id": "b2",
+        "order": 1,
+        "text": "응, 공원에 가자!",
+        "vertical": false,
+        "bbox": {
+          "x": 290,
+          "y": 960,
+          "width": 460,
+          "height": 170
+        }
+      },
+      {
+        "id": "b3",
+        "order": 2,
+        "text": "도시락도챙겼어.",
+        "vertical": false,
+        "bbox": {
+          "x": 60,
+          "y": 2200,
+          "width": 480,
+          "height": 200
+        }
+      },
+      {
+        "id": "b4",
+        "order": 3,
+        "text": "정말? 고마워!",
+        "vertical": false,
+        "bbox": {
+          "x": 180,
+          "y": 2905,
+          "width": 500,
+          "height": 190
+        }
+      },
+      {
+        "id": "b5",
+        "order": 4,
+        "text": "저기 봐,벚꽃이 폈어.",
+        "vertical": false,
+        "bbox": {
+          "x": 300,
+          "y": 4200,
+          "width": 440,
+          "height": 200
+        }
+      },
+      {
+        "id": "b6",
+        "order": 5,
+        "text": "내년에도 또 오자.",
+        "vertical": false,
+        "bbox": {
+          "x": 90,
+          "y": 5310,
+          "width": 480,
+          "height": 180
+        }
+      }
+    ]
+  },
+  {
+    "name": "format-manga-ja-vertical",
+    "format": "manga",
+    "sourceLang": "ja",
+    "readingDirection": "rtl",
+    "width": 800,
+    "height": 1200,
+    "bubbles": [
+      {
+        "id": "b1",
+        "order": 0,
+        "text": "おはよう！今日はいい天気だね。",
+        "vertical": true,
+        "bbox": {
+          "x": 535,
+          "y": 50,
+          "width": 210,
+          "height": 340
+        }
+      },
+      {
+        "id": "b2",
+        "order": 1,
+        "text": "うん、公園に行こう！",
+        "vertical": true,
+        "bbox": {
+          "x": 110,
+          "y": 150,
+          "width": 180,
+          "height": 260
+        }
+      },
+      {
+        "id": "b3",
+        "order": 2,
+        "text": "お弁当も持っていくよ。",
+        "vertical": true,
+        "bbox": {
+          "x": 530,
+          "y": 690,
+          "width": 180,
+          "height": 260
+        }
+      },
+      {
+        "id": "b4",
+        "order": 3,
+        "text": "ありがとう！楽しみだな。",
+        "vertical": true,
+        "bbox": {
+          "x": 100,
+          "y": 790,
+          "width": 200,
+          "height": 300
+        }
+      }
+    ]
+  },
+  {
+    "name": "format-manhua-zh",
+    "format": "manhua",
+    "sourceLang": "zh",
+    "readingDirection": "ltr",
+    "width": 800,
+    "height": 1200,
+    "bubbles": [
+      {
+        "id": "b1",
+        "order": 0,
+        "text": "早上好！今天天气真好。",
+        "vertical": false,
+        "bbox": {
+          "x": 60,
+          "y": 105,
+          "width": 380,
+          "height": 170
+        }
+      },
+      {
+        "id": "b2",
+        "order": 1,
+        "text": "是啊，我们去公园吧！",
+        "vertical": true,
+        "bbox": {
+          "x": 510,
+          "y": 220,
+          "width": 180,
+          "height": 280
+        }
+      },
+      {
+        "id": "b3",
+        "order": 2,
+        "text": "我还带了便当。",
+        "vertical": false,
+        "bbox": {
+          "x": 60,
+          "y": 775,
+          "width": 300,
+          "height": 170
+        }
+      },
+      {
+        "id": "b4",
+        "order": 3,
+        "text": "太好了！我饿了。",
+        "vertical": false,
+        "bbox": {
+          "x": 440,
+          "y": 795,
+          "width": 300,
+          "height": 170
+        }
+      }
+    ]
+  },
+  {
+    "name": "format-comics-en",
+    "format": "comics",
+    "sourceLang": "en",
+    "readingDirection": "ltr",
+    "width": 800,
+    "height": 1200,
+    "bubbles": [
+      {
+        "id": "b1",
+        "order": 0,
+        "text": "Good morning!Nice weather today.",
+        "vertical": false,
+        "bbox": {
+          "x": 50,
+          "y": 90,
+          "width": 400,
+          "height": 160
+        }
+      },
+      {
+        "id": "b2",
+        "order": 1,
+        "text": "Yes, let's goto the park!",
+        "vertical": false,
+        "bbox": {
+          "x": 60,
+          "y": 520,
+          "width": 300,
+          "height": 160
+        }
+      },
+      {
+        "id": "b3",
+        "order": 2,
+        "text": "I packed alunch too.",
+        "vertical": false,
+        "bbox": {
+          "x": 440,
+          "y": 520,
+          "width": 300,
+          "height": 160
+        }
+      },
+      {
+        "id": "b4",
+        "order": 3,
+        "text": "You're the best!Race you there?",
+        "vertical": false,
+        "bbox": {
+          "x": 260,
+          "y": 905,
+          "width": 440,
+          "height": 170
+        }
+      }
+    ]
+  }
+]

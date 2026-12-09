@@ -57,6 +57,8 @@ describe('fixtures CJK', () => {
   it('le dossier ne contient que les pages, pages.json, la licence et les résultats', async () => {
     expect((await readdir(fixturesDir)).sort()).toEqual([
       'LICENSE.md',
+      'formats',
+      'make-format-fixtures.mjs',
       'overlay-ko-thought.json',
       'overlay-ko-thought.png',
       'page-01-ja.png',

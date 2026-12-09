@@ -5,6 +5,7 @@ import { clearSession, loadSession, saveSession } from './session.js';
 import type { Session } from './session.js';
 import { RIGHTS_NOTICE, describeError, languageLabel, quotaSummary } from './logic.js';
 import { loadPickedImage } from './image-io.js';
+import { translatePrepared } from './strip.js';
 import type { LoadedImage } from './image-io.js';
 import { mountOverlay } from './overlay-view.js';
 import type { OverlayView } from './overlay-view.js';
@@ -175,8 +176,16 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
       preview.replaceChildren(img);
       preview.hidden = false;
       translateBtn.disabled = false;
-      const { sentSize, originalSize, resized } = loaded.prepared;
-      setStatus(resized ? `Image prête (réduite de ${originalSize.width}×${originalSize.height} à ${sentSize.width}×${sentSize.height}).` : 'Image prête.');
+      if (loaded.input.kind === 'strip') {
+        const { tiles, plan } = loaded.input.strip;
+        setStatus(
+          `Bande verticale prête : ${tiles.length} tranches, soit ${tiles.length} pages du quota.` +
+            (plan.truncated ? ' Bande trop longue : la fin ne sera pas traduite.' : ''),
+        );
+      } else {
+        const { sentSize, originalSize, resized } = loaded.input.prepared;
+        setStatus(resized ? `Image prête (réduite de ${originalSize.width}×${originalSize.height} à ${sentSize.width}×${sentSize.height}).` : 'Image prête.');
+      }
       translateBtn.focus();
     };
 
@@ -198,17 +207,20 @@ export function startApp({ root, apiUrl, storage, fetch: fetchImpl }: AppOptions
       setStatus('Traduction en cours…');
       void (async () => {
         try {
-          const { prepared } = current;
-          const res = await client().translate({
-            image: prepared.image,
-            sourceLang: sourceLang.value as SourceLang,
-            ...(prefsLoaded ? { targetLang } : {}),
-            ...(prepared.resized ? { originalSize: prepared.originalSize } : {}),
-          });
-          quota = res.quota;
+          const res = await translatePrepared(
+            client(),
+            current.input,
+            { sourceLang: sourceLang.value as SourceLang, ...(prefsLoaded ? { targetLang } : {}) },
+            (done, total) => setStatus(`Traduction en cours… (tranche ${Math.min(done + 1, total)}/${total})`),
+          );
+          if (res.error !== undefined && res.bubbles.length === 0) throw res.error;
+          if (res.quota) quota = res.quota;
           await showResult(res.bubbles, current);
-          setStatus(`${res.bubbles.length} bulle${res.bubbles.length > 1 ? 's' : ''} traduite${res.bubbles.length > 1 ? 's' : ''}. ${quotaSummary(res.quota)}.`);
-          quotaLine.textContent = quotaSummary(res.quota);
+          const n = res.bubbles.length;
+          const partial = res.error !== undefined ? ` ${describeError(res.error).message} Les tranches suivantes n’ont pas été envoyées.` : '';
+          const tail = res.truncated ? ' Bande trop longue : la fin n’est pas traduite.' : '';
+          setStatus(`${n} bulle${n > 1 ? 's' : ''} traduite${n > 1 ? 's' : ''}.${quota ? ` ${quotaSummary(quota)}.` : ''}${partial}${tail}`);
+          if (quota) quotaLine.textContent = quotaSummary(quota);
         } catch (e) {
           const d = describeError(e);
           if (d.unauthorized) return logout(d.message);

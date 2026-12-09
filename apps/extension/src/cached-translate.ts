@@ -1,4 +1,4 @@
-import type { ImageMimeType, TargetLanguageCode, TranslatePageRequest, TranslatePageResponse } from '@manga/shared';
+import type { ImageMimeType, ReadingMode, TargetLanguageCode, TranslatePageRequest, TranslatePageResponse } from '@manga/shared';
 import type { MemoryVersionTracker } from './memory-version.js';
 import { base64ToBytes, buildCacheKey } from './translation-cache.js';
 import type { CachedTranslation, TranslationCache } from './translation-cache.js';
@@ -22,6 +22,10 @@ export interface CachedTranslateInput {
   targetLang: TargetLanguageCode;
   user: string | undefined;
   seriesId: string | undefined;
+  /** Sens de lecture : détermine l'ordre des bulles renvoyées (donc clé de cache si explicite). */
+  readingMode?: ReadingMode | undefined;
+  /** Tranche d'une bande verticale : `chapterId` commun (contexte des tranches précédentes), rang et nombre de tranches. */
+  tile?: { index: number; count: number; chapterId: string } | undefined;
 }
 
 /**
@@ -34,7 +38,7 @@ export async function translateWithCache(
   i: CachedTranslateInput,
 ): Promise<{ cached: true; result: CachedTranslation } | { cached: false; result: TranslatePageResponse }> {
   const { seriesId } = i;
-  const keyParts = { imageBytes: base64ToBytes((i.original ?? i.image).data), targetLang: i.targetLang, user: i.user, seriesId };
+  const keyParts = { imageBytes: base64ToBytes((i.original ?? i.image).data), targetLang: i.targetLang, user: i.user, seriesId, readingMode: i.readingMode };
   const usedVersion = seriesId ? await i.versions.current(seriesId, (id) => i.client.memoryVersion(id)) : undefined;
   const cacheKey = await buildCacheKey({ ...keyParts, memoryVersion: usedVersion }).catch(() => undefined);
   if (cacheKey) {
@@ -46,6 +50,8 @@ export async function translateWithCache(
     targetLang: i.targetLang,
     ...(i.originalSize ? { originalSize: i.originalSize } : {}),
     ...(seriesId ? { seriesId } : {}),
+    ...(i.readingMode && i.readingMode !== 'auto' ? { readingMode: i.readingMode } : {}),
+    ...(i.tile ? { tileIndex: i.tile.index, tileCount: i.tile.count, chapterId: i.tile.chapterId } : {}),
   });
   let writeKey = cacheKey;
   if (seriesId) {

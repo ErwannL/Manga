@@ -1,4 +1,4 @@
-import type { Bubble, ImageMimeType, TranslatePageResponse } from '@manga/shared';
+import type { Bubble, ImageMimeType, ReadingMode, TranslatePageResponse } from '@manga/shared';
 
 /** Popup (ou menu) -> service worker. */
 export interface StartSelectionMessage {
@@ -15,6 +15,10 @@ export interface TranslateMessage {
   original?: { mimeType: ImageMimeType; data: string };
   /** Dimensions de l'image d'origine (px), si elle a été réduite. */
   originalSize?: { width: number; height: number };
+  /** Sens de lecture explicite (le service worker lit lui-même le réglage ; ici, la valeur résolue par le content script, ex. `webtoon` pour une bande). */
+  readingMode?: ReadingMode;
+  /** Présent quand l'image est une tranche d'une bande verticale. */
+  tile?: { index: number; count: number; chapterId: string };
 }
 
 /** Content script -> service worker : télécharger une image (repli quand le content script ne le peut pas). */

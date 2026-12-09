@@ -34,8 +34,10 @@ export const visionOutputSchema = z.object({
 export type VisionOutput = z.infer<typeof visionOutputSchema>;
 
 const SYSTEM_PROMPT = [
-  'Tu analyses une page de manga/manhwa/manhua.',
+  'Tu analyses une page de manga, manhwa, manhua ou comics occidental (noir et blanc ou couleur), ou une tranche d\'une longue bande verticale (webtoon).',
   'Repère chaque bulle de dialogue ou case de texte et lis son texte exactement (OCR), sans traduire.',
+  'Le texte japonais ou chinois peut être VERTICAL (tategaki) : les caractères se lisent de haut en bas, les colonnes de droite à gauche. Dans ce cas, la bbox englobe TOUTES les colonnes de la bulle, et "text" restitue le texte dans son ordre de lecture (colonne de droite d\'abord), sur une seule ligne, sans retour à la ligne inventé. Le coréen et l\'anglais sont horizontaux.',
+  'Sur une page en couleur, la bulle peut être colorée (jaune, grise, dégradée) : détecte-la quand même, ne suppose pas qu\'elle est blanche.',
   'Réponds UNIQUEMENT par un objet JSON :',
   '{"bubbles":[{"id":"b1","bbox":{"x":0.1,"y":0.2,"width":0.3,"height":0.2},"polygon":[{"x":0.1,"y":0.2},...],"style":"speech","text":"...","lang":"ja|ko|zh|en","confidence":0.95}]}',
   'Les coordonnées sont normalisées entre 0 et 1, origine en haut à gauche de l\'image.',
@@ -89,9 +91,16 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
               },
               {
                 type: 'text',
-                text: page.sourceLang
-                  ? `Langue probable du texte : ${page.sourceLang}. Détecte les bulles et lis leur texte.`
-                  : 'Détecte les bulles et lis leur texte.',
+                text: [
+                  page.sourceLang
+                    ? `Langue probable du texte : ${page.sourceLang}. Détecte les bulles et lis leur texte.`
+                    : 'Détecte les bulles et lis leur texte.',
+                  page.tile
+                    ? `Cette image est la tranche ${page.tile.index + 1} sur ${page.tile.count} d'une longue bande verticale : une bulle peut être coupée par le bord haut ou bas ; lis alors le texte visible, sans l'inventer.`
+                    : '',
+                ]
+                  .filter((t) => t !== '')
+                  .join(' '),
               },
             ],
           },

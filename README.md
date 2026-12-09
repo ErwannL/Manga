@@ -169,6 +169,8 @@ API publique versionnée, serveur à serveur, authentifiée par **clé d'API par
 
 Guide complet (auth, quotas, erreurs, exemples curl et Node, sécurité, contenus légaux, pas d'hébergement de pages) : [docs/api-editeurs.md](docs/api-editeurs.md).
 
+Formats pris en charge (manga, manhwa/webtoon en bandes découpées en tranches, manhua, comics), sens de lecture et décompte du quota par tranche : [docs/formats.md](docs/formats.md).
+
 ## Paiement (Stripe, mode test)
 
 Abonnements mensuel et annuel (Stripe Checkout, mode `subscription`) et packs de crédits (mode `payment`). **Prix de test uniquement** ; montants et volumes ne sont jamais en dur : les prix vivent dans Stripe (identifiants en variables d'environnement), les pages par période dans `PLANS` et les crédits par pack dans `CREDIT_PACKS` (`packages/shared/src/plans.ts`). Le site n'affiche aucun prix (« tarifs à venir »).

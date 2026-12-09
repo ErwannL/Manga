@@ -9,6 +9,7 @@ import { chromium, expect, test } from '@playwright/test';
 import type { BrowserContext, Page, Worker } from '@playwright/test';
 import type { FastifyInstance } from 'fastify';
 import type { PipelineResult, TranslationPipeline } from '@manga/pipeline';
+import { planTiles } from '@manga/client-core';
 import { buildApp } from '../../api/src/app.js';
 import { loadConfig } from '../../api/src/config.js';
 import { MemoryStore } from '../../api/src/repositories/memory.js';
@@ -34,13 +35,49 @@ interface OverlayTruth {
 }
 const THOUGHT = JSON.parse(readFileSync(join(FIXTURES_DIR, 'overlay-ko-thought.json'), 'utf8')) as OverlayTruth;
 
+/** Fixtures « formats » CC0 du projet (packages/pipeline/fixtures/make-format-fixtures.mjs) : vérité terrain des bulles en pixels. */
+interface FormatTruth {
+  name: string;
+  format: string;
+  width: number;
+  height: number;
+  bubbles: Array<{ id: string; order: number; text: string; bbox: { x: number; y: number; width: number; height: number } }>;
+}
+const FORMATS_DIR = join(FIXTURES_DIR, 'formats');
+const WEBTOON = (JSON.parse(readFileSync(join(FORMATS_DIR, 'formats.json'), 'utf8')) as FormatTruth[]).find((f) => f.format === 'webtoon')!;
+const WEBTOON_PLAN = planTiles({ width: WEBTOON.width, height: WEBTOON.height });
+/** Tranches reçues par le pipeline (dimensions envoyées par l'extension) et dernier sens de lecture demandé. */
+let tilePages: Array<{ index: number; count: number; width: number; height: number }> = [];
+let lastReadingMode: string | undefined;
+
 /** Pipeline déterministe : deux bulles aux positions connues (le pipeline factice de l'API varie avec l'image). */
 let pipelineCalls = 0;
 /** Dernière page reçue par le pipeline : ce que l'API a réellement reçu de l'extension (dimensions, type, octets). */
 let lastPage: { width: number; height: number; mediaType: string; bytes: number } | undefined;
 const fixedPipeline: TranslationPipeline = {
-  processPage(page): Promise<PipelineResult> {
+  processPage(page, context): Promise<PipelineResult> {
     pipelineCalls++;
+    lastReadingMode = context.readingMode;
+    if (page.tile) {
+      tilePages.push({ index: page.tile.index, count: page.tile.count, width: page.width, height: page.height });
+      const tile = WEBTOON_PLAN.tiles[page.tile.index]!;
+      const seen = WEBTOON.bubbles.flatMap((b) => {
+        const top = Math.max(b.bbox.y, tile.y);
+        const bottom = Math.min(b.bbox.y + b.bbox.height, tile.y + tile.height);
+        const fraction = (bottom - top) / b.bbox.height;
+        if (fraction < 0.4) return [];
+        const text = fraction > 0.999 ? b.text : b.text.slice(0, Math.max(1, Math.ceil(b.text.length * fraction)));
+        return [{ id: b.id, bbox: { x: b.bbox.x, y: top - tile.y, width: b.bbox.width, height: bottom - top }, text }];
+      });
+      const bubbles = seen.map((b) => ({ id: b.id, bbox: b.bbox, readingOrder: 0 }));
+      return Promise.resolve({
+        pageIndex: page.index,
+        bubbles,
+        ocr: seen.map((b) => ({ bubbleId: b.id, text: b.text, sourceLang: 'ko' as const, confidence: 1 })),
+        translations: seen.map((b) => ({ bubbleId: b.id, text: `FR ${b.id}`, targetLang: 'fr' as const })),
+        output: page,
+      });
+    }
     lastPage = { width: page.width, height: page.height, mediaType: page.mediaType, bytes: page.image.byteLength };
     if (page.width === THOUGHT.width && page.height === THOUGHT.height) {
       const bubbles = [{ id: 't1', bbox: THOUGHT.bbox, polygon: THOUGHT.polygon, style: 'thought' as const, readingOrder: 0 }];
@@ -101,7 +138,7 @@ test.beforeAll(async () => {
     const name = (req.url ?? '/').split('?')[0] === '/' ? 'index.html' : (req.url ?? '').split('?')[0]?.replace(/^\/+/, '') ?? '';
     if (!/^[\w.-]+$/.test(name)) return void res.writeHead(404).end();
     // Pages de test de l'extension, puis fixtures du pipeline (image de la bulle de pensée).
-    for (const dir of [TEST_PAGE_DIR, FIXTURES_DIR]) {
+    for (const dir of [TEST_PAGE_DIR, FIXTURES_DIR, FORMATS_DIR]) {
       try {
         const body = readFileSync(join(dir, name));
         return void res.writeHead(200, { 'content-type': MIME[extname(name)] ?? 'application/octet-stream' }).end(body);
@@ -139,6 +176,18 @@ async function openPopup(query = ''): Promise<Page> {
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extensionId}/popup.html${query}`);
   return popup;
+}
+
+/** Pages décomptées du quota du compte de test (lues sur l'API). */
+async function usedPages(): Promise<number> {
+  const login = await fetch(`${apiUrl}/auth/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
+  });
+  const { token } = (await login.json()) as { token: string };
+  const usage = await fetch(`${apiUrl}/me/usage`, { headers: { authorization: `Bearer ${token}` } });
+  return ((await usage.json()) as { quota: { pagesUsed: number } }).quota.pagesUsed;
 }
 
 async function tabIdOf(url: string): Promise<number> {
@@ -327,6 +376,126 @@ test.describe.serial('extension MV3', () => {
     await expect.poll(() => lastPage?.height, { timeout: 10_000 }).toBe(1000);
     expect(lastPage!.width).toBe(667);
     await sw.evaluate(async () => chrome.storage.local.remove('maxImageLongSide'));
+    await page.close();
+  });
+
+  test('bande verticale (webtoon) 800×6000 : tranches envoyées dans l’ordre, bulles dédoublonnées et bien placées le long de la bande', async () => {
+    const page = await context.newPage();
+    const webtoonUrl = new URL('webtoon.html', pageUrl).href;
+    await page.goto(webtoonUrl);
+    const img = page.locator('#manga-page');
+    await expect(img).toBeVisible();
+    await page.waitForFunction(() => (document.querySelector('#manga-page') as HTMLImageElement).complete);
+    expect(await img.evaluate((i) => (i as HTMLImageElement).naturalHeight)).toBe(6000);
+    const srcUrl = await img.evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(webtoonUrl);
+    await sw.evaluate(async () => chrome.storage.local.remove(['maxImageLongSide', 'readingMode']));
+
+    // Plan mensuel (300 pages) : la bande consomme 6 pages, le plan gratuit (10) serait vite épuisé par les autres scénarios.
+    const account = await api.store.users.findByEmail(EMAIL);
+    await api.store.users.setPlan(account!.id, 'monthly');
+    const usedBefore = await usedPages();
+    const callsBefore = pipelineCalls;
+    tilePages = [];
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+
+    // 6 bulles (les deux vues de b2 et de b4, situées dans une zone de recouvrement, sont fusionnées).
+    const bubbles = page.locator('[data-manga-overlay] .bubble');
+    await expect(bubbles).toHaveCount(WEBTOON.bubbles.length, { timeout: 30_000 });
+    await expect(page.locator('[data-manga-overlay] .status')).toContainText('6 bulles traduites (6 tranches');
+
+    // L'image n'est pas réduite d'un bloc : 6 appels (une page de quota chacun), tranches de 800×1120, dans l'ordre.
+    expect(pipelineCalls).toBe(callsBefore + WEBTOON_PLAN.tiles.length);
+    expect(await usedPages()).toBe(usedBefore + WEBTOON_PLAN.tiles.length);
+    expect(tilePages.map((t) => t.index)).toEqual(WEBTOON_PLAN.tiles.map((_, i) => i));
+    expect(tilePages.every((t) => t.count === 6 && t.width === 800 && t.height === 1120)).toBe(true);
+    expect(lastReadingMode).toBe('webtoon');
+
+    // Ordre de lecture haut → bas et position de chaque bulle sur la bande affichée (640 px de large).
+    await expect(bubbles).toHaveText(WEBTOON.bubbles.map((b) => `FR ${b.id}`));
+    const imgBox = (await img.boundingBox())!;
+    expect(imgBox.height).toBeCloseTo((640 / 800) * 6000, 0);
+    for (const [i, truth] of WEBTOON.bubbles.entries()) {
+      const box = (await bubbles.nth(i).boundingBox())!;
+      expect(box.x - imgBox.x, truth.id).toBeCloseTo((truth.bbox.x / 800) * imgBox.width, 0);
+      expect(box.y - imgBox.y, truth.id).toBeCloseTo((truth.bbox.y / 6000) * imgBox.height, 0);
+      expect(box.width, truth.id).toBeCloseTo((truth.bbox.width / 800) * imgBox.width, 0);
+      expect(box.height, truth.id).toBeCloseTo((truth.bbox.height / 6000) * imgBox.height, 0);
+    }
+
+    // Couleur : la bulle b2 (jaune pâle) est effacée avec sa couleur médiane, pas en blanc.
+    const layer = page.locator('[data-manga-overlay] canvas.layer');
+    await expect(layer).toHaveAttribute('data-state', 'ready');
+    const b2 = WEBTOON.bubbles[1]!;
+    const pixel = await page.evaluate(
+      ({ x, y }) => {
+        const canvas = document.querySelector('[data-manga-overlay]')!.shadowRoot!.querySelector('canvas.layer') as HTMLCanvasElement;
+        const k = canvas.width / 800;
+        const d = canvas.getContext('2d')!.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data;
+        return [d[0], d[1], d[2], d[3]];
+      },
+      { x: b2.bbox.x + b2.bbox.width * 0.1, y: b2.bbox.y + b2.bbox.height / 2 },
+    );
+    expect(pixel[3]).toBe(255);
+    expect(Math.abs(pixel[0]! - 255)).toBeLessThanOrEqual(6);
+    expect(Math.abs(pixel[1]! - 246)).toBeLessThanOrEqual(6);
+    expect(Math.abs(pixel[2]! - 201)).toBeLessThanOrEqual(6);
+
+    // Cache local : chaque tranche est mise en cache, une seconde traduction n'appelle plus l'API (aucune page décomptée).
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+    await expect(page.locator('[data-manga-overlay] .status')).toContainText('6 depuis le cache local', { timeout: 30_000 });
+    expect(pipelineCalls).toBe(callsBefore + WEBTOON_PLAN.tiles.length);
+    await page.close();
+  });
+
+  test('popup « Sens de lecture » : réglage enregistré et transmis à l’API (manga ←), auto par défaut', async () => {
+    const popup = await openPopup();
+    const select = popup.locator('#reading-mode');
+    await expect(select).toHaveValue('auto');
+    await expect(select.locator('option')).toHaveText([/Auto/, /Manga ←/, /Webtoon ↓/, /Comics →/]);
+    await select.selectOption('manga');
+    await expect.poll(() => sw.evaluate(async () => (await chrome.storage.local.get('readingMode'))['readingMode'])).toBe('manga');
+    await popup.close();
+
+    const page = await context.newPage();
+    await page.goto(pageUrl);
+    const img = page.locator('#manga-page');
+    const srcUrl = await img.evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(pageUrl);
+    const translateNow = async (): Promise<void> => {
+      await sw.evaluate(
+        async ({ tabId: id, srcUrl: url }) => {
+          await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+          await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+        },
+        { tabId, srcUrl },
+      );
+    };
+    await sw.evaluate(async () => chrome.storage.local.remove(['maxImageLongSide']));
+    await page.evaluate(() => undefined);
+    await translateNow();
+    await expect.poll(() => lastReadingMode, { timeout: 15_000 }).toBe('manga');
+
+    // Retour à « auto » : aucune consigne envoyée, et le cache d'une autre consigne n'est pas réutilisé.
+    const popup2 = await openPopup();
+    await popup2.locator('#reading-mode').selectOption('auto');
+    await expect.poll(() => sw.evaluate(async () => (await chrome.storage.local.get('readingMode'))['readingMode'])).toBe('auto');
+    await popup2.close();
+    lastReadingMode = 'inchangé';
+    await translateNow();
+    await expect.poll(() => lastReadingMode, { timeout: 15_000 }).toBeUndefined();
+    await sw.evaluate(async () => chrome.storage.local.remove('readingMode'));
     await page.close();
   });
 

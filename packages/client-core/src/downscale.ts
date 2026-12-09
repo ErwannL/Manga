@@ -68,8 +68,16 @@ export interface PreparedImage {
 /** Accès au rendu : canvas natif en production, doublure dans les tests unitaires. */
 export interface Rasterizer {
   decode(image: EncodedImage): Promise<Size>;
-  /** Dessine l'image à la taille demandée puis l'encode dans chaque type demandé. */
-  encode(image: EncodedImage, size: Size, types: readonly { type: string; quality?: number }[]): Promise<Candidate[]>;
+  /**
+   * Dessine l'image à la taille demandée puis l'encode dans chaque type demandé. Avec `crop` (pixels de l'image d'origine),
+   * seule cette région est dessinée, mise à l'échelle de `size` (découpe en tranches d'une bande verticale).
+   */
+  encode(
+    image: EncodedImage,
+    size: Size,
+    types: readonly { type: string; quality?: number }[],
+    crop?: { x: number; y: number; width: number; height: number },
+  ): Promise<Candidate[]>;
   toBase64(blob: Blob): Promise<string>;
 }
 

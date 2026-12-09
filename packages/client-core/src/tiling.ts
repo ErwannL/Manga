@@ -1,0 +1,383 @@
+import { MAX_STRIP_TILES, STRIP_ASPECT_THRESHOLD, isTallStrip, orderByReading } from '@manga/shared';
+import type { Bubble, ReadingDirection } from '@manga/shared';
+import { ENCODE_QUALITY, fitWithin, pickSmallest } from './downscale.js';
+import type { EncodedImage, PreparedImage, Rasterizer, Size } from './downscale.js';
+import { prepareForUpload } from './downscale.js';
+
+/**
+ * Bandes verticales (webtoon, manhwa) : une image dont hauteur / largeur dépasse `STRIP_ASPECT_THRESHOLD` n'est jamais
+ * réduite d'un bloc (le texte deviendrait illisible pour le modèle) mais découpée en tranches qui se recouvrent, traduites
+ * une à une (dans l'ordre : les tranches précédentes servent de contexte), puis refusionnées en coordonnées de la bande.
+ */
+export { MAX_STRIP_TILES, STRIP_ASPECT_THRESHOLD, isTallStrip };
+
+/** Hauteur d'une tranche = largeur × ce rapport (avant réduction au côté long maximal). */
+export const TILE_HEIGHT_RATIO = 1.4;
+/** Part de la hauteur d'une tranche partagée avec la suivante (au minimum). */
+export const TILE_OVERLAP = 0.12;
+/** Au-delà de `MAX_STRIP_TILES` tranches, la hauteur des tranches grandit jusqu'à ce facteur ; au-delà, la fin de la bande n'est pas traduite. */
+export const MAX_TILE_GROWTH = 2;
+
+/** Tranche : lignes `[y, y + height)` de l'image d'origine, pleine largeur. */
+export interface Tile {
+  index: number;
+  y: number;
+  height: number;
+}
+
+export interface TilePlan {
+  size: Size;
+  tiles: Tile[];
+  /** Vrai si la bande est trop longue pour `maxTiles` tranches : les lignes au-delà de `coveredHeight` ne sont pas traduites. */
+  truncated: boolean;
+  /** Hauteur (px) effectivement couverte par les tranches. */
+  coveredHeight: number;
+}
+
+export interface TileOptions {
+  heightRatio?: number;
+  /** 0..0,5 : recouvrement minimal entre deux tranches consécutives, en part de la hauteur d'une tranche. */
+  overlap?: number;
+  maxTiles?: number;
+}
+
+/**
+ * Découpe une bande en tranches de hauteur ≈ largeur × 1,4, recouvrement ≥ 12 %, réparties régulièrement ; la dernière
+ * s'aligne sur le bas de l'image. Une image qui tient dans une tranche en donne une seule. Au plus `maxTiles` tranches :
+ * au-delà, les tranches grandissent (jusqu'à ×2), puis la fin de la bande est ignorée (`truncated`).
+ */
+export function planTiles(size: Size, options: TileOptions = {}): TilePlan {
+  const { width, height } = size;
+  const overlap = Math.min(0.5, Math.max(0, options.overlap ?? TILE_OVERLAP));
+  const maxTiles = Math.max(1, Math.min(MAX_STRIP_TILES, Math.floor(options.maxTiles ?? MAX_STRIP_TILES)));
+  const baseHeight = Math.max(1, Math.round(width * (options.heightRatio ?? TILE_HEIGHT_RATIO)));
+  if (height <= baseHeight) return { size, tiles: [{ index: 0, y: 0, height }], truncated: false, coveredHeight: height };
+
+  const keep = 1 - overlap;
+  // Hauteur minimale pour couvrir toute la bande avec `maxTiles` tranches.
+  const fitHeight = Math.ceil(height / (1 + (maxTiles - 1) * keep));
+  const tileHeight = Math.min(height, Math.min(baseHeight * MAX_TILE_GROWTH, Math.max(baseHeight, fitHeight)));
+  const needed = 1 + Math.ceil((height - tileHeight) / (tileHeight * keep));
+  if (needed <= 1) return { size, tiles: [{ index: 0, y: 0, height }], truncated: false, coveredHeight: height };
+
+  if (needed <= maxTiles) {
+    const count = Math.max(2, needed);
+    const span = height - tileHeight;
+    const tiles = Array.from({ length: count }, (_, i): Tile => ({ index: i, y: Math.round((i * span) / (count - 1)), height: tileHeight }));
+    return { size, tiles, truncated: false, coveredHeight: height };
+  }
+  // Trop longue : tranches au pas nominal, la fin n'est pas couverte.
+  const step = tileHeight * keep;
+  const tiles = Array.from({ length: maxTiles }, (_, i): Tile => ({ index: i, y: Math.round(i * step), height: tileHeight }));
+  const last = tiles[tiles.length - 1];
+  return { size, tiles, truncated: true, coveredHeight: last ? Math.min(height, last.y + last.height) : 0 };
+}
+
+export interface PreparedTile {
+  tile: Tile;
+  /** Image à envoyer à l'API : côté long ≤ `maxLongSide`. */
+  image: EncodedImage;
+  sentSize: Size;
+}
+
+export interface PreparedStrip {
+  originalSize: Size;
+  plan: TilePlan;
+  tiles: PreparedTile[];
+}
+
+export type PreparedInput = { kind: 'page'; prepared: PreparedImage } | { kind: 'strip'; strip: PreparedStrip };
+
+async function encodeBest(
+  image: EncodedImage,
+  size: Size,
+  crop: { x: number; y: number; width: number; height: number },
+  raster: Rasterizer,
+): Promise<EncodedImage | undefined> {
+  const first = await raster.encode(image, size, [{ type: 'image/png' }, { type: 'image/webp', quality: ENCODE_QUALITY }], crop);
+  let best = pickSmallest(first);
+  if (!first.some((c) => c.blob.type === 'image/webp')) {
+    const jpeg = await raster.encode(image, size, [{ type: 'image/jpeg', quality: ENCODE_QUALITY }], crop);
+    best = pickSmallest([...first, ...jpeg]);
+  }
+  return best ? { mimeType: best.mimeType, data: await raster.toBase64(best.blob) } : undefined;
+}
+
+/** Découpe l'image en tranches prêtes à l'envoi (chacune réduite au côté long ≤ `maxLongSide`). Lève si une tranche ne s'encode pas. */
+export async function prepareStrip(
+  image: EncodedImage,
+  originalSize: Size,
+  maxLongSide: number,
+  raster: Rasterizer,
+  options: TileOptions = {},
+): Promise<PreparedStrip> {
+  const plan = planTiles(originalSize, options);
+  const tiles: PreparedTile[] = [];
+  for (const tile of plan.tiles) {
+    const sentSize = fitWithin({ width: originalSize.width, height: tile.height }, maxLongSide);
+    const encoded = await encodeBest(image, sentSize, { x: 0, y: tile.y, width: originalSize.width, height: tile.height }, raster);
+    if (!encoded) throw new Error(`Tranche ${tile.index + 1} impossible à encoder`);
+    tiles.push({ tile, image: encoded, sentSize });
+  }
+  return { originalSize, plan, tiles };
+}
+
+/**
+ * Point d'entrée commun (extension, PWA) : une bande verticale (hauteur / largeur > 2,5) est découpée en tranches ;
+ * toute autre image est réduite d'un bloc comme avant (`prepareForUpload`). Illisible : renvoyée telle quelle (page).
+ */
+export async function prepareImage(image: EncodedImage, maxLongSide: number, raster: Rasterizer): Promise<PreparedInput> {
+  let size: Size;
+  try {
+    size = await raster.decode(image);
+  } catch {
+    return { kind: 'page', prepared: await prepareForUpload(image, maxLongSide, raster) };
+  }
+  if (isTallStrip(size)) {
+    try {
+      return { kind: 'strip', strip: await prepareStrip(image, size, maxLongSide, raster) };
+    } catch {
+      /* découpe impossible : repli sur la réduction d'un bloc */
+    }
+  }
+  return { kind: 'page', prepared: await prepareForUpload(image, maxLongSide, raster) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fusion des bulles des tranches, en coordonnées relatives de la bande entière.
+
+export interface TileBubbles {
+  tile: Tile;
+  /** Bulles telles que renvoyées par l'API : coordonnées relatives (0..1) à la tranche. */
+  bubbles: readonly Bubble[];
+}
+
+/** Bulle d'une tranche exprimée dans le repère de la bande (relatif 0..1 à la bande entière). */
+export function bubbleToStrip(bubble: Bubble, tile: Tile, stripHeight: number): Bubble {
+  const ky = tile.height / stripHeight;
+  const oy = tile.y / stripHeight;
+  const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
+  const y = clamp01(oy + bubble.bbox.y * ky);
+  return {
+    ...bubble,
+    bbox: { x: bubble.bbox.x, y, w: bubble.bbox.w, h: Math.min(bubble.bbox.h * ky, 1 - y) },
+    ...(bubble.polygon ? { polygon: bubble.polygon.map((p) => ({ x: p.x, y: clamp01(oy + p.y * ky) })) } : {}),
+  };
+}
+
+const normalizeText = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+
+function bigramStats(a: string, b: string): { common: number; na: number; nb: number } | undefined {
+  const x = [...normalizeText(a)];
+  const y = [...normalizeText(b)];
+  if (x.length < 2 || y.length < 2) return undefined;
+  const grams = (t: string[]): Map<string, number> => {
+    const m = new Map<string, number>();
+    for (let i = 0; i < t.length - 1; i++) {
+      const g = `${t[i]}${t[i + 1]}`;
+      m.set(g, (m.get(g) ?? 0) + 1);
+    }
+    return m;
+  };
+  const ga = grams(x);
+  const gb = grams(y);
+  let common = 0;
+  for (const [g, n] of ga) common += Math.min(n, gb.get(g) ?? 0);
+  return { common, na: x.length - 1, nb: y.length - 1 };
+}
+
+/** Similarité 0..1 de deux textes (coefficient de Dice sur les bigrammes de caractères, après normalisation). Vide : 0. */
+export function textSimilarity(a: string, b: string): number {
+  const x = normalizeText(a);
+  const y = normalizeText(b);
+  if (x === '' || y === '') return 0;
+  const stats = bigramStats(a, b);
+  if (!stats) return x === y ? 1 : 0;
+  return (2 * stats.common) / (stats.na + stats.nb);
+}
+
+/** Part du plus court texte retrouvée dans l'autre (0..1) : un texte coupé par le bord d'une tranche est « contenu » dans l'entier. */
+export function textContainment(a: string, b: string): number {
+  const x = normalizeText(a);
+  const y = normalizeText(b);
+  if (x === '' || y === '') return 0;
+  const stats = bigramStats(a, b);
+  if (!stats) return x === y ? 1 : 0;
+  return stats.common / Math.min(stats.na, stats.nb);
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Surface d'intersection / surface de l'union, et d'intersection / surface de la plus petite boîte. */
+export function overlapRatios(a: Box, b: Box): { iou: number; overMin: number } {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (w <= 0 || h <= 0) return { iou: 0, overMin: 0 };
+  const inter = w * h;
+  const areaA = a.w * a.h;
+  const areaB = b.w * b.h;
+  const union = areaA + areaB - inter;
+  const min = Math.min(areaA, areaB);
+  return { iou: union > 0 ? inter / union : 0, overMin: min > 0 ? inter / min : 0 };
+}
+
+/** Seuils de déduplication des bulles vues par deux tranches (zone de recouvrement). */
+export const DEDUP = {
+  /** Même bulle : IoU ≥ 0,3 et textes proches. */
+  iou: 0.3,
+  /** Bulle coupée par le bord d'une tranche : la petite est (presque) contenue dans la grande, textes proches. */
+  overMin: 0.7,
+  /** Similarité (Dice) minimale des textes lus pour la règle de l'IoU. */
+  textSimilarity: 0.5,
+  /** Part minimale du texte coupé retrouvée dans le texte entier pour la règle de la bulle contenue. */
+  textContainment: 0.8,
+  /** Boîtes quasi identiques : doublon même si les textes lus diffèrent. */
+  iouIdentical: 0.8,
+} as const;
+
+/** Vrai si deux bulles (repère commun) désignent la même bulle de la bande. */
+export function isDuplicateBubble(a: Bubble, b: Bubble): boolean {
+  const { iou, overMin } = overlapRatios(a.bbox, b.bbox);
+  if (iou >= DEDUP.iouIdentical) return true;
+  if (iou >= DEDUP.iou && textSimilarity(a.sourceText, b.sourceText) >= DEDUP.textSimilarity) return true;
+  return overMin >= DEDUP.overMin && textContainment(a.sourceText, b.sourceText) >= DEDUP.textContainment;
+}
+
+interface Candidate {
+  bubble: Bubble;
+  tileIndex: number;
+  /** Touche un bord intérieur de sa tranche : probablement coupée. */
+  clipped: boolean;
+}
+
+/** Préférence entre deux versions d'une même bulle : entière plutôt que coupée, puis texte le plus long, puis la plus grande, puis la première tranche. */
+function better(a: Candidate, b: Candidate): Candidate {
+  if (a.clipped !== b.clipped) return a.clipped ? b : a;
+  const la = normalizeText(a.bubble.sourceText).length;
+  const lb = normalizeText(b.bubble.sourceText).length;
+  if (la !== lb) return la > lb ? a : b;
+  const areaA = a.bubble.bbox.w * a.bubble.bbox.h;
+  const areaB = b.bubble.bbox.w * b.bubble.bbox.h;
+  if (areaA !== areaB) return areaA > areaB ? a : b;
+  return a.tileIndex <= b.tileIndex ? a : b;
+}
+
+/**
+ * Deux vues de la même bulle : la plus complète l'emporte ; si les deux sont coupées (une par chaque tranche), leur
+ * texte le plus long est gardé et la boîte devient l'union des deux vues, plus proche de la bulle entière. Le contour
+ * détecté (polygone) n'est alors plus fiable : il est abandonné (le lettrage retombe sur l'ellipse de la boîte).
+ */
+function combine(a: Candidate, b: Candidate): Candidate {
+  const winner = better(a, b);
+  if (!(a.clipped && b.clipped)) return winner;
+  const x0 = Math.min(a.bubble.bbox.x, b.bubble.bbox.x);
+  const y0 = Math.min(a.bubble.bbox.y, b.bubble.bbox.y);
+  const x1 = Math.max(a.bubble.bbox.x + a.bubble.bbox.w, b.bubble.bbox.x + b.bubble.bbox.w);
+  const y1 = Math.max(a.bubble.bbox.y + a.bubble.bbox.h, b.bubble.bbox.y + b.bubble.bbox.h);
+  const merged: Bubble = { ...winner.bubble, bbox: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+  delete merged.polygon;
+  return { ...winner, bubble: merged };
+}
+
+/** Marge (part de la hauteur de la tranche) en deçà de laquelle une bulle est considérée comme touchant le bord de la tranche. */
+const CLIP_EDGE = 0.01;
+
+export interface MergeOptions {
+  /** Ordre final des bulles ; défaut `ttb` (lecture d'une bande verticale). */
+  direction?: ReadingDirection;
+}
+
+/**
+ * Fusionne les bulles des tranches : repère de la bande, déduplication des bulles vues par deux tranches
+ * (IoU + similarité du texte lu ; on garde la version entière, sinon la plus complète), tri dans l'ordre de lecture.
+ */
+export function mergeTileBubbles(stripHeight: number, results: readonly TileBubbles[], options: MergeOptions = {}): Bubble[] {
+  const kept: Candidate[] = [];
+  const ordered = [...results].sort((a, b) => a.tile.index - b.tile.index);
+  const lastIndex = ordered[ordered.length - 1]?.tile.index ?? 0;
+  for (const { tile, bubbles } of ordered) {
+    for (const raw of bubbles) {
+      const top = raw.bbox.y;
+      const bottom = raw.bbox.y + raw.bbox.h;
+      const clipped = (tile.index > 0 && top <= CLIP_EDGE) || (tile.index < lastIndex && bottom >= 1 - CLIP_EDGE);
+      const candidate: Candidate = { bubble: bubbleToStrip(raw, tile, stripHeight), tileIndex: tile.index, clipped };
+      const at = kept.findIndex((k) => k.tileIndex !== tile.index && isDuplicateBubble(k.bubble, candidate.bubble));
+      const existing = at >= 0 ? kept[at] : undefined;
+      if (existing === undefined) kept.push(candidate);
+      else kept[at] = combine(existing, candidate);
+    }
+  }
+  return orderByReading(
+    kept.map((k) => k.bubble),
+    (b) => b.bbox,
+    options.direction ?? 'ttb',
+    (b) => `${b.sourceText}\u0000${b.translatedText}`,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Traduction d'une bande, tranche par tranche, dans l'ordre.
+
+export interface TileTranslation {
+  bubbles: readonly Bubble[];
+  cached?: boolean;
+}
+
+export interface TranslateStripDeps {
+  /** Traduit une tranche (un appel d'API = une page du quota, sauf cache local). Lève en cas d'échec. */
+  translateTile(input: { prepared: PreparedTile; tileIndex: number; tileCount: number; chapterId: string }): Promise<TileTranslation>;
+  /** Appelé après chaque tranche avec les bulles fusionnées jusque-là. */
+  onProgress?(progress: { done: number; total: number; bubbles: Bubble[] }): void;
+  /** Identifiant de chapitre commun aux tranches (contexte) ; défaut : `strip-<uuid>`. */
+  chapterId?: string;
+  direction?: ReadingDirection;
+}
+
+export interface StripTranslation {
+  bubbles: Bubble[];
+  tilesDone: number;
+  tileCount: number;
+  /** Tranches servies par le cache local (donc sans page décomptée). */
+  tilesCached: number;
+  /** Première erreur : les tranches suivantes ne sont pas envoyées (le quota n'est pas dépensé pour elles). */
+  error?: unknown;
+  /** Bande trop longue : la fin n'est pas traduite. */
+  truncated: boolean;
+}
+
+/**
+ * Traduit les tranches dans l'ordre (la tranche i-1 est traitée avant la i : l'API s'en sert comme contexte du chapitre),
+ * fusionne et dédoublonne. Arrêt à la première erreur : les bulles des tranches déjà traduites sont renvoyées.
+ */
+export async function translateStrip(strip: PreparedStrip, deps: TranslateStripDeps): Promise<StripTranslation> {
+  const chapterId = deps.chapterId ?? `strip-${globalThis.crypto.randomUUID()}`;
+  const results: TileBubbles[] = [];
+  const tileCount = strip.tiles.length;
+  let tilesCached = 0;
+  let error: unknown;
+  for (const prepared of strip.tiles) {
+    try {
+      const out = await deps.translateTile({ prepared, tileIndex: prepared.tile.index, tileCount, chapterId });
+      if (out.cached) tilesCached++;
+      results.push({ tile: prepared.tile, bubbles: out.bubbles });
+    } catch (e) {
+      error = e;
+      break;
+    }
+    const merged = mergeTileBubbles(strip.originalSize.height, results, deps.direction ? { direction: deps.direction } : {});
+    deps.onProgress?.({ done: results.length, total: tileCount, bubbles: merged });
+  }
+  return {
+    bubbles: mergeTileBubbles(strip.originalSize.height, results, deps.direction ? { direction: deps.direction } : {}),
+    tilesDone: results.length,
+    tileCount,
+    tilesCached,
+    truncated: strip.plan.truncated,
+    ...(error !== undefined ? { error } : {}),
+  };
+}
