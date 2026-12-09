@@ -22,8 +22,10 @@ const frDict = {
   'footer.about':
     '{brand} aide à traduire des contenus que vous avez le droit de traiter. Le service n’héberge ni ne diffuse aucune page ou image. Aucun traceur ni cookie publicitaire sur ce site.',
   'footer.legalNote': 'Documents juridiques en français',
-  'heroine.photo.alt':
-    'Illustration de style anime : une jeune femme souriante aux longs cheveux lavande et aux yeux violets, dans une roseraie au coucher du soleil.',
+  'cast.lead.alt': 'Illustration de style anime : le héros du site, poing levé, prêt à traduire.',
+  'cast.mascot.alt': 'Illustration de style anime : la mascotte du site, qui montre du doigt les boutons.',
+  'cast.heroine.alt': 'Illustration de style anime : une jeune femme souriante aux longs cheveux lavande, qui fait le signe de la victoire.',
+  'cast.guide.alt': 'Illustration de style anime : une guide qui présente les atouts de l’outil.',
 
   // --- Page introuvable --------------------------------------------------------------------------------
   'notFound.title': 'Page introuvable',
@@ -53,15 +55,13 @@ const frDict = {
   'home.atout3.body': 'Le français et l’anglais sont testés à fond ; les {beta} autres langues sont en bêta. Nous préférons vous le dire.',
 
   'home.trio.title': 'Une bulle, trois langues',
-  'home.trio.lead': 'La même bulle de notre essai : le japonais d’origine, puis le français produit avec la mémoire de la série, puis l’anglais.',
-  'home.trio.original': '日本語 · Original',
+  'home.trio.lead': 'La même réplique en trois langues : le japonais d’origine, puis le français et l’anglais, dans les bulles de la page.',
+  'home.trio.original': 'Original (日本語)',
   'home.trio.fr': 'Français',
   'home.trio.en': 'English',
   'home.trio.alt': 'Bulle en japonais : « {source} »',
-  // Ligne anglaise écrite à la main (identique dans les deux langues) : une illustration, pas une sortie de l'outil.
-  'home.trio.enLine': 'Kotetsu, show me the Shadow-Moon Blade at last!',
   'home.trio.note':
-    'Le français est un extrait de notre essai réel ; la ligne anglaise est une illustration écrite à la main, pas une sortie de l’outil. Pages de test créées par le projet, libres de droits.',
+    'Cette démo est une illustration écrite à la main, pas une sortie de l’outil. Cases dessinées par le projet, aucun contenu sous droits.',
 
   'home.mem.title': 'Un sabre garde son nom, de chapitre en chapitre.',
   'home.mem.lead':

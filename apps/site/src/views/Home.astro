@@ -1,13 +1,15 @@
 ---
 // Accueil, partagé par les deux langues : tout le texte vient du dictionnaire (`src/i18n`), la langue arrive en prop.
 import Base from '../layouts/Base.astro';
-import HeroinePhoto from '../components/HeroinePhoto.astro';
+import CastMember from '../components/CastMember.astro';
 import Petals from '../components/Petals.astro';
 import Scenery from '../components/Scenery.astro';
 import Icon from '../components/Icon.astro';
 import { LANGUAGE_MESSAGES, TARGET_LANGUAGES as LANGS } from '@manga/shared';
 import type { TargetLanguageInfo } from '@manga/shared';
 import { GLOSSARY, SEQUENCE, VOICE_SAMPLES, CHAPTER_COUNT } from '../lib/trial';
+import { DEMO_BUBBLES } from '../lib/demo';
+import { castSources, hasCast } from '../data/cast';
 import { SITE_NAME } from '../lib/nav';
 import { ROUTES, aroundSlot, richParts, siteTranslator } from '../i18n';
 import type { Lang } from '../i18n';
@@ -33,9 +35,9 @@ const crops = [
 const cropStyle = (c: (typeof crops)[number]): string => `--x:${c.x};--y:${c.y};--w:${c.w};--h:${c.h}`;
 const split = (text: string): string[] => text.split(GLOSSARY.expected);
 
-// « Une bulle, trois langues » : la bulle du chapitre 1. Le français est celui de l'essai ; l'anglais est une illustration écrite à la main (voir la légende).
-const first = SEQUENCE[0];
-const strip = { crop: crops[0], en: t.t('home.trio.enLine') };
+// Démo : trois cases dessinées en CSS ; l'image de fond « panel » est facultative (src/data/cast.ts).
+const panelArt = castSources('panel');
+const demoLabels = { ja: t.t('home.trio.original'), fr: t.t('home.trio.fr'), en: t.t('home.trio.en') } as const;
 const [oathBefore, oathAfter] = aroundSlot(t.t('home.oath.p1'));
 const roleText = t.t('home.char.role', { term: GLOSSARY.expected });
 const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
@@ -61,13 +63,15 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
       </div>
 
       <div class="hero-stage">
-        <HeroinePhoto lang={lang} priority class="hero-photo" />
+        <CastMember name="lead" pose="hero" side="right" alt={t.t('cast.lead.alt')} priority />
       </div>
+      <CastMember name="mascot" pose="points-at-buttons" side="left" alt={t.t('cast.mascot.alt')} class="cast-cta" />
     </section>
   </div>
 
   <!-- ═══ Trois cases de travers : ce que fait l'outil ═══ -->
-  <section class="wrap feat-wrap" aria-labelledby="atouts">
+  <section class="wrap feat-wrap cast-host" aria-labelledby="atouts">
+    <CastMember name="guide" pose="explains" side="right" alt={t.t('cast.guide.alt')} />
     <h2 id="atouts" class="sr-only">{t.t('home.atouts.title', { brand })}</h2>
     <div class="feat-row">
       <article class="slant tilt-l feat">
@@ -94,40 +98,28 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
     </div>
   </section>
 
-  <!-- ═══ Une bulle, trois langues ═══ -->
-  <section class="band night alt" id="trois-langues" aria-labelledby="trio">
+  <!-- ═══ Démo : une bulle, trois langues (cases dessinées en CSS, vrai texte dans de vraies bulles) ═══ -->
+  <section class="band night alt demo" id="trois-langues" aria-labelledby="trio" data-demo>
     <div class="wrap">
       <h2 id="trio" class="banner"><span>{t.t('home.trio.title')}</span></h2>
       <p class="band-lead">{t.t('home.trio.lead')}</p>
-      <div class="trio">
-        <figure class="slant tilt-l">
-          <div class="slant-in">
-            <span class="chip-tab" lang="ja">{t.t('home.trio.original')}</span>
-            <div class="crop" style={cropStyle(strip.crop)}>
-              <img src={strip.crop.src} width="600" height="900" alt={t.t('home.trio.alt', { source: first.source })} loading="lazy" />
-            </div>
-          </div>
-        </figure>
-        <span class="trio-arrow" aria-hidden="true">→</span>
-        <figure class="slant tilt-r">
-          <div class="slant-in">
-            <span class="chip-tab fr">{t.t('home.trio.fr')}</span>
-            <div class="crop" style={cropStyle(strip.crop)}>
-              <img src={strip.crop.src} width="600" height="900" alt="" loading="lazy" />
-              <p class="over" lang="fr">{first.translation}</p>
-            </div>
-          </div>
-        </figure>
-        <span class="trio-arrow" aria-hidden="true">→</span>
-        <figure class="slant tilt-l">
-          <div class="slant-in">
-            <span class="chip-tab en">{t.t('home.trio.en')}</span>
-            <div class="crop" style={cropStyle(strip.crop)}>
-              <img src={strip.crop.src} width="600" height="900" alt="" loading="lazy" />
-              <p class="over" lang="en">{strip.en}</p>
-            </div>
-          </div>
-        </figure>
+      <div class="demo-panels">
+        {
+          DEMO_BUBBLES.map((b, i) => (
+            <>
+              {i > 0 && <span class="trio-arrow" aria-hidden="true">→</span>}
+              <figure class={`slant demo-card ${i % 2 === 0 ? 'tilt-l' : 'tilt-r'}`} style={`--i:${i}`}>
+                <div class="slant-in">
+                  <span class={`chip-tab ${b.lang === 'ja' ? '' : b.lang}`}>{demoLabels[b.lang]}</span>
+                  <div class="demo-panel" style={panelArt ? `background-image:url(${panelArt.src})` : undefined}>
+                    <span class="demo-speed" aria-hidden="true" />
+                    <p class="bubble" lang={b.lang} data-bubble>{b.text}</p>
+                  </div>
+                </div>
+              </figure>
+            </>
+          ))
+        }
       </div>
       <p class="trio-note">{t.t('home.trio.note')}</p>
     </div>
@@ -217,7 +209,7 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
 
   <!-- ═══ Les langues : bande crème, héroïne qui fait le V ═══ -->
   <section class="band cream torn" aria-labelledby="langues">
-    <div class="wrap lang-wrap">
+    <div class:list={['wrap lang-wrap', { 'has-cast': hasCast('heroine') }]}>
       <div class="lang-body">
         <h2 id="langues" class="banner left"><span>{t.t('home.lang.title', { total })}</span></h2>
         <p>{t.t('home.lang.body', { brand, total, beta: beta.length })}</p>
@@ -243,9 +235,13 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
           </ul>
         </div>
       </div>
-      <div class="lang-art">
-        <HeroinePhoto lang={lang} class="lang-photo" sizes="(min-width: 62rem) 320px, 70vw" />
-      </div>
+      {
+        hasCast('heroine') && (
+          <div class="lang-art">
+            <CastMember name="heroine" pose="peace-sign" side="right" alt={t.t('cast.heroine.alt')} />
+          </div>
+        )
+      }
     </div>
   </section>
 
@@ -306,6 +302,7 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
   <section class="finale speedlines" aria-labelledby="fin">
     <Scenery variant="day" class="finale-scene" />
     <div class="wrap finale-grid">
+      <CastMember name="mascot" pose="cheers" side="right" alt={t.t('cast.mascot.alt')} class="cast-finale" />
       <div class="finale-copy slant tilt-r">
         <div class="slant-in">
           <h2 id="fin">{t.t('home.end.title')}</h2>
@@ -319,3 +316,21 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
     </div>
   </section>
 </Base>
+
+<script>
+  // Les bulles de la démo apparaissent l'une après l'autre quand la section entre dans l'écran (sans animation si mouvement réduit).
+  const demo = document.querySelector<HTMLElement>('[data-demo]');
+  if (demo && 'IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    demo.classList.add('js-ready');
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          demo.classList.add('in');
+          io.disconnect();
+        }
+      },
+      { threshold: 0.3 },
+    );
+    io.observe(demo);
+  }
+</script>

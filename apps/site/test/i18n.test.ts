@@ -39,7 +39,6 @@ describe('i18n du site : dictionnaires fr / en', () => {
     const identical = Object.keys(fr).filter((k) => fr[k as keyof typeof fr] === en[k as keyof typeof en]);
     // Identiques par nature : ligne anglaise illustrée, mot « Original », chiffres, textes sans mot traduisible.
     const allowed = new Set([
-      'home.trio.enLine',
       'home.trio.original',
       'home.trio.en',
       'home.ghost.nums',

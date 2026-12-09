@@ -24,8 +24,10 @@ export const en: Record<SiteKey, string> = {
   'footer.about':
     '{brand} helps you translate content you have the right to process. The service does not host or distribute any page or image. No trackers and no advertising cookies on this site.',
   'footer.legalNote': 'Legal documents are available in French',
-  'heroine.photo.alt':
-    'Anime-style illustration: a smiling young woman with long lavender hair and violet eyes, in a rose garden at sunset.',
+  'cast.lead.alt': 'Anime-style illustration: the site’s hero, fist raised, ready to translate.',
+  'cast.mascot.alt': 'Anime-style illustration: the site’s mascot, pointing at the buttons.',
+  'cast.heroine.alt': 'Anime-style illustration: a smiling young woman with long lavender hair, making a victory sign.',
+  'cast.guide.alt': 'Anime-style illustration: a guide presenting what the tool does.',
 
   // --- Page not found ----------------------------------------------------------------------------------
   'notFound.title': 'Page not found',
@@ -55,14 +57,13 @@ export const en: Record<SiteKey, string> = {
   'home.atout3.body': 'French and English are tested thoroughly; the other {beta} languages are in beta. We would rather be upfront about it.',
 
   'home.trio.title': 'One bubble, three languages',
-  'home.trio.lead': 'The same bubble from our trial: the original Japanese, then the French produced with the series memory, then English.',
-  'home.trio.original': '日本語 · Original',
+  'home.trio.lead': 'The same line in three languages: the original Japanese, then French and English, in the page’s speech bubbles.',
+  'home.trio.original': 'Original (日本語)',
   'home.trio.fr': 'French',
   'home.trio.en': 'English',
   'home.trio.alt': 'Bubble in Japanese: “{source}”',
-  'home.trio.enLine': 'Kotetsu, show me the Shadow-Moon Blade at last!',
   'home.trio.note':
-    'The French is an excerpt from our real trial; the English line is a hand-written illustration, not tool output. Test pages created by the project, free of rights.',
+    'This demo is a hand-written illustration, not tool output. Panels drawn by the project, no copyrighted content.',
 
   'home.mem.title': 'A sword keeps its name, chapter after chapter.',
   'home.mem.lead':

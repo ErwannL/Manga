@@ -1,0 +1,74 @@
+---
+/*
+  Un personnage du « casting » qui joue la scène et déborde de son cadre.
+  Rend un <picture> (WebP transparent, 480/960 px) seulement si l'image existe dans src/data/cast.ts ; sinon, rien du tout.
+  Mouvement : respiration + flottement (CSS) et léger parallaxe au défilement (script minimal, rAF + IntersectionObserver).
+  Tout mouvement est coupé avec prefers-reduced-motion.
+*/
+import { castSources } from '../data/cast';
+import type { CastName } from '../data/cast';
+interface Props {
+  name: CastName;
+  pose: string;
+  side: 'left' | 'right';
+  alt: string;
+  /** Image prioritaire (au-dessus de la ligne de flottaison). */
+  priority?: boolean;
+  class?: string;
+}
+const { name, pose, side, alt, priority = false, class: cls } = Astro.props;
+const img = castSources(name);
+---
+
+{
+  img && (
+    <div class:list={['cast', `cast-${name}`, `side-${side}`, cls]} data-cast data-pose={pose} style={`--ratio:${img.width} / ${img.height}`}>
+      <picture class="cast-inner">
+        <source type="image/webp" srcset={img.srcset} sizes="(min-width: 62rem) 40vw, 60vw" />
+        <img
+          src={img.src}
+          width={img.width}
+          height={img.height}
+          alt={alt}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding={priority ? 'sync' : 'async'}
+          fetchpriority={priority ? 'high' : undefined}
+        />
+      </picture>
+    </div>
+  )
+}
+
+<script>
+  // Parallaxe : seuls les personnages visibles sont mis à jour, une fois par image (rAF).
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const els = document.querySelectorAll<HTMLElement>('[data-cast]');
+  if (els.length > 0 && !reduce.matches && 'IntersectionObserver' in window) {
+    const visible = new Set<HTMLElement>();
+    let queued = false;
+    const update = (): void => {
+      queued = false;
+      for (const el of visible) {
+        const r = el.getBoundingClientRect();
+        const centre = (r.top + r.height / 2 - window.innerHeight / 2) / window.innerHeight;
+        el.style.setProperty('--py', `${Math.max(-1, Math.min(1, centre)) * -14}px`);
+      }
+    };
+    const schedule = (): void => {
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(update);
+      }
+    };
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) visible.add(e.target as HTMLElement);
+        else visible.delete(e.target as HTMLElement);
+      }
+      schedule();
+    });
+    els.forEach((el) => io.observe(el));
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+  }
+</script>

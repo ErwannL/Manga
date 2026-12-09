@@ -455,17 +455,47 @@ test('404 en anglais sous /en/, 404 français ailleurs avec renvoi vers l’angl
   await expect(page.getByTestId('not-found-en').getByRole('link')).toHaveAttribute('href', '/en/');
 });
 
-for (const [path, lang] of [['/', 'fr'], ['/en/', 'en']] as const) {
-  test(`accueil ${lang} : l’illustration de l’héroïne se charge (naturalWidth > 0), attributs de performance`, async ({ page }) => {
-    await page.goto(path);
-    const img = page.locator('.hero-stage picture.hero-photo img');
-    await expect(img).toBeVisible();
-    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0);
-    await expect(img).toHaveAttribute('width', '1100');
-    await expect(img).toHaveAttribute('height', '1100');
-    await expect(img).toHaveAttribute('loading', 'eager');
-    await expect(img).toHaveAttribute('fetchpriority', 'high');
-    expect(((await img.getAttribute('alt')) ?? '').length).toBeGreaterThan(30);
-    await expect(page.locator('.hero-stage picture source')).toHaveAttribute('srcset', /heroine-480\.webp 480w.*heroine-1100\.webp 1100w/);
+const DEMO = {
+  fr: { path: '/', labels: ['Original (日本語)', 'Français', 'English'] },
+  en: { path: '/en/', labels: ['Original (日本語)', 'French', 'English'] },
+} as const;
+
+for (const lang of ['fr', 'en'] as const) {
+  test(`accueil ${lang} : la démo montre trois cases avec le vrai texte dans des bulles HTML`, async ({ page }) => {
+    await page.goto(DEMO[lang].path);
+    const demo = page.locator('#trois-langues');
+    await demo.scrollIntoViewIfNeeded();
+    const bubbles = demo.locator('.bubble');
+    await expect(bubbles).toHaveCount(3);
+    await expect(bubbles.nth(0)).toHaveText('「仲間となら、どんな壁も越えられる。」');
+    await expect(bubbles.nth(1)).toHaveText('« Avec mes amis, aucun mur ne m’arrête. »');
+    await expect(bubbles.nth(2)).toHaveText('“With my friends, no wall can stop me.”');
+    await expect(bubbles.nth(0)).toHaveAttribute('lang', 'ja');
+    await expect(demo.locator('.chip-tab')).toHaveText([...DEMO[lang].labels]);
+    // Les bulles apparaissent à l'entrée dans l'écran : toutes visibles (opacité 1) une fois l'animation finie.
+    await expect.poll(() => bubbles.evaluateAll((els) => els.map((e) => getComputedStyle(e).opacity))).toEqual(['1', '1', '1']);
+  });
+
+  test(`accueil ${lang} : bulles immobiles et visibles avec prefers-reduced-motion`, async ({ browser }) => {
+    const ctx = await browser.newContext({ reducedMotion: 'reduce' });
+    const page = await ctx.newPage();
+    await page.goto(DEMO[lang].path);
+    await expect(page.locator('#trois-langues.js-ready')).toHaveCount(0);
+    await expect(page.locator('#trois-langues .bubble').first()).toBeVisible();
+    expect(await page.locator('#trois-langues .bubble').first().evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
+    await ctx.close();
+  });
+
+  test(`accueil ${lang} : 390 px, pas de défilement horizontal (scrollWidth <= clientWidth)`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(DEMO[lang].path);
+    const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    expect(scroll).toBeLessThanOrEqual(client!);
+  });
+
+  test(`accueil ${lang} : sans image de personnage livrée, aucun cadre ni placeholder n’est rendu`, async ({ page }) => {
+    await page.goto(DEMO[lang].path);
+    await expect(page.locator('[data-cast]')).toHaveCount(0);
+    await expect(page.locator('.heroine-photo')).toHaveCount(0);
   });
 }
