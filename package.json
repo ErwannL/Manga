@@ -18,11 +18,12 @@
   ],
   "scripts": {
     "lint": "eslint .",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p demo/tsconfig.json",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
     "test:integration": "npm run test:integration --workspaces --if-present",
-    "e2e": "npm run e2e -w @manga/extension && npm run e2e -w @manga/site"
+    "e2e": "npm run e2e -w @manga/extension && npm run e2e -w @manga/site",
+    "demo": "npm run build && playwright test -c demo/playwright.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

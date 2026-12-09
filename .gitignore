@@ -17,3 +17,6 @@ apps/site/public/downloads/*.zip
 
 # Astro
 .astro/
+
+# Sorties de la démo (vidéos, captures, export PNG)
+demo/output/
