@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,15 +15,40 @@ import { MemoryStore } from '../../api/src/repositories/memory.js';
 
 const EXTENSION_PATH = fileURLToPath(new URL('../dist', import.meta.url));
 const TEST_PAGE_DIR = fileURLToPath(new URL('../test-page', import.meta.url));
+const FIXTURES_DIR = fileURLToPath(new URL('../../../packages/pipeline/fixtures', import.meta.url));
+const DOCS_DIR = fileURLToPath(new URL('../../../docs/overlay-rendering', import.meta.url));
 const EMAIL = 'e2e@example.com';
 const PASSWORD = 'correct-horse-battery';
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
+const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
+
+/** Fixture CC0 du projet : bulle de pensée coréenne à bord hérissé (contour en pixels, traduction attendue). */
+interface OverlayTruth {
+  name: string;
+  width: number;
+  height: number;
+  text: string;
+  expectedFr: string;
+  literalFr: string;
+  bbox: { x: number; y: number; width: number; height: number };
+  polygon: Array<{ x: number; y: number }>;
+}
+const THOUGHT = JSON.parse(readFileSync(join(FIXTURES_DIR, 'overlay-ko-thought.json'), 'utf8')) as OverlayTruth;
 
 /** Pipeline déterministe : deux bulles aux positions connues (le pipeline factice de l'API varie avec l'image). */
 let pipelineCalls = 0;
 const fixedPipeline: TranslationPipeline = {
   processPage(page): Promise<PipelineResult> {
     pipelineCalls++;
+    if (page.width === THOUGHT.width && page.height === THOUGHT.height) {
+      const bubbles = [{ id: 't1', bbox: THOUGHT.bbox, polygon: THOUGHT.polygon, style: 'thought' as const, readingOrder: 0 }];
+      return Promise.resolve({
+        pageIndex: page.index,
+        bubbles,
+        ocr: [{ bubbleId: 't1', text: THOUGHT.text, sourceLang: 'ko' as const, confidence: 1 }],
+        translations: [{ bubbleId: 't1', text: THOUGHT.expectedFr, targetLang: 'fr' as const }],
+        output: page,
+      });
+    }
     const box = (x: number, y: number, w: number, h: number) => ({
       x: x * page.width,
       y: y * page.height,
@@ -72,12 +97,16 @@ test.beforeAll(async () => {
   pageServer = createServer((req, res) => {
     const name = (req.url ?? '/').split('?')[0] === '/' ? 'index.html' : (req.url ?? '').split('?')[0]?.replace(/^\/+/, '') ?? '';
     if (!/^[\w.-]+$/.test(name)) return void res.writeHead(404).end();
-    try {
-      const body = readFileSync(join(TEST_PAGE_DIR, name));
-      res.writeHead(200, { 'content-type': MIME[extname(name)] ?? 'application/octet-stream' }).end(body);
-    } catch {
-      res.writeHead(404).end();
+    // Pages de test de l'extension, puis fixtures du pipeline (image de la bulle de pensée).
+    for (const dir of [TEST_PAGE_DIR, FIXTURES_DIR]) {
+      try {
+        const body = readFileSync(join(dir, name));
+        return void res.writeHead(200, { 'content-type': MIME[extname(name)] ?? 'application/octet-stream' }).end(body);
+      } catch {
+        // essai du dossier suivant
+      }
     }
+    res.writeHead(404).end();
   });
   await new Promise<void>((r) => pageServer.listen(0, '127.0.0.1', r));
   pageUrl = `http://localhost:${(pageServer.address() as AddressInfo).port}/index.html`;
@@ -484,6 +513,133 @@ test.describe.serial('extension MV3', () => {
     expect(pipelineCalls).toBe(before + 2);
 
     await sw.evaluate(() => chrome.storage.local.remove(['seriesId', 'memoryVersionTtlMs']));
+    await page.close();
+  });
+
+  test('qualité du rendu : bulle de pensée hérissée effacée, lettrée dans sa forme, sans débordement (carte 243)', async () => {
+    const page = await context.newPage();
+    const thoughtUrl = new URL('thought.html', pageUrl).href;
+    await page.goto(thoughtUrl);
+    const img = page.locator('#manga-page');
+    await expect(img).toBeVisible();
+    const srcUrl = await img.evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(thoughtUrl);
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+
+    const layer = page.locator('[data-manga-overlay] canvas.layer');
+    await expect(layer).toHaveAttribute('data-state', 'ready');
+    // Le texte reste disponible pour les lecteurs d'écran, la traduction conserve « … » et la casse naturelle.
+    await expect(page.locator('[data-manga-overlay] .bubble')).toHaveText(THOUGHT.expectedFr);
+    expect(THOUGHT.expectedFr).not.toBe(THOUGHT.expectedFr.toUpperCase());
+
+    // Lettrage : tient dans la forme (fits), en italique (pensée), police BD embarquée chargée.
+    const fits = JSON.parse((await layer.getAttribute('data-fit')) ?? '[]') as Array<{ fontSize: number; lines: number; fits: boolean; style: { family: string; italic: boolean } }>;
+    expect(fits).toHaveLength(1);
+    expect(fits[0]).toMatchObject({ fits: true, style: { family: 'comic', italic: true } });
+    expect(fits[0]!.fontSize).toBeGreaterThan(14);
+    expect(await page.evaluate(() => document.fonts.check('italic 700 20px "Overlay Comic Neue"'))).toBe(true);
+
+    // Aucun pixel dessiné hors du contour de la bulle (ni rectangle qui déborde, ni glyphe qui sort), et tout le texte
+    // coréen d'origine est recouvert (fond opaque ou nouveau texte).
+    const report = await page.evaluate(
+      async ({ polygon, imageUrl }) => {
+        const canvas = document.querySelector('[data-manga-overlay]')!.shadowRoot!.querySelector('canvas.layer') as HTMLCanvasElement;
+        const ctx = canvas.getContext('2d')!;
+        const { width, height } = canvas;
+        const layerData = ctx.getImageData(0, 0, width, height).data;
+        const scale = width / (document.querySelector('#manga-page') as HTMLImageElement).clientWidth;
+        const inside = (poly: Array<{ x: number; y: number }>, x: number, y: number): boolean => {
+          let c = false;
+          for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const a = poly[i]!;
+            const b = poly[j]!;
+            if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c;
+          }
+          return c;
+        };
+        let outside = 0;
+        let painted = 0;
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            if ((layerData[(y * width + x) * 4 + 3] ?? 0) < 16) continue;
+            painted++;
+            if (!inside(polygon, (x + 0.5) / scale, (y + 0.5) / scale)) outside++;
+          }
+        }
+        // Encre d'origine : pixels sombres du PNG source situés à l'intérieur de la bulle (hors trait du contour).
+        const bmp = await createImageBitmap(await (await fetch(imageUrl)).blob());
+        const oc = document.createElement('canvas');
+        oc.width = bmp.width;
+        oc.height = bmp.height;
+        const octx = oc.getContext('2d')!;
+        octx.drawImage(bmp, 0, 0);
+        const src = octx.getImageData(0, 0, bmp.width, bmp.height).data;
+        const cx = polygon.reduce((s, p) => s + p.x, 0) / polygon.length;
+        const cy = polygon.reduce((s, p) => s + p.y, 0) / polygon.length;
+        const core = polygon.map((p) => ({ x: cx + (p.x - cx) * 0.8, y: cy + (p.y - cy) * 0.8 }));
+        let ink = 0;
+        let uncovered = 0;
+        for (let y = 0; y < bmp.height; y++) {
+          for (let x = 0; x < bmp.width; x++) {
+            const o = (y * bmp.width + x) * 4;
+            if ((src[o] ?? 255) > 90 || !inside(core, x + 0.5, y + 0.5)) continue;
+            ink++;
+            const lx = Math.min(width - 1, Math.round((x + 0.5) * scale));
+            const ly = Math.min(height - 1, Math.round((y + 0.5) * scale));
+            if ((layerData[(ly * width + lx) * 4 + 3] ?? 0) < 240) uncovered++;
+          }
+        }
+        return { outside, painted, ink, uncovered };
+      },
+      { polygon: THOUGHT.polygon, imageUrl: new URL('overlay-ko-thought.png', pageUrl).href },
+    );
+    expect(report.painted).toBeGreaterThan(5000); // la bulle est bien nettoyée et lettrée
+    expect(report.outside).toBe(0);
+    expect(report.ink).toBeGreaterThan(300); // le coréen d'origine existe bien dans l'image...
+    expect(report.uncovered).toBe(0); // ...et il est entièrement recouvert
+
+    // Non-régression visuelle (tolérance de rendu des polices). La barre d'outils est masquée pour la capture.
+    await page.evaluate(() => {
+      const toolbar = document.querySelector('[data-manga-overlay]')!.shadowRoot!.querySelector('.toolbar') as HTMLElement;
+      toolbar.style.display = 'none';
+      window.scrollTo(0, 0);
+    });
+    const box = (await img.boundingBox())!;
+    const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
+    await expect(page).toHaveScreenshot('overlay-ko-thought.png', { clip, maxDiffPixelRatio: 0.02, threshold: 0.2 });
+
+    // Captures de la documentation (README, « Rendu superposé ») : OVERLAY_SHOTS=1 npm run e2e -w @manga/extension
+    if (process.env['OVERLAY_SHOTS']) {
+      mkdirSync(DOCS_DIR, { recursive: true });
+      copyFileSync(join(FIXTURES_DIR, 'overlay-ko-thought.png'), join(DOCS_DIR, 'original.png'));
+      writeFileSync(join(DOCS_DIR, 'apres.png'), await page.screenshot({ clip }));
+      // Avant : rendu brut en rectangle (ancien overlay) : bloc opaque sur la bbox, police système, capitales, calque littéral.
+      await page.evaluate(
+        ({ bbox, text, w, h }) => {
+          const host = document.querySelector('[data-manga-overlay]') as HTMLElement;
+          host.style.display = 'none';
+          const image = document.querySelector('#manga-page') as HTMLImageElement;
+          const r = image.getBoundingClientRect();
+          const el = document.createElement('div');
+          el.id = 'legacy-overlay';
+          el.textContent = text;
+          el.style.cssText =
+            `position:fixed;left:${r.left + (bbox.x / w) * r.width}px;top:${r.top + (bbox.y / h) * r.height}px;` +
+            `width:${(bbox.width / w) * r.width}px;height:${(bbox.height / h) * r.height}px;box-sizing:border-box;padding:3px;` +
+            'background:#fff;color:#111;border:1px solid #111;border-radius:10px;display:flex;align-items:center;justify-content:center;' +
+            'text-align:center;font:600 28px/1.2 system-ui,"Segoe UI",sans-serif;overflow-wrap:anywhere;z-index:2147483647';
+          document.body.append(el);
+        },
+        { bbox: THOUGHT.bbox, text: THOUGHT.literalFr, w: THOUGHT.width, h: THOUGHT.height },
+      );
+      writeFileSync(join(DOCS_DIR, 'avant.png'), await page.screenshot({ clip }));
+    }
     await page.close();
   });
 

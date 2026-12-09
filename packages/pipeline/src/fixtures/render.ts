@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { FIXTURE_PAGES, renderFixtureHtml } from './pages.js';
+import { FIXTURE_PAGES, OVERLAY_FIXTURES, renderFixtureHtml, renderOverlayFixtureHtml } from './pages.js';
 import { writeFixtureTruth } from './snapshot.js';
 
 /**
@@ -21,6 +21,15 @@ export async function generateFixtures(fixturesDir: string): Promise<void> {
       await tab.evaluate('document.fonts.ready');
       const png = await tab.screenshot({ type: 'png', clip: { x: 0, y: 0, width: p.width, height: p.height } });
       await writeFile(path.join(fixturesDir, `${p.name}.png`), png);
+      await context.close();
+    }
+    for (const f of OVERLAY_FIXTURES) {
+      const context = await browser.newContext({ viewport: { width: f.width, height: f.height }, deviceScaleFactor: 1 });
+      const tab = await context.newPage();
+      await tab.setContent(renderOverlayFixtureHtml(f));
+      await tab.evaluate('document.fonts.ready');
+      const png = await tab.screenshot({ type: 'png', clip: { x: 0, y: 0, width: f.width, height: f.height } });
+      await writeFile(path.join(fixturesDir, `${f.name}.png`), png);
       await context.close();
     }
   } finally {

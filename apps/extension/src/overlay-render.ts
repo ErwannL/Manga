@@ -1,0 +1,120 @@
+import { renderShapedPage } from '@manga/lettering';
+import type { LetterStyle, Pixels, PxRect, Rgb, Shape, ShapedBubbleSpec, ShapedReport, Surface, TextStyle } from '@manga/lettering';
+import type { Bubble } from '@manga/shared';
+import { FONT_STACKS } from './font-stacks.js';
+
+/** Côté maximal de la couche de rendu (pixels) : borne la mémoire pour les très grandes pages. */
+export const MAX_LAYER_SIDE = 2400;
+
+const css = (c: Rgb): string => `rgb(${c.r}, ${c.g}, ${c.b})`;
+
+function font(style: TextStyle, px: number): string {
+  return `${style.italic ? 'italic ' : ''}${style.bold ? 700 : 400} ${px}px ${FONT_STACKS[style.family]}`;
+}
+
+function shapePath(shape: Shape): Path2D {
+  const path = new Path2D();
+  if (shape.kind === 'ellipse') {
+    path.ellipse(shape.cx, shape.cy, shape.rx, shape.ry, 0, 0, Math.PI * 2);
+  } else if (shape.kind === 'rect') {
+    path.rect(shape.x, shape.y, shape.width, shape.height);
+  } else {
+    shape.points.forEach((p, i) => (i === 0 ? path.moveTo(p.x, p.y) : path.lineTo(p.x, p.y)));
+    path.closePath();
+  }
+  return path;
+}
+
+/**
+ * Surface du cœur de lettrage pour l'overlay : les pixels sont lus dans la page d'origine (`source`) et les
+ * corrections (remplissage de la forme, texte) sont dessinées sur une couche transparente (`target`),
+ * sans jamais modifier l'image du site. Sans `source`, le fond est supposé blanc.
+ */
+export class LayerSurface implements Surface {
+  private style: TextStyle = { family: 'comic', bold: true, italic: false };
+
+  constructor(
+    private readonly source: CanvasRenderingContext2D | undefined,
+    private readonly target: CanvasRenderingContext2D,
+    readonly width: number,
+    readonly height: number,
+  ) {}
+
+  getPixels(rect: PxRect): Pixels {
+    if (!this.source) {
+      return { width: rect.width, height: rect.height, data: new Uint8ClampedArray(rect.width * rect.height * 4).fill(255) };
+    }
+    const data = this.source.getImageData(rect.x, rect.y, rect.width, rect.height);
+    return { width: data.width, height: data.height, data: data.data };
+  }
+
+  fillRect(rect: PxRect, color: Rgb): void {
+    this.target.fillStyle = css(color);
+    this.target.fillRect(rect.x, rect.y, rect.width, rect.height);
+  }
+
+  fillShape(shape: Shape, color: Rgb): void {
+    this.target.fillStyle = css(color);
+    this.target.fill(shapePath(shape));
+  }
+
+  useTextStyle(style: TextStyle): void {
+    this.style = style;
+  }
+
+  measureText(text: string, fontPx: number): number {
+    this.target.font = font(this.style, fontPx);
+    return this.target.measureText(text).width;
+  }
+
+  drawText(text: string, centerX: number, top: number, fontPx: number, color: Rgb): void {
+    this.target.font = font(this.style, fontPx);
+    this.target.textAlign = 'center';
+    this.target.textBaseline = 'top';
+    this.target.fillStyle = css(color);
+    this.target.fillText(text, centerX, top);
+  }
+}
+
+/** Bulles de l'API vers entrées du lettrage (la casse naturelle est conservée ; le style pilote police et capitales). */
+export function toSpecs(bubbles: readonly Bubble[]): ShapedBubbleSpec[] {
+  return bubbles.map((b) => ({
+    bbox: b.bbox,
+    polygon: b.polygon,
+    text: b.translatedText,
+    style: b.style as LetterStyle | undefined,
+  }));
+}
+
+export interface LayerRender {
+  /** Couche transparente : seules les bulles nettoyées et lettrées y sont dessinées. */
+  canvas: HTMLCanvasElement;
+  reports: ShapedReport[];
+}
+
+/**
+ * Rend la couche de l'overlay à la résolution de la page (bornée à `MAX_LAYER_SIDE`) : pour chaque bulle,
+ * nettoyage de sa forme à la couleur de fond échantillonnée, puis lettrage de la traduction dans sa forme.
+ */
+export function renderLayer(source: ImageBitmap | undefined, natural: { width: number; height: number }, bubbles: readonly Bubble[]): LayerRender {
+  const scale = Math.min(1, MAX_LAYER_SIDE / Math.max(natural.width, natural.height, 1));
+  const width = Math.max(1, Math.round(natural.width * scale));
+  const height = Math.max(1, Math.round(natural.height * scale));
+
+  let sourceCtx: CanvasRenderingContext2D | undefined;
+  if (source) {
+    const copy = document.createElement('canvas');
+    copy.width = width;
+    copy.height = height;
+    sourceCtx = copy.getContext('2d', { willReadFrequently: true }) ?? undefined;
+    sourceCtx?.drawImage(source, 0, 0, width, height);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas indisponible');
+  const reports = renderShapedPage(new LayerSurface(sourceCtx, ctx, width, height), toSpecs(bubbles));
+  return { canvas, reports };
+}

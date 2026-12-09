@@ -48,7 +48,7 @@ describe('ApiClient', () => {
         jobId: 'j1',
         source: 'plan',
         quota,
-        memoryVersion: 'no-series-memory:v1',
+        memoryVersion: 'no-series-memory:v2',
         bubbles: [{ bbox: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, sourceText: 'a', translatedText: 'b' }],
       }),
     );

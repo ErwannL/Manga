@@ -1,6 +1,9 @@
 import type { Bubble } from '@manga/shared';
+import { ensureFonts } from './fonts.js';
 import { computeOverlayLayout } from './overlay-layout.js';
 import type { OverlayLayout } from './overlay-layout.js';
+import { renderLayer } from './overlay-render.js';
+import type { LayerRender } from './overlay-render.js';
 
 export const OVERLAY_HOST_ATTR = 'data-manga-overlay';
 
@@ -8,13 +11,19 @@ export const OVERLAY_HOST_ATTR = 'data-manga-overlay';
 const STYLE = `
 :host { all: initial; }
 .frame { position: absolute; inset: 0; pointer-events: none; font-family: system-ui, "Segoe UI", sans-serif; }
+.layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+/* Le rendu visible est dessiné dans le canvas ; ces blocs, positionnés sur chaque bulle, portent le texte pour les lecteurs d'écran. */
 .bubble {
-  position: absolute; box-sizing: border-box; padding: 3px; overflow: hidden;
-  background: #ffffff; color: #111111; border: 1px solid #111111; border-radius: 10px;
-  display: flex; align-items: center; justify-content: center; text-align: center;
-  line-height: 1.2; overflow-wrap: anywhere; font-weight: 600;
+  position: absolute; box-sizing: border-box; overflow: hidden;
+  background: transparent; color: transparent; border: 0;
+  line-height: 1.2; overflow-wrap: anywhere;
 }
-.frame.hidden .bubble { display: none; }
+/* Repli sans canvas : bloc de texte simple, à la forme de la bbox. */
+.frame.no-canvas .bubble {
+  padding: 3px; background: #ffffff; color: #111111; border: 1px solid #111111; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 600;
+}
+.frame.hidden .bubble, .frame.hidden .layer { display: none; }
 .toolbar { position: absolute; right: 4px; display: flex; gap: 4px; align-items: center; pointer-events: auto; }
 .toolbar button {
   font: 600 12px/1.2 system-ui, sans-serif; color: #ffffff; background: #1a1a1a;
@@ -28,6 +37,8 @@ const STYLE = `
 `;
 
 export interface OverlayController {
+  /** Image d'origine (octets capturés) : sert à échantillonner la couleur de fond de chaque bulle. Optionnelle. */
+  setSource(bitmap: ImageBitmap | undefined): void;
   setBubbles(bubbles: readonly Bubble[]): void;
   setStatus(text: string): void;
   destroy(): void;
@@ -48,6 +59,9 @@ export function createOverlay(
   style.textContent = STYLE;
   const frame = document.createElement('div');
   frame.className = 'frame';
+  const layerCanvas = document.createElement('canvas');
+  layerCanvas.className = 'layer';
+  layerCanvas.setAttribute('aria-hidden', 'true');
   const bubbleLayer = document.createElement('div');
   bubbleLayer.className = 'bubbles';
   const toolbar = document.createElement('div');
@@ -69,11 +83,19 @@ export function createOverlay(
   closeBtn.textContent = 'Fermer';
   closeBtn.setAttribute('aria-label', 'Fermer la traduction');
   toolbar.append(status, toggle, editBtn, closeBtn);
-  frame.append(bubbleLayer, toolbar);
+  frame.append(layerCanvas, bubbleLayer, toolbar);
   root.append(style, frame);
   document.documentElement.append(host);
 
   let bubbles: readonly Bubble[] = [];
+  let source: ImageBitmap | undefined;
+  /** Couche rendue (nettoyage + lettrage) à la résolution de la page ; recalculée seulement quand les bulles changent. */
+  let layer: LayerRender | undefined;
+  let layerVersion = 0;
+  let drawnVersion = -1;
+  let drawnW = 0;
+  let drawnH = 0;
+  let renderToken = 0;
   let hidden = false;
   let raf = 0;
   let destroyed = false;
@@ -95,6 +117,54 @@ export function createOverlay(
   });
   syncToggle();
 
+  /** Affiche la couche rendue à la taille de l'image (netteté : résolution écran). Ne redessine que si nécessaire. */
+  const drawLayer = (cssW: number, cssH: number): void => {
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(cssW * dpr));
+    const h = Math.max(1, Math.round(cssH * dpr));
+    if (drawnVersion === layerVersion && drawnW === w && drawnH === h) return;
+    layerCanvas.width = w;
+    layerCanvas.height = h;
+    const ctx = layerCanvas.getContext('2d');
+    if (ctx && layer) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(layer.canvas, 0, 0, w, h);
+    }
+    drawnVersion = layerVersion;
+    drawnW = w;
+    drawnH = h;
+  };
+
+  /** (Re)rend la couche une fois les polices chargées ; un appel plus récent annule le précédent. */
+  const rebuildLayer = async (): Promise<void> => {
+    const token = ++renderToken;
+    layerCanvas.removeAttribute('data-state');
+    if (bubbles.length === 0) {
+      layer = undefined;
+      layerVersion++;
+      schedule();
+      return;
+    }
+    await ensureFonts();
+    if (destroyed || token !== renderToken) return;
+    try {
+      const natural = source ? { width: source.width, height: source.height } : { width: img.naturalWidth || 1, height: img.naturalHeight || 1 };
+      layer = renderLayer(source, natural, bubbles);
+      frame.classList.remove('no-canvas');
+      layerCanvas.dataset['fit'] = JSON.stringify(
+        layer.reports.map((r) => ({ fontSize: r.fit.fontSize, lines: r.fit.lines.length, fits: r.fit.fits, style: r.textStyle })),
+      );
+    } catch {
+      layer = undefined;
+      frame.classList.add('no-canvas');
+    }
+    layerVersion++;
+    lastKey = '';
+    schedule();
+    layerCanvas.dataset['state'] = layer ? 'ready' : 'fallback';
+  };
+
   const render = (layout: OverlayLayout): void => {
     if (!layout.visible) {
       host.style.display = 'none';
@@ -104,6 +174,7 @@ export function createOverlay(
     host.style.cssText =
       `all: initial; position: fixed; z-index: 2147483646; pointer-events: none; display: block; ` +
       `left: ${f.left}px; top: ${f.top}px; width: ${f.width}px; height: ${f.height}px; overflow: hidden;`;
+    drawLayer(f.width, f.height);
     // La barre d'outils reste visible même si le haut de l'image est sorti de l'écran.
     toolbar.style.top = `${Math.max(4, 4 - f.top)}px`;
     bubbleLayer.replaceChildren(
@@ -148,15 +219,22 @@ export function createOverlay(
     window.removeEventListener('scroll', schedule, { capture: true });
     window.removeEventListener('resize', schedule);
     window.clearInterval(interval);
+    source?.close();
+    source = undefined;
     host.remove();
   }
 
   schedule();
   return {
+    setSource(bitmap) {
+      source?.close();
+      source = bitmap;
+    },
     setBubbles(next) {
       bubbles = next;
       editBtn.disabled = next.length === 0;
       lastKey = '';
+      void rebuildLayer();
       schedule();
     },
     setStatus(text) {

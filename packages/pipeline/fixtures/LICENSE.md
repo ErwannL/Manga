@@ -6,6 +6,10 @@ et des bulles dessinées par code (`src/fixtures/pages.ts`). Les dialogues sont 
 pour le projet : elles ne reproduisent aucune œuvre existante et ne proviennent d'aucun scan.
 Régénération : `npm run fixtures:generate -w @manga/pipeline`.
 
+La page `overlay-ko-thought.png` (et `overlay-ko-thought.json`, son contour et sa traduction attendue) est une cinquième
+fixture créée par le projet : une bulle de pensée coréenne à bord hérissé, dessinée par code, avec le texte inventé
+« 이거 심상치 않은데… ». Elle sert aux tests de qualité de l'affichage superposé de l'extension.
+
 Ces pages, `pages.json` (texte attendu par bulle) et les fichiers de `results/` (sorties du pipeline, sans
 contenu tiers) sont placés dans le domaine public sous **CC0 1.0** :
 <https://creativecommons.org/publicdomain/zero/1.0/>.

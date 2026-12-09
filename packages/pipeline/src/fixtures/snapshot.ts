@@ -11,7 +11,7 @@ import type {
   TranslatedPage,
   TranslationPipeline,
 } from '../types.js';
-import { FIXTURE_PAGES } from './pages.js';
+import { FIXTURE_PAGES, OVERLAY_FIXTURES, overlayFixturePolygon } from './pages.js';
 import { pngSize } from './png.js';
 
 export interface TruthBubble {
@@ -41,9 +41,49 @@ export function fixtureTruth(): TruthPage[] {
   }));
 }
 
+export interface OverlayTruth {
+  name: string;
+  sourceLang: Lang;
+  width: number;
+  height: number;
+  style: 'thought';
+  text: string;
+  expectedFr: string;
+  literalFr: string;
+  bbox: { x: number; y: number; width: number; height: number };
+  /** Contour de la bulle en pixels. */
+  polygon: Array<{ x: number; y: number }>;
+}
+
+/** Vérité terrain des pages de qualité d'affichage (contour de la bulle, texte source, traduction attendue). */
+export function overlayFixtureTruth(): OverlayTruth[] {
+  return OVERLAY_FIXTURES.map((f) => {
+    const polygon = overlayFixturePolygon(f);
+    const xs = polygon.map((p) => p.x);
+    const ys = polygon.map((p) => p.y);
+    const x = Math.floor(Math.min(...xs));
+    const y = Math.floor(Math.min(...ys));
+    return {
+      name: f.name,
+      sourceLang: f.sourceLang,
+      width: f.width,
+      height: f.height,
+      style: f.style,
+      text: f.text,
+      expectedFr: f.expectedFr,
+      literalFr: f.literalFr,
+      bbox: { x, y, width: Math.ceil(Math.max(...xs)) - x, height: Math.ceil(Math.max(...ys)) - y },
+      polygon,
+    };
+  });
+}
+
 export async function writeFixtureTruth(fixturesDir: string): Promise<void> {
   await mkdir(fixturesDir, { recursive: true });
   await writeFile(path.join(fixturesDir, 'pages.json'), `${JSON.stringify(fixtureTruth(), null, 2)}\n`);
+  for (const t of overlayFixtureTruth()) {
+    await writeFile(path.join(fixturesDir, `${t.name}.json`), `${JSON.stringify(t, null, 2)}\n`);
+  }
 }
 
 export interface LoadedFixture {

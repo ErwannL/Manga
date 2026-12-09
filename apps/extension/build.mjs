@@ -23,6 +23,8 @@ const apiOrigin = parseBuildApiUrl(process.env.MANGA_API_URL || process.env.PUBL
 
 const common = {
   define: { __DEFAULT_API_URL__: JSON.stringify(apiOrigin ?? 'http://localhost:3000') },
+  // Polices BD libres (OFL) embarquées telles quelles dans le script de contenu : aucun chargement distant.
+  loader: { '.woff2': 'binary' },
   bundle: true, target: 'chrome110', tsconfig: `${root}tsconfig.json`, logLevel: 'warning', legalComments: 'none' };
 await build({ ...common, entryPoints: [`${root}src/background.ts`], outfile: `${dist}/background.js`, format: 'esm' });
 // Le content script est injecté comme script classique : IIFE obligatoire.
@@ -35,6 +37,8 @@ writeFileSync(`${dist}/manifest.json`, `${JSON.stringify(applyProductName(buildM
 const copyHtml = (from, to) => writeFileSync(to, applyProductNameText(readFileSync(from, 'utf8'), PRODUCT_NAME));
 copyHtml(`${root}src/popup/popup.html`, `${dist}/popup.html`);
 cpSync(`${root}src/popup/popup.css`, `${dist}/popup.css`);
+// Fontes OFL et leurs licences, aussi livrées en clair dans le paquet (redistribution conforme à l'OFL).
+cpSync(`${root}assets/fonts`, `${dist}/fonts`, { recursive: true });
 copyHtml(`${root}src/editor/editor.html`, `${dist}/editor.html`);
 cpSync(`${root}src/editor/editor.css`, `${dist}/editor.css`);
 

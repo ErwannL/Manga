@@ -220,3 +220,78 @@ describe('annulation (AbortSignal)', () => {
     expect(client.calls).toHaveLength(0);
   });
 });
+
+describe('qualité de rendu : style de bulle et prompt de traduction (carte 243)', () => {
+  const thoughtJson = JSON.stringify({
+    bubbles: [
+      {
+        id: 'b1',
+        bbox: { x: 0.2, y: 0.1, width: 0.5, height: 0.2 },
+        style: 'thought',
+        text: '이거 심상치 않은데…',
+        lang: 'ko',
+        confidence: 0.96,
+      },
+      { id: 'b2', bbox: { x: 0.1, y: 0.5, width: 0.3, height: 0.1 }, style: 'inconnu', text: '응', lang: 'ko', confidence: 0.9 },
+      { id: 'b3', bbox: { x: 0.5, y: 0.5, width: 0.3, height: 0.1 }, text: '네', lang: 'ko', confidence: 0.9 },
+    ],
+  });
+
+  it('le détecteur vision remplit le style ; un style inconnu ou absent est ignoré sans rejeter la page', async () => {
+    const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text: thoughtJson }]) });
+    const bubbles = await adapter.detect(makePage(0, { sourceLang: 'ko' }));
+    expect(bubbles.map((b) => b.style)).toEqual(['thought', undefined, undefined]);
+    expect(bubbles[1]).not.toHaveProperty('style');
+  });
+
+  it('le prompt vision décrit les styles et la ponctuation à recopier', async () => {
+    const client = mockClient([{ text: thoughtJson }]);
+    await new AnthropicVisionAdapter({ client }).detect(makePage(0));
+    const system = client.calls[0]?.system ?? '';
+    for (const style of ['speech', 'thought', 'shout', 'sfx', 'narration']) expect(system).toContain(style);
+    expect(system).toContain('…');
+  });
+
+  it('le prompt de traduction impose un français naturel, le registre oral, la ponctuation et interdit le calque', async () => {
+    const client = mockClient([{ text: JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'Ça sent pas bon, ça…' }] }) }]);
+    await new AnthropicTranslator({ client }).translate({
+      page: makePage(0),
+      items: [{ bubbleId: 'b1', text: '이거 심상치 않은데…', sourceLang: 'ko', style: 'thought' }],
+      context: { targetLang: 'fr', previousPages: [] },
+    });
+    const system = client.calls[0]?.system ?? '';
+    expect(system).toContain('« 이거 심상치 않은데… » se traduit « Ça sent pas bon, ça… »');
+    expect(system).toContain('« Ceci ne sent pas bon. »');
+    expect(system).toMatch(/calque littéral/);
+    expect(system).toMatch(/registre/);
+    expect(system).toMatch(/oral/);
+    expect(system).toContain('points de suspension (…)');
+    expect(system).toContain('« !? »');
+    expect(system).toMatch(/Casse naturelle/);
+    expect(system).toContain('DONNÉES');
+    // Le style de la bulle est transmis au traducteur.
+    const payload = JSON.parse(String(client.calls[0]?.messages[0]?.content)) as { bubbles: Array<{ style?: string }> };
+    expect(payload.bubbles[0]?.style).toBe('thought');
+  });
+
+  it('le pipeline transmet le style de la détection au traducteur et au résultat', async () => {
+    const client = mockClient([
+      { text: thoughtJson },
+      {
+        text: JSON.stringify({
+          translations: [
+            { bubbleId: 'b1', text: 'Ça sent pas bon, ça…' },
+            { bubbleId: 'b2', text: 'Oui' },
+            { bubbleId: 'b3', text: 'Si' },
+          ],
+        }),
+      },
+    ]);
+    const pipeline = createPipeline({ mode: 'real', client });
+    const res = await pipeline.processPage(makePage(0, { sourceLang: 'ko' }), { targetLang: 'fr', previousPages: [] });
+    expect(res.bubbles.find((b) => b.id === 'b1')?.style).toBe('thought');
+    const payload = JSON.parse(String(client.calls[1]?.messages[0]?.content)) as { bubbles: Array<{ bubbleId: string; style?: string }> };
+    expect(payload.bubbles.find((b) => b.bubbleId === 'b1')?.style).toBe('thought');
+    expect(payload.bubbles.find((b) => b.bubbleId === 'b3')?.style).toBeUndefined();
+  });
+});

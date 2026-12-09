@@ -4,3 +4,6 @@ export * from './background.js';
 export * from './wrap.js';
 export * from './fit.js';
 export * from './render.js';
+export * from './shape.js';
+export * from './fit-shape.js';
+export * from './shaped.js';

@@ -314,3 +314,55 @@ describe('POST /pages/translate : mémoire de série', () => {
     expect((await usageOf(app, other.cookie)).quota.pagesUsed).toBe(0);
   });
 });
+
+describe('POST /pages/translate : contour et style de bulle (carte 243)', () => {
+  it('renvoie le contour (relatif 0..1) et le style de chaque bulle quand le pipeline les fournit', async () => {
+    const withShape: TranslationPipeline = {
+      processPage: (page) =>
+        Promise.resolve({
+          pageIndex: page.index,
+          bubbles: [
+            {
+              id: 't1',
+              bbox: { x: 100, y: 120, width: 400, height: 200 },
+              polygon: [
+                { x: 100, y: 120 },
+                { x: 500, y: 120 },
+                { x: 300, y: 320 },
+              ],
+              style: 'thought',
+              readingOrder: 0,
+            },
+            { id: 't2', bbox: { x: 0, y: 0, width: 80, height: 60 }, readingOrder: 1 },
+          ],
+          ocr: [
+            { bubbleId: 't1', text: '이거 심상치 않은데…', sourceLang: 'ko', confidence: 1 },
+            { bubbleId: 't2', text: '응', sourceLang: 'ko', confidence: 1 },
+          ],
+          translations: [
+            { bubbleId: 't1', text: 'Ça sent pas bon, ça…', targetLang: 'fr' },
+            { bubbleId: 't2', text: 'Ouais', targetLang: 'fr' },
+          ],
+          output: page,
+        }),
+      processChapter: () => Promise.reject(new Error('unused')),
+    };
+    const app = await appWith(() => withShape);
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(200);
+    const body = translatePageResponseSchema.parse(res.json());
+    expect(body.bubbles[0]).toMatchObject({
+      style: 'thought',
+      translatedText: 'Ça sent pas bon, ça…',
+      polygon: [
+        { x: 0.125, y: 0.1 },
+        { x: 0.625, y: 0.1 },
+        { x: 0.375, y: 0.26666666666666666 },
+      ],
+    });
+    // Bulle sans contour ni style : champs absents (dialogue, ellipse inscrite côté extension).
+    expect(body.bubbles[1]).not.toHaveProperty('polygon');
+    expect(body.bubbles[1]).not.toHaveProperty('style');
+  });
+});

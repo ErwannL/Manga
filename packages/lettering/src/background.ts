@@ -5,6 +5,8 @@ export interface SampleOptions {
   inset?: number;
   /** Épaisseur (px) de l'anneau. Défaut : 3. */
   band?: number;
+  /** Si fourni, remplace l'anneau : seuls les pixels (x, y) de la région pour lesquels il retourne vrai sont échantillonnés. */
+  mask?: (x: number, y: number) => boolean;
 }
 
 export const WHITE: Rgb = { r: 255, g: 255, b: 255 };
@@ -33,7 +35,7 @@ export function sampleBackground(region: Pixels, options: SampleOptions = {}): R
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const d = Math.min(x, y, width - 1 - x, height - 1 - y);
-      if (d < from || d >= to) continue;
+      if (options.mask ? !options.mask(x, y) : d < from || d >= to) continue;
       const o = (y * width + x) * 4;
       if ((data[o + 3] ?? 255) < 128) continue;
       const r = data[o] ?? 0;

@@ -106,3 +106,88 @@ export function renderFixtureHtml(p: FixturePage): string {
   }
   return `<!doctype html><html lang="${p.sourceLang}"><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}svg{display:block}</style></head><body><svg xmlns="http://www.w3.org/2000/svg" width="${p.width}" height="${p.height}" viewBox="0 0 ${p.width} ${p.height}"><rect width="${p.width}" height="${p.height}" fill="#fff"/>${parts.join('')}</svg></body></html>\n`;
 }
+
+/**
+ * Bulle de pensée à bord hérissé (webtoon coréen), créée par le projet : cas de référence pour la qualité de
+ * l'affichage superposé (effacement dans la forme, lettrage dans le contour). Dialogue banal inventé, aucune œuvre existante.
+ */
+export interface OverlayFixture {
+  name: string;
+  sourceLang: SourceLang;
+  width: number;
+  height: number;
+  /** Case unique (x, y, w, h). */
+  panel: [number, number, number, number];
+  /** Ellipse de base du contour ; les picots alternent entre 100 % et 90 % du rayon. */
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  spikes: number;
+  text: string;
+  lines: string[];
+  style: 'thought';
+  /** Traduction naturelle attendue (français de BD) et calque littéral à éviter. */
+  expectedFr: string;
+  literalFr: string;
+}
+
+export const OVERLAY_FIXTURES: OverlayFixture[] = [
+  {
+    name: 'overlay-ko-thought',
+    sourceLang: 'ko',
+    width: 600,
+    height: 420,
+    panel: [20, 20, 560, 380],
+    cx: 300,
+    cy: 210,
+    rx: 205,
+    ry: 100,
+    spikes: 30,
+    text: '이거 심상치 않은데…',
+    lines: ['이거 심상치', '않은데…'],
+    style: 'thought',
+    expectedFr: 'Ça sent pas bon, ça…',
+    literalFr: 'CECI NE SENT PAS BON.',
+  },
+];
+
+/** Contour hérissé en pixels (2 points par picot), arrondi à 0,1 px pour un JSON stable. */
+export function overlayFixturePolygon(f: OverlayFixture): Array<{ x: number; y: number }> {
+  const n = f.spikes * 2;
+  const r1 = (v: number): number => Math.round(v * 10) / 10;
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2;
+    const k = i % 2 === 0 ? 1 : 0.9;
+    return { x: r1(f.cx + Math.cos(a) * f.rx * k), y: r1(f.cy + Math.sin(a) * f.ry * k) };
+  });
+}
+
+/** Document HTML (SVG inline) déterministe de la page de pensée ; rendu en PNG par `npm run fixtures:generate`. */
+export function renderOverlayFixtureHtml(f: OverlayFixture): string {
+  const fontSize = 30;
+  const lineH = Math.round(fontSize * 1.3);
+  const family = `'${FIXTURE_FONTS[f.sourceLang]}', sans-serif`;
+  const [px, py, pw, ph] = f.panel;
+  const hatch: string[] = [];
+  for (let x = px - ph; x < px + pw; x += 14) {
+    hatch.push(`<line x1="${x}" y1="${py + ph}" x2="${x + ph}" y2="${py}" stroke="#8e9eae" stroke-width="2"/>`);
+  }
+  const parts: string[] = [
+    `<clipPath id="panel"><rect x="${px}" y="${py}" width="${pw}" height="${ph}"/></clipPath>`,
+    `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="#a9b6c3"/>`,
+    `<g clip-path="url(#panel)">${hatch.join('')}</g>`,
+    `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="none" stroke="#000" stroke-width="3"/>`,
+  ];
+  const pts = overlayFixturePolygon(f)
+    .map((p) => `${p.x},${p.y}`)
+    .join(' ');
+  parts.push(`<polygon points="${pts}" fill="#fff" stroke="#000" stroke-width="3" stroke-linejoin="round"/>`);
+  f.lines.forEach((line, i) => {
+    const y = Math.round(f.cy + (i - (f.lines.length - 1) / 2) * lineH + fontSize * 0.35);
+    parts.push(
+      `<text x="${f.cx}" y="${y}" text-anchor="middle" lang="${f.sourceLang}" font-family="${esc(family)}" font-size="${fontSize}" fill="#000">${esc(line)}</text>`,
+    );
+  });
+  return `<!doctype html><html lang="${f.sourceLang}"><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}svg{display:block}</style></head><body><svg xmlns="http://www.w3.org/2000/svg" width="${f.width}" height="${f.height}" viewBox="0 0 ${f.width} ${f.height}"><rect width="${f.width}" height="${f.height}" fill="#fff"/>${parts.join('')}</svg></body></html>\n`;
+}
