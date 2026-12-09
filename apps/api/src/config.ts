@@ -72,6 +72,8 @@ const envSchema = z
       .default('')
       .transform((v) => v.split(',').map((o) => o.trim()).filter((o) => o !== ''))
       .pipe(z.array(z.string().regex(/^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/localhost(:\d{1,5})?)$/, 'origine attendue : https://<hôte>'))),
+    /** Cache de traductions partagé côté serveur : désactivé par défaut, exige en plus un accord de droits (docs/cache-partage.md). */
+    SHARED_CACHE_ENABLED: boolFromString.default(false),
     EXTENSION_ORIGINS: z
       .string()
       .default('')
@@ -148,6 +150,8 @@ export interface AppConfig {
   apiKeyRateLimitWindowSeconds: number;
   /** Origines CORS de /v1 ; vide = aucune origine navigateur (usage serveur à serveur). */
   v1CorsOrigins: string[];
+  /** Drapeau du cache partagé serveur (nécessaire mais pas suffisant : un accord de droits est aussi requis). */
+  sharedCacheEnabled: boolean;
 }
 
 /** Valide l'environnement ; lève une erreur lisible si invalide. Pas de secret par défaut. */
@@ -201,5 +205,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     apiKeyRateLimitMax: e.API_KEY_RATE_LIMIT_MAX,
     apiKeyRateLimitWindowSeconds: e.API_KEY_RATE_LIMIT_WINDOW_SECONDS,
     v1CorsOrigins: e.V1_CORS_ORIGINS,
+    sharedCacheEnabled: e.SHARED_CACHE_ENABLED,
   };
 }

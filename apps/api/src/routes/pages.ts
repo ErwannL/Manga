@@ -8,6 +8,8 @@ import { AppError } from '../errors.js';
 import { readImageSize } from '../services/image-size.js';
 import type { ImageSize } from '../services/image-size.js';
 import type { ChapterEntry } from '../repositories/types.js';
+import { imageHash, memoryVersion } from '../services/shared-cache.js';
+import type { SharedTranslationKey } from '../services/shared-cache.js';
 
 /** Nombre maximal de pages précédentes réinjectées comme contexte (borne le coût en tokens). */
 const MAX_CONTEXT_PAGES = 20;
@@ -122,6 +124,35 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         throw new AppError(402, 'QUOTA_EXCEEDED', 'Quota de pages épuisé : passez à un plan supérieur ou achetez des crédits');
       }
 
+      // Cache partagé serveur : consulté UNIQUEMENT si la politique l'autorise (drapeau + accord de droits valide
+      // pour cette œuvre et cette langue). Par défaut elle refuse toujours : le store n'est alors jamais appelé.
+      let sharedKey: SharedTranslationKey | undefined;
+      try {
+        if (seriesId !== undefined && (await app.sharedCache.policy.isSharingAllowed({ workId: seriesId, targetLang: input.targetLang }))) {
+          sharedKey = {
+            imageHash: imageHash(bytes),
+            targetLang: input.targetLang,
+            memoryVersion: await memoryVersion(app.store.seriesMemory, seriesId),
+            workId: seriesId,
+          };
+          const hit = await app.sharedCache.store.get(sharedKey);
+          if (hit) {
+            // Le quota réservé reste consommé : la page est bien servie, sans appel au fournisseur IA.
+            const hitBody: TranslatePageResponse = {
+              jobId: randomUUID(),
+              source: reservation.source,
+              bubbles: hit.bubbles,
+              quota: await app.services.quota.status(user.id),
+            };
+            return reply.status(200).send(hitBody);
+          }
+        }
+      } catch (err) {
+        // Le cache est une optimisation : en cas d'échec on traduit normalement, sans écriture.
+        request.log.error(err, 'shared cache lookup failed');
+        sharedKey = undefined;
+      }
+
       // Annulation : timeout OU fermeture de la connexion par le client avant la réponse. Le signal est
       // propagé jusqu'à l'appel fournisseur (`messages.create(body, { signal })`).
       const controller = new AbortController();
@@ -199,6 +230,13 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         } catch (err) {
           // La traduction est faite et payée : on la renvoie, seul le contexte futur est perdu.
           request.log.error(err, 'chapter context save failed');
+        }
+      }
+      if (sharedKey && bubbles.length > 0) {
+        try {
+          await app.sharedCache.store.put(sharedKey, { bubbles });
+        } catch (err) {
+          request.log.error(err, 'shared cache write failed');
         }
       }
       const warnings: SeriesWarningDto[] | undefined =
