@@ -329,6 +329,50 @@ describe('POST /pages/translate : résultat partiel', () => {
     }
     expect(body.quota.pagesUsed).toBe(1);
   });
+
+  async function sharedSetup(pipelineFactory: PipelineFactory) {
+    const store = { get: vi.fn(() => Promise.resolve(undefined)), put: vi.fn(() => Promise.resolve()) };
+    const app = await buildApp({
+      config: testConfig({ sharedCacheEnabled: true }),
+      store: makeStore(),
+      pipelineFactory,
+      sharedTranslationStore: store,
+      rightsAgreements: {
+        listForWork: (workId) =>
+          Promise.resolve([
+            {
+              id: 'ag-1',
+              partnerId: 'p-1',
+              workId,
+              scope: 'translation_cache' as const,
+              startsAt: new Date('2020-01-01T00:00:00Z'),
+              endsAt: new Date('2100-01-01T00:00:00Z'),
+              languages: ['fr'],
+              revokedAt: null,
+            },
+          ]),
+      },
+    });
+    const { cookie } = await register(app);
+    const created = await app.inject({ method: 'POST', url: '/series', headers: { cookie }, payload: { name: 'Œuvre', sourceLang: 'ja' } });
+    const seriesId = created.json<{ series: { id: string } }>().series.id;
+    return { app, cookie, seriesId, store };
+  }
+
+  it('n\'écrit pas dans le cache partagé une page contenant une bulle untranslated', async () => {
+    const { app, cookie, seriesId, store } = await sharedSetup(factory);
+    const res = await postTranslate(app, cookie, { seriesId });
+    expect(res.statusCode).toBe(200);
+    expect(translatePageResponseSchema.parse(res.json()).bubbles.some((b) => b.status === 'untranslated')).toBe(true);
+    expect(store.get).toHaveBeenCalledTimes(1); // le cache était bien actif
+    expect(store.put).not.toHaveBeenCalled();
+  });
+
+  it('témoin : une page entièrement traduite est bien écrite dans le cache partagé', async () => {
+    const { app, cookie, seriesId, store } = await sharedSetup(() => createPipeline());
+    expect((await postTranslate(app, cookie, { seriesId })).statusCode).toBe(200);
+    expect(store.put).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('POST /pages/translate : mémoire de série', () => {
