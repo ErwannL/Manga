@@ -25,7 +25,9 @@ export const MAX_FONT_SIZE = 200;
 
 /** Format persisté (chrome.storage.local) : validé à la lecture, car la valeur peut être corrompue. */
 export const storedEditsSchema = z.object({
-  url: z.string(),
+  // Pas d'URL d'image ici (historique de lecture) : la clé de stockage est l'empreinte SHA-256 de l'URL.
+  /** Date d'écriture (ms) : sert à évincer les plus anciennes ; absente des entrées d'avant la correction A1. */
+  savedAt: z.number().optional(),
   bubbles: z
     .array(
       z.object({

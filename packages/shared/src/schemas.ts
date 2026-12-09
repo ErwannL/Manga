@@ -168,7 +168,8 @@ export type SeriesWarningDto = z.infer<typeof seriesWarningSchema>;
 
 /**
  * Valeur de `memoryVersion` quand la traduction n'utilise aucune série (pas de `seriesId`) : constante fixe.
- * Incrémenter le suffixe invalide tous les caches clients (changement de pipeline, de prompt ou de format).
+ * Elle est aussi mêlée à l'empreinte calculée avec une série : incrémenter le suffixe invalide donc tous les
+ * caches clients, avec ou sans série (changement de pipeline, de prompt, de modèle ou de format).
  */
 export const NO_SERIES_MEMORY_VERSION = 'no-series-memory:v2';
 

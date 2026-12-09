@@ -10,7 +10,7 @@ import { ApiClient, ApiError } from '../api-client.js';
 import { hostPermissionPattern, normalizeApiUrl } from '../api-url.js';
 import type { SimpleReply } from '../messages.js';
 import { getEmail, getSettings, getToken, saveSettings, setSession } from '../settings.js';
-import { TranslationCache } from '../translation-cache.js';
+import { clearLocalReadingData } from '../local-data.js';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -171,7 +171,7 @@ $<HTMLSelectElement>('series').addEventListener('change', (ev) => {
 $('clear-cache').addEventListener('click', () => {
   void (async () => {
     try {
-      await new TranslationCache().clear();
+      await clearLocalReadingData();
       say('Cache local vidé');
     } catch {
       say('Impossible de vider le cache', true);
@@ -183,6 +183,7 @@ $('logout').addEventListener('click', () => {
   void (async () => {
     const [{ apiUrl }, token] = await Promise.all([getSettings(), getToken()]);
     if (token) await new ApiClient({ baseUrl: apiUrl, token }).logout().catch(() => undefined);
+    await clearLocalReadingData().catch(() => undefined);
     await setSession(undefined);
     say('');
     await render();

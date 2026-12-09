@@ -4,6 +4,7 @@
   --text: #1a1f2e;
   --muted: #4a5266;
   --primary: #1f2a44;
+  --focus: #1f2a44;
   --primary-text: #ffffff;
   --link: #1a4fd6;
   --border: #c9cfdd;
@@ -26,7 +27,8 @@ h2 { font-size: clamp(1.5rem, 3.5vw, 2rem); margin: 2.5rem 0 1rem; }
 h3 { font-size: 1.25rem; margin: 1.5rem 0 .5rem; }
 a { color: var(--link); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
-:focus-visible { outline: 3px solid #ff9f0a; outline-offset: 2px; border-radius: 2px; }
+/* Anneau sombre (≥ 3:1 sur --bg et --bg-alt, WCAG 1.4.11) + liseré clair pour rester visible sur fond sombre. */
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 2px var(--bg); border-radius: 2px; }
 img, svg { max-width: 100%; height: auto; }
 
 .skip-link { position: absolute; left: .5rem; top: -4rem; background: var(--primary); color: var(--primary-text); padding: .6rem 1rem; border-radius: var(--radius); z-index: 100; }

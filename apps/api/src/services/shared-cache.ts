@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { SeriesMemoryStore } from '@manga/series-memory';
+import { NO_SERIES_MEMORY_VERSION } from '@manga/shared';
 import type { Bubble } from '@manga/shared';
 
 /**
@@ -104,12 +105,16 @@ export interface SharedCache {
 
 export const imageHash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
-/** Empreinte de la mémoire d'une série : change dès qu'un personnage, un terme ou une expression change. */
+/**
+ * Empreinte de la mémoire d'une série : change dès qu'un personnage, un terme ou une expression change, et aussi
+ * quand `NO_SERIES_MEMORY_VERSION` change (version de pipeline : prompt, modèle, format), ce qui invalide les
+ * caches clients avec ou sans série.
+ */
 export async function memoryVersion(memory: SeriesMemoryStore, seriesId: string): Promise<string> {
   const [characters, glossary, expressions] = await Promise.all([
     memory.listCharacters(seriesId),
     memory.listGlossary(seriesId),
     memory.listExpressions(seriesId),
   ]);
-  return createHash('sha256').update(JSON.stringify({ characters, glossary, expressions })).digest('hex');
+  return createHash('sha256').update(JSON.stringify({ pipeline: NO_SERIES_MEMORY_VERSION, characters, glossary, expressions })).digest('hex');
 }
