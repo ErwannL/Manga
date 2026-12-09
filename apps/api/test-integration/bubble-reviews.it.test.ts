@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { expect, it } from 'vitest';
@@ -106,4 +107,48 @@ it('RGPD : le relecteur supprimé est mis à NULL (revue conservée) ; la suppre
 
   await store.workflow.deleteForSeries(seriesId);
   expect(await store.bubbleReviews.list(page.id)).toEqual([]);
+});
+
+it('revue atomique : une mise à jour concurrente du texte ne laisse jamais une revue de l\'ancien texte', async () => {
+  const store = getStore();
+  const owner = await newUser(store, 'o@example.com');
+  const { seriesId, page } = await seedPage(store, owner.id, 2);
+  const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
+  const review = { workPageId: page.id, bubbleIndex: 0, status: 'validated' as const, textHash: sha('t0'), reviewerId: owner.id, updatedAt: new Date() };
+
+  // Cas 1 : le texte a changé en base avant la revue -> refus, rien d'écrit.
+  const edited = await store.workflow.commit({
+    seriesId, chapterId: 'c1', pageIndex: 0, expectedStatus: 'in_review', status: 'in_review',
+    bubbles: [{ sourceText: 's0', translatedText: 'nouveau' }, { sourceText: 's1', translatedText: 't1' }],
+    authorId: owner.id, events: [], now: new Date(),
+  });
+  expect(edited).not.toBeNull();
+  expect(await store.bubbleReviews.upsertIfCurrent(review, sha)).toBe('stale');
+  expect(await store.bubbleReviews.list(page.id)).toEqual([]);
+
+  // Cas 2 : vraie course. Une transaction tient le verrou de la page et change le texte ; la revue (empreinte du texte
+  // courant au moment de la lecture) démarre pendant ce temps, doit attendre le verrou, puis être refusée.
+  const result = await withClient(async (c) => {
+    await c.query('BEGIN');
+    await c.query('SELECT 1 FROM work_pages WHERE id = $1 FOR UPDATE', [page.id]);
+    let settled = false;
+    const pending = store.bubbleReviews.upsertIfCurrent({ ...review, textHash: sha('nouveau') }, sha).then((r) => {
+      settled = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(settled).toBe(false); // bloquée par le verrou de la page : aucune lecture périmée
+    await c.query('UPDATE work_pages SET bubbles = $2::jsonb, version = version + 1 WHERE id = $1', [
+      page.id,
+      JSON.stringify([{ sourceText: 's0', translatedText: 'encore' }, { sourceText: 's1', translatedText: 't1' }]),
+    ]);
+    await c.query('COMMIT');
+    return pending;
+  });
+  expect(result).toBe('stale');
+  expect(await store.bubbleReviews.list(page.id)).toEqual([]);
+
+  // Cas 3 : texte courant -> enregistrée ; bulle inexistante -> 'no_bubble'.
+  expect(await store.bubbleReviews.upsertIfCurrent({ ...review, textHash: sha('encore') }, sha)).toMatchObject({ bubbleIndex: 0, status: 'validated' });
+  expect(await store.bubbleReviews.upsertIfCurrent({ ...review, bubbleIndex: 9 }, sha)).toBe('no_bubble');
 });

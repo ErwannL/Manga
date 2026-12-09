@@ -50,6 +50,8 @@ const envSchema = z
     /** Garde-fou de coût : côté long maximal (px) d'une image acceptée ; au-delà, 413 IMAGE_TOO_LARGE. */
     MAX_IMAGE_LONG_SIDE_PX: z.coerce.number().int().min(256).max(65_535).default(4096),
     SERIES_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
+    /** Écritures de revue par bulle (PUT/DELETE review) : requêtes par minute et par utilisateur. */
+    REVIEW_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
     TERMS_VERSION: z.string().min(1).default('2026-12'),
     STRIPE_SECRET_KEY: z
       .string()
@@ -149,6 +151,7 @@ export interface AppConfig {
   models: ModelRouting;
   /** Requêtes par minute et par IP sur les routes /series. */
   seriesRateLimitMax: number;
+  reviewRateLimitMax: number;
   extensionOrigins: string[];
   /** Origines du site vitrine (fetch avec cookies) : CORS avec credentials. */
   siteOrigins: string[];
@@ -201,6 +204,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     maxImageLongSidePx: e.MAX_IMAGE_LONG_SIDE_PX,
     models,
     seriesRateLimitMax: e.SERIES_RATE_LIMIT_MAX,
+    reviewRateLimitMax: e.REVIEW_RATE_LIMIT_MAX,
     extensionOrigins: e.EXTENSION_ORIGINS,
     siteOrigins: e.SITE_ORIGINS,
     stripe:

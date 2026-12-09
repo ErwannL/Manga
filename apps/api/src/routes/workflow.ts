@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import {
@@ -119,6 +119,18 @@ export function registerWorkflowRoutes(app: FastifyInstance): void {
   };
   // Invitation par email : plus strict (énumération de comptes).
   const inviteOpts = { preHandler: app.requireAuth, config: { rateLimit: { max: 20, timeWindow: 60_000 } } };
+  // Écritures de revue : plus strict, par utilisateur (clé = session ou jeton ; IP à défaut, car l'utilisateur n'est résolu qu'au preHandler).
+  const reviewOpts = {
+    preHandler: app.requireAuth,
+    config: {
+      rateLimit: {
+        max: app.appConfig.reviewRateLimitMax,
+        timeWindow: 60_000,
+        keyGenerator: (request: FastifyRequest): string =>
+          `review:${request.cookies?.sid ?? request.headers.authorization ?? request.ip}`,
+      },
+    },
+  };
   const store = app.store;
 
   const userIdOf = (request: { user: { id: string } | null }): string => {
@@ -326,25 +338,28 @@ export function registerWorkflowRoutes(app: FastifyInstance): void {
     return { role, reviews: reviews.filter((r) => r.bubbleIndex < page.bubbles.length).map((r) => toBubbleReviewDto(r, page)) };
   });
 
-  app.put('/work-pages/:id/bubbles/:index/review', opts, async (request) => {
+  app.put('/work-pages/:id/bubbles/:index/review', reviewOpts, async (request) => {
     const { userId, role, page } = await pageAccess(request);
     if (!canReviewBubbles(role)) throw forbidden('Seuls le propriétaire et le correcteur peuvent relire une bulle');
     const { index } = parseOr404(reviewParams, request.params);
     const input = putBubbleReviewInputSchema.parse(request.body);
     const bubble = page.bubbles[index];
     if (!bubble) throw new AppError(400, 'INVALID_BUBBLE', 'Bulle inexistante');
-    // La revue porte sur le texte enregistré sur le serveur : un texte différent a changé depuis la lecture.
-    if (hashBubbleText(bubble.translatedText) !== input.textHash) {
-      throw new AppError(409, 'STALE_BUBBLE', 'Le texte de la bulle a changé : rechargez la page avant de la relire');
-    }
-    const record = await store.bubbleReviews.upsert({
-      workPageId: page.id, bubbleIndex: index, status: input.status, textHash: input.textHash, reviewerId: userId, updatedAt: new Date(),
-    });
+    // Contrôle rapide hors transaction (page lue plus haut) ; le contrôle faisant foi est refait atomiquement dans le dépôt.
+    const stale = (): AppError => new AppError(409, 'STALE_BUBBLE', 'Le texte de la bulle a changé : rechargez la page avant de la relire');
+    if (hashBubbleText(bubble.translatedText) !== input.textHash) throw stale();
+    const result = await store.bubbleReviews.upsertIfCurrent(
+      { workPageId: page.id, bubbleIndex: index, status: input.status, textHash: input.textHash, reviewerId: userId, updatedAt: new Date() },
+      hashBubbleText,
+    );
+    if (result === 'stale') throw stale();
+    if (result === 'no_bubble') throw new AppError(400, 'INVALID_BUBBLE', 'Bulle inexistante');
+    const record = result;
     return { role, review: toBubbleReviewDto(record, page) };
   });
 
   // Retire la revue d'une bulle (annuler une validation) ; idempotent.
-  app.delete('/work-pages/:id/bubbles/:index/review', opts, async (request, reply) => {
+  app.delete('/work-pages/:id/bubbles/:index/review', reviewOpts, async (request, reply) => {
     const { role, page } = await pageAccess(request);
     if (!canReviewBubbles(role)) throw forbidden('Seuls le propriétaire et le correcteur peuvent relire une bulle');
     const { index } = parseOr404(reviewParams, request.params);
