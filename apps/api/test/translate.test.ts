@@ -424,7 +424,7 @@ describe('POST /pages/translate : garde-fou de taille (carte 268)', () => {
     expect((await postTranslate(app, cookie, { image: png(1600, 2400) })).statusCode).toBe(200);
     expect((await postTranslate(app, cookie, { image: png(1000, 2401) })).statusCode).toBe(413);
     const def = await makeApp();
-    const { cookie: c2 } = await register(def);
+    const { cookie: c2 } = await register(def, 'plafond-defaut@example.com');
     expect((await postTranslate(def, c2, { image: png(1045, 1568) })).statusCode).toBe(200);
     expect((await postTranslate(def, c2, { image: png(800, 4097) })).statusCode).toBe(413);
   });
