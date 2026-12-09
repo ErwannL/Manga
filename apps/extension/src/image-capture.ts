@@ -1,6 +1,7 @@
 import { IMAGE_MIME_TYPES, MAX_IMAGE_BYTES } from '@manga/shared';
 import type { ImageMimeType } from '@manga/shared';
 import type { FetchImageReply } from './messages.js';
+import { I18nError } from '@manga/client-core';
 
 export interface CapturedImage {
   mimeType: ImageMimeType;
@@ -16,7 +17,7 @@ export function blobToBase64(blob: Blob): Promise<string> {
       const url = String(reader.result);
       resolve(url.slice(url.indexOf(',') + 1));
     };
-    reader.onerror = () => reject(new Error('Lecture de l’image impossible'));
+    reader.onerror = () => reject(new I18nError('err.readImage'));
     reader.readAsDataURL(blob);
   });
 }
@@ -39,7 +40,7 @@ async function encodeCanvas(source: CanvasImageSource, width: number, height: nu
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas indisponible');
+    if (!ctx) throw new I18nError('err.canvas');
     ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
     // Peut lever SecurityError si l'image « salit » le canvas (CORS) : géré par l'appelant.
     const png = await toBlob(canvas, 'image/png');
@@ -48,7 +49,7 @@ async function encodeCanvas(source: CanvasImageSource, width: number, height: nu
     if (jpeg && jpeg.size <= MAX_IMAGE_BYTES) return jpeg;
     scale *= 0.7;
   }
-  throw new Error('Image trop volumineuse (max 8 Mo)');
+  throw new I18nError('err.imageTooBig');
 }
 
 async function fetchBlobDirect(src: string): Promise<Blob | undefined> {
@@ -90,7 +91,7 @@ async function fromElement(img: HTMLImageElement): Promise<CapturedImage | undef
  */
 export async function captureImage(img: HTMLImageElement): Promise<CapturedImage> {
   const src = img.currentSrc || img.src;
-  if (!src) throw new Error('Image sans source');
+  if (!src) throw new I18nError('err.imageNoSource');
 
   const direct = await fetchBlobDirect(src);
   if (direct) {
@@ -104,5 +105,5 @@ export async function captureImage(img: HTMLImageElement): Promise<CapturedImage
   if (viaCanvas) return viaCanvas;
   const viaBackground = await fetchBlobViaBackground(src);
   if (viaBackground) return fromBlob(viaBackground);
-  throw new Error("Impossible de lire cette image (accès refusé par le site)");
+  throw new I18nError('err.imageForbidden');
 }

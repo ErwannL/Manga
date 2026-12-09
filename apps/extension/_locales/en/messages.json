@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "__PRODUCT_NAME__ - page translation",
+    "description": "Extension name (store and extensions page)."
+  },
+  "extDescription": {
+    "message": "Translates a manga image or page you have the right to read, shown as an overlay on the page.",
+    "description": "Short extension description (132 characters maximum)."
+  },
+  "extActionTitle": {
+    "message": "__PRODUCT_NAME__ - translation",
+    "description": "Toolbar button tooltip."
+  }
+}

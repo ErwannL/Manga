@@ -159,7 +159,9 @@ test.beforeAll(async () => {
     headless: true,
     // Captures de la refonte du workflow (WORKFLOW_SHOT_DIR) : rendu net à deviceScaleFactor 2.
     ...(process.env['WORKFLOW_SHOT_DIR'] ? { deviceScaleFactor: 2, viewport: { width: 1440, height: 900 } } : {}),
-    args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+    // Langue du navigateur : français, pour que le réglage « Langue de l'interface » en `auto` donne l'interface française.
+    locale: 'fr-FR',
+    args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`, '--lang=fr-FR'],
   });
   sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
   extensionId = new URL(sw.url()).host;

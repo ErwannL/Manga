@@ -1,8 +1,8 @@
 import { bubbleSchema } from '@manga/shared';
 import { z } from 'zod';
-import { ApiClient, ApiError } from '@manga/client-core';
+import { ApiClient, ApiError, errorText } from '@manga/client-core';
 import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateMessage, TranslateReply } from './messages.js';
-import { getEmail, getSettings, getToken } from './settings.js';
+import { getEmail, getSettings, getToken, getTranslator } from './settings.js';
 import { translateWithCache } from './cached-translate.js';
 import { MEMORY_VERSION_TTL_MS, MemoryVersionTracker, chromeMemoryVersionStorage } from './memory-version.js';
 import { TranslationCache } from './translation-cache.js';
@@ -10,10 +10,18 @@ import { TranslationCache } from './translation-cache.js';
 const MENU_ID = 'manga-translate-image';
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create(
-    { id: MENU_ID, title: 'Traduire cette image', contexts: ['image'] },
-    () => void chrome.runtime.lastError, // ignore « id déjà existant » lors d'une mise à jour
+  void getTranslator().then((tr) =>
+    chrome.contextMenus.create(
+      { id: MENU_ID, title: tr.t('bg.menu.translateImage'), contexts: ['image'] },
+      () => void chrome.runtime.lastError, // ignore « id déjà existant » lors d'une mise à jour
+    ),
   );
+});
+
+// Le titre du menu suit le réglage « Langue de l'interface ».
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !('uiLang' in changes)) return;
+  void getTranslator().then((tr) => chrome.contextMenus.update(MENU_ID, { title: tr.t('bg.menu.translateImage') }, () => void chrome.runtime.lastError));
 });
 
 async function ensureContentScript(tabId: number, frameId = 0): Promise<void> {
@@ -43,7 +51,8 @@ const memoryVersions = new MemoryVersionTracker({
 
 async function translate(msg: TranslateMessage): Promise<TranslateReply> {
   const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
-  if (!token) return { ok: false, code: 'NOT_LOGGED_IN', message: "Connectez-vous depuis la popup de l'extension" };
+  const tr = await getTranslator();
+  if (!token) return { ok: false, code: 'NOT_LOGGED_IN', message: tr.t('bg.notLoggedIn') };
   try {
     const out = await translateWithCache({
       client: new ApiClient({ baseUrl: settings.apiUrl, token }),
@@ -60,8 +69,8 @@ async function translate(msg: TranslateMessage): Promise<TranslateReply> {
     });
     return { ok: true, cached: out.cached, result: out.result };
   } catch (e) {
-    if (e instanceof ApiError) return { ok: false, code: e.code, message: e.message };
-    return { ok: false, code: 'UNKNOWN', message: 'Erreur inattendue' };
+    if (e instanceof ApiError) return { ok: false, code: e.code, message: errorText(e, tr) };
+    return { ok: false, code: 'UNKNOWN', message: tr.t('err.unexpected') };
   }
 }
 
@@ -73,15 +82,16 @@ const toBase64 = (bytes: Uint8Array): string => {
 
 /** Repli quand le content script ne peut pas lire l'image (CORS) : le service worker la télécharge. */
 async function fetchImage(url: string): Promise<FetchImageReply> {
+  const tr = await getTranslator();
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return { ok: false, message: 'Schéma non supporté' };
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return { ok: false, message: tr.t('bg.unsupportedScheme') };
     const res = await fetch(url, { credentials: 'omit' });
-    if (!res.ok) return { ok: false, message: `Téléchargement impossible (${res.status})` };
+    if (!res.ok) return { ok: false, message: tr.t('bg.downloadFailedStatus', { status: res.status }) };
     const buf = new Uint8Array(await res.arrayBuffer());
     return { ok: true, mimeType: (res.headers.get('content-type') ?? '').split(';')[0]?.trim() ?? '', data: toBase64(buf) };
   } catch {
-    return { ok: false, message: "Téléchargement de l'image impossible" };
+    return { ok: false, message: tr.t('bg.downloadFailed') };
   }
 }
 
@@ -89,10 +99,11 @@ const openEditorSchema = z.object({ imageUrl: z.string().min(1).max(8192), bubbl
 
 /** Mode éditeur : les données transitent par chrome.storage.session, l'éditeur est une page de l'extension. */
 async function openEditor(raw: unknown): Promise<SimpleReply> {
+  const tr = await getTranslator();
   const parsed = openEditorSchema.safeParse(raw);
-  if (!parsed.success) return { ok: false, message: 'Données invalides' };
+  if (!parsed.success) return { ok: false, message: tr.t('bg.invalidData') };
   const { imageUrl } = parsed.data;
-  if (!/^(https?|data):/i.test(imageUrl)) return { ok: false, message: 'Image non supportée dans le mode éditeur' };
+  if (!/^(https?|data):/i.test(imageUrl)) return { ok: false, message: tr.t('bg.unsupportedEditorImage') };
   const id = crypto.randomUUID();
   await chrome.storage.session.set({ [`editor:${id}`]: parsed.data });
   await chrome.tabs.create({ url: chrome.runtime.getURL(`editor.html?id=${id}`) });
@@ -110,7 +121,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: un
       sendToContent(msg.tabId, { type: 'start-selection' })
         .then(() => sendResponse({ ok: true } satisfies SimpleReply))
         .catch(() =>
-          sendResponse({ ok: false, message: 'Impossible de démarrer la sélection sur cette page' } satisfies SimpleReply),
+          void getTranslator().then((tr) =>
+            sendResponse({ ok: false, message: tr.t('bg.cannotStartSelection') } satisfies SimpleReply),
+          ),
         );
       return true;
     }
@@ -127,7 +140,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: un
       if (!sender.tab || fromExtensionPage) return false;
       void openEditor(msg)
         .then(sendResponse)
-        .catch(() => sendResponse({ ok: false, message: "Impossible d'ouvrir l'éditeur" } satisfies SimpleReply));
+        .catch(() =>
+          void getTranslator().then((tr) => sendResponse({ ok: false, message: tr.t('bg.cannotOpenEditor') } satisfies SimpleReply)),
+        );
       return true;
     default:
       return false;

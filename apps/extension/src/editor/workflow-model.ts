@@ -1,25 +1,13 @@
 import { availableActions, canEditBubbles } from '@manga/shared';
 import type { HistoryEvent, PageAction, PageStatus, SeriesRole, WorkPage } from '@manga/shared';
+import { frTranslator } from '@manga/client-core';
+import type { AppTranslator } from '@manga/client-core';
 import { z } from 'zod';
 
-export const STATUS_LABELS: Record<PageStatus, string> = {
-  draft: 'Brouillon',
-  in_review: 'En relecture',
-  changes_requested: 'Changements demandés',
-  approved: 'Approuvée',
-};
-
-export const ROLE_LABELS: Record<SeriesRole, string> = {
-  owner: 'Propriétaire',
-  translator: 'Traducteur',
-  proofreader: 'Correcteur',
-};
-
-export const ACTION_LABELS: Record<PageAction, string> = {
-  submit: 'Soumettre en relecture',
-  request_changes: 'Demander des changements',
-  approve: 'Approuver',
-};
+/** Libellés (dans la langue de l'interface) du statut d'une page, du rôle de l'utilisateur et des actions du workflow. */
+export const statusLabel = (status: PageStatus, tr: AppTranslator = frTranslator): string => tr.t(`wf.status.${status}`);
+export const roleLabel = (role: SeriesRole, tr: AppTranslator = frTranslator): string => tr.t(`wf.role.${role}`);
+export const actionLabel = (action: PageAction, tr: AppTranslator = frTranslator): string => tr.t(`wf.action.${action}`);
 
 export interface WorkflowView {
   /** « Statut : … · Votre rôle : … » ou message d'absence de traduction. */
@@ -32,18 +20,18 @@ export interface WorkflowView {
 }
 
 /** Ce que l'interface propose selon le rôle et le statut ; le serveur reste l'autorité (il revérifie tout). */
-export function workflowView(role: SeriesRole, page: Pick<WorkPage, 'status'> | undefined): WorkflowView {
-  const roleLabel = ROLE_LABELS[role];
+export function workflowView(role: SeriesRole, page: Pick<WorkPage, 'status'> | undefined, tr: AppTranslator = frTranslator): WorkflowView {
+  const roleName = roleLabel(role, tr);
   if (!page) {
     return {
-      summary: `Aucune traduction enregistrée pour cette page · Votre rôle : ${roleLabel}`,
+      summary: tr.t('wf.summary.noPage', { role: roleName }),
       canSave: role !== 'proofreader',
       canLoad: false,
       actions: [],
     };
   }
   return {
-    summary: `Statut : ${STATUS_LABELS[page.status]} · Votre rôle : ${roleLabel}`,
+    summary: tr.t('wf.summary.page', { status: statusLabel(page.status, tr), role: roleName }),
     canSave: canEditBubbles(role, page.status),
     canLoad: true,
     actions: availableActions(role, page.status),
@@ -54,16 +42,17 @@ export function workflowView(role: SeriesRole, page: Pick<WorkPage, 'status'> | 
 export const formatEventDate = (iso: string): string => iso.slice(0, 16).replace('T', ' ');
 
 /** Ligne lisible d'un événement d'historique (texte brut : l'affichage passe par textContent). */
-export function describeEvent(e: HistoryEvent): string {
+export function describeEvent(e: HistoryEvent, tr: AppTranslator = frTranslator): string {
   const who = e.authorLabel;
-  const quote = (t: string | null): string => (t === null ? '∅' : `« ${t} »`);
+  const quote = (t: string | null): string => (t === null ? '∅' : tr.t('wf.quote', { text: t }));
   const date = formatEventDate(e.createdAt);
   let what: string;
-  if (e.type === 'bubble_edit') what = `bulle ${(e.bubbleIndex ?? 0) + 1} : ${quote(e.before)} → ${quote(e.after)}`;
+  if (e.type === 'bubble_edit') what = tr.t('wf.event.edit', { n: (e.bubbleIndex ?? 0) + 1, before: quote(e.before), after: quote(e.after) });
   else if (e.type === 'transition') {
-    const from = e.fromStatus ? STATUS_LABELS[e.fromStatus] : '∅';
-    what = `${from} → ${e.toStatus ? STATUS_LABELS[e.toStatus] : '∅'}${e.comment ? ` — ${e.comment}` : ''}`;
-  } else what = `commentaire${e.bubbleIndex !== null ? ` (bulle ${e.bubbleIndex + 1})` : ''} : ${e.comment ?? ''}`;
+    const from = e.fromStatus ? statusLabel(e.fromStatus, tr) : '∅';
+    const to = e.toStatus ? statusLabel(e.toStatus, tr) : '∅';
+    what = e.comment ? tr.t('wf.event.transitionComment', { from, to, comment: e.comment }) : tr.t('wf.event.transition', { from, to });
+  } else what = e.bubbleIndex !== null ? tr.t('wf.event.commentBubble', { n: e.bubbleIndex + 1, comment: e.comment ?? '' }) : tr.t('wf.event.comment', { comment: e.comment ?? '' });
   return `${date} · ${who} · ${what}`;
 }
 
@@ -86,18 +75,20 @@ export interface TimelineEntry {
   meta: string;
 }
 
-export function timelineEntry(e: HistoryEvent): TimelineEntry {
+export function timelineEntry(e: HistoryEvent, tr: AppTranslator = frTranslator): TimelineEntry {
   // Le serveur peut déjà étiqueter l'auteur par son rôle (« Correcteur ») : on ne le répète pas.
-  const roleLabel = ROLE_LABELS[e.authorRole];
-  const meta = [e.authorLabel, ...(e.authorLabel === roleLabel ? [] : [roleLabel]), formatEventDate(e.createdAt)].join(' · ');
-  const bubble = e.bubbleIndex === null ? '' : ` de la bulle ${e.bubbleIndex + 1}`;
+  const authorRole = roleLabel(e.authorRole, tr);
+  const meta = [e.authorLabel, ...(e.authorLabel === authorRole ? [] : [authorRole]), formatEventDate(e.createdAt)].join(' · ');
+  const bubbleN = e.bubbleIndex === null ? undefined : e.bubbleIndex + 1;
   if (e.type === 'bubble_edit') {
-    return { type: e.type, title: `Texte modifié${bubble}`, edit: { before: e.before ?? '', after: e.after ?? '' }, detail: undefined, meta };
+    const title = bubbleN === undefined ? tr.t('wf.timeline.edit') : tr.t('wf.timeline.editBubble', { n: bubbleN });
+    return { type: e.type, title, edit: { before: e.before ?? '', after: e.after ?? '' }, detail: undefined, meta };
   }
   if (e.type === 'transition') {
-    const from = e.fromStatus ? STATUS_LABELS[e.fromStatus] : '∅';
-    const to = e.toStatus ? STATUS_LABELS[e.toStatus] : '∅';
-    return { type: e.type, title: `${from} → ${to}`, edit: undefined, detail: e.comment ?? undefined, meta };
+    const from = e.fromStatus ? statusLabel(e.fromStatus, tr) : '∅';
+    const to = e.toStatus ? statusLabel(e.toStatus, tr) : '∅';
+    return { type: e.type, title: tr.t('wf.event.transition', { from, to }), edit: undefined, detail: e.comment ?? undefined, meta };
   }
-  return { type: e.type, title: `Commentaire${bubble}`, edit: undefined, detail: e.comment ?? undefined, meta };
+  const title = bubbleN === undefined ? tr.t('wf.timeline.comment') : tr.t('wf.timeline.commentBubble', { n: bubbleN });
+  return { type: e.type, title, edit: undefined, detail: e.comment ?? undefined, meta };
 }

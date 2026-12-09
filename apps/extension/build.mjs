@@ -36,6 +36,14 @@ const baseManifest = JSON.parse(readFileSync(`${root}manifest.json`, 'utf8'));
 writeFileSync(`${dist}/manifest.json`, `${JSON.stringify(applyProductName(buildManifest(baseManifest, apiOrigin), PRODUCT_NAME), null, 2)}\n`);
 const copyHtml = (from, to) => writeFileSync(to, applyProductNameText(readFileSync(from, 'utf8'), PRODUCT_NAME));
 copyHtml(`${root}src/popup/popup.html`, `${dist}/popup.html`);
+// Nom et description du manifest : `_locales/<langue>/messages.json` (__MSG_…__), langue par défaut `fr`.
+for (const locale of ['fr', 'en']) {
+  mkdirSync(`${dist}/_locales/${locale}`, { recursive: true });
+  writeFileSync(
+    `${dist}/_locales/${locale}/messages.json`,
+    applyProductNameText(readFileSync(`${root}_locales/${locale}/messages.json`, 'utf8'), PRODUCT_NAME),
+  );
+}
 cpSync(`${root}src/theme.css`, `${dist}/theme.css`);
 cpSync(`${root}src/popup/popup.css`, `${dist}/popup.css`);
 // Fontes OFL et leurs licences, aussi livrées en clair dans le paquet (redistribution conforme à l'OFL).
