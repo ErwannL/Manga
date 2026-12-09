@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { en, fr } from '../src/i18n';
 
 const src = fileURLToPath(new URL('../src/', import.meta.url));
 const read = (p: string): string => readFileSync(join(src, p), 'utf8');
@@ -57,7 +58,10 @@ describe('direction artistique « fan / otaku » : héroïne, mascotte et décor
     expect(heroine).toMatch(/pinceau-stylo/);
     // La bulle passe du japonais au français.
     expect(heroine).toContain('こんにちは');
-    expect(heroine).toContain('Bonjour !');
+    // …et le texte de la bulle vient du dictionnaire (français « Bonjour ! », anglais « Hello! »).
+    expect(heroine).toContain("heroine.hello");
+    expect(fr['heroine.hello']).toBe('Bonjour !');
+    expect(en['heroine.hello']).toBe('Hello!');
     // Une jeune femme adulte, vêtue : veste haori sumi à doublure vermillon sur kimono.
     expect(heroine).toMatch(/haori/);
     expect(heroineParts[1]).toMatch(/wink/);
@@ -116,7 +120,7 @@ describe('direction artistique « fan / otaku » : héroïne, mascotte et décor
   });
 
   it('l’accueil place tout son texte sur des cases ou des bandeaux pleins, jamais sur le ciel ni sur une illustration', () => {
-    const home = read('pages/index.astro');
+    const home = read('views/Home.astro');
     const hero = home.slice(home.indexOf('class="hero-sky"'), home.indexOf('<!-- ═══ Trois cases'));
     const firstText = hero.search(/<(h1|h2|p)\b/);
     expect(firstText).toBeGreaterThan(hero.indexOf('class="slant-in"'));

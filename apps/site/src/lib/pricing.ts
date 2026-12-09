@@ -1,8 +1,10 @@
 import { CREDIT_PACKS, PLANS, PLAN_IDS } from '@manga/shared';
 import type { CreditPack, PlanConfig, PlanId } from '@manga/shared';
+import { fr, formatNumber, siteTranslator } from '../i18n';
+import type { Lang } from '../i18n';
 
-/** Aucun prix n'est fixé à ce stade : tout est affiché comme « à venir ». */
-export const PRICE_PLACEHOLDER = 'Prix à venir';
+/** Aucun prix n'est fixé à ce stade : tout est affiché comme « à venir » (version française ; voir `pricing.placeholder`). */
+export const PRICE_PLACEHOLDER = fr['pricing.placeholder'];
 
 export interface PlanView {
   id: PlanId;
@@ -20,33 +22,31 @@ export interface PackView {
   price: string;
 }
 
-const PLAN_NOTES: Record<PlanId, string> = {
-  free: 'Pour essayer l’outil sur vos propres contenus.',
-  monthly: 'Sans engagement, résiliable à tout moment.',
-  annual: 'Engagement sur douze mois.',
-};
+/** « 1 000 pages » / « 1,000 pages » : nombre et pluriel selon la langue. */
+const formatPages = (n: number, lang: Lang): string => siteTranslator(lang).tn('pages.count', n, { n: formatNumber(n, lang) });
 
-const formatPages = (n: number): string => `${n.toLocaleString('fr-FR')} page${n > 1 ? 's' : ''}`;
-
-export function buildPlanViews(plans: Readonly<Record<PlanId, PlanConfig>> = PLANS): PlanView[] {
+export function buildPlanViews(plans: Readonly<Record<PlanId, PlanConfig>> = PLANS, lang: Lang = 'fr'): PlanView[] {
+  const t = siteTranslator(lang);
   return PLAN_IDS.map((id) => {
     const plan = plans[id];
     return {
       id,
-      label: plan.label,
-      quota: `${formatPages(plan.pagesPerPeriod)} par mois`,
-      price: PRICE_PLACEHOLDER,
-      note: PLAN_NOTES[id],
+      // Français : libellé de @manga/shared (source unique des plans) ; anglais : traduction du site.
+      label: lang === 'fr' ? plan.label : t.t(`plan.${id}`),
+      quota: t.t('plan.perMonth', { pages: formatPages(plan.pagesPerPeriod, lang) }),
+      price: t.t('pricing.placeholder'),
+      note: t.t(`plan.note.${id}`),
     };
   });
 }
 
-export function buildPackViews(packs: readonly CreditPack[] = CREDIT_PACKS): PackView[] {
+export function buildPackViews(packs: readonly CreditPack[] = CREDIT_PACKS, lang: Lang = 'fr'): PackView[] {
+  const t = siteTranslator(lang);
   return packs.map((pack) => ({
     id: pack.id,
-    label: pack.label,
+    label: lang === 'fr' ? pack.label : t.t('pack.label', { n: formatNumber(pack.pages, lang) }),
     pages: pack.pages,
-    quota: `${formatPages(pack.pages)} supplémentaires, sans expiration mensuelle`,
-    price: PRICE_PLACEHOLDER,
+    quota: t.t('pack.quota', { pages: formatPages(pack.pages, lang) }),
+    price: t.t('pricing.placeholder'),
   }));
 }

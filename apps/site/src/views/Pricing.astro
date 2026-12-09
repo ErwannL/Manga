@@ -1,0 +1,63 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import { LANGUAGE_MESSAGES } from '@manga/shared';
+import { buildPackViews, buildPlanViews } from '../lib/pricing';
+import { formatNumber, siteTranslator } from '../i18n';
+import type { Lang } from '../i18n';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = siteTranslator(lang);
+const plans = buildPlanViews(undefined, lang);
+const packs = buildPackViews(undefined, lang);
+---
+
+<Base lang={lang} route="pricing" title={t.t('pricing.title')} description={t.t('pricing.desc')}>
+  <PageHead kicker={t.t('pricing.title')} title={t.t('pricing.headline')} jp="判子" heroine="peace">
+    {t.t('pricing.lead')}
+  </PageHead>
+
+  <p data-testid="language-quality">{LANGUAGE_MESSAGES[lang].qualityStatement} {t.t('pricing.langNote')}</p>
+
+  <h2 class="section-title">{t.t('pricing.plans')}</h2>
+  <div class="tickets" data-testid="plans">
+    {
+      plans.map((plan, i) => (
+        <article class="ticket" data-plan={plan.id}>
+          <p class="no">{t.t('pricing.ticket', { n: String(i + 1).padStart(2, '0') })}</p>
+          <h3>{plan.label}</h3>
+          <div class="cut" aria-hidden="true" />
+          <p class="quota">{plan.quota}</p>
+          <p class="note">{plan.note}</p>
+          <p class="price-stamp">{plan.price}</p>
+        </article>
+      ))
+    }
+  </div>
+
+  <h2 class="section-title">{t.t('pricing.packs')}</h2>
+  <p>{t.t('pricing.packsLead')}</p>
+  <div class="seals" data-testid="packs" style="margin-top:2rem">
+    {
+      packs.map((pack) => (
+        <div class="seal-wrap">
+          <article class="seal" data-pack={pack.id}>
+            <span class="n">{formatNumber(pack.pages, lang)}</span>
+            <span class="u">{t.t('pricing.pagesUnit')}</span>
+            <span class="l">{pack.label}</span>
+            <span class="p">{pack.price}</span>
+          </article>
+          <p>{pack.quota}</p>
+        </div>
+      ))
+    }
+  </div>
+
+  <div class="notice" role="note" style="margin-top:3.5rem">
+    <strong>{t.t('pricing.noLifetime.strong')}</strong>
+    {' '}{t.t('pricing.noLifetime.rest')}
+  </div>
+</Base>

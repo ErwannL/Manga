@@ -34,5 +34,7 @@ createServer((req, res) => {
       return;
     }
   }
-  res.writeHead(404, { ...extraHeaders(path), 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(join(root, '404.html')));
+  // Page 404 de la langue de l'adresse demandée (/en/… → en/404/), comme le ferait un hébergeur qui le permet.
+  const notFound = path.startsWith('/en/') && existsSync(join(root, 'en', '404', 'index.html')) ? join(root, 'en', '404', 'index.html') : join(root, '404.html');
+  res.writeHead(404, { ...extraHeaders(path), 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(notFound));
 }).listen(port, '127.0.0.1');

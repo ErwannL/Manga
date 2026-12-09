@@ -1,7 +1,9 @@
 ---
 import '../styles/fonts.css';
 import '../styles/global.css';
-import { LEGAL_NAV, MAIN_NAV, SITE_NAME, isCurrent } from '../lib/nav';
+import { LEGAL_NAV, SITE_NAME, isCurrent, mainNav } from '../lib/nav';
+import { LANGS, ROUTES, siteTranslator } from '../i18n';
+import type { Lang, RouteKey } from '../i18n';
 
 interface Props {
   title: string;
@@ -9,15 +11,26 @@ interface Props {
   noindex?: boolean;
   /** Pleine largeur : la page gère elle-même ses sections (accueil). */
   wide?: boolean;
+  /** Langue de la page (français par défaut, anglais sous `/en/`). */
+  lang?: Lang;
+  /** Page publique qui existe dans les deux langues : sert au sélecteur de langue et aux balises hreflang. */
+  route?: RouteKey;
 }
-const { title, description, noindex = false, wide = false } = Astro.props;
+const { title, description, noindex = false, wide = false, lang = 'fr', route } = Astro.props;
+const t = siteTranslator(lang);
 const path = Astro.url.pathname;
-const fullTitle = path === '/' ? `${SITE_NAME} — ${title}` : `${title} — ${SITE_NAME}`;
+const fullTitle = route === 'home' ? `${SITE_NAME} — ${title}` : `${title} — ${SITE_NAME}`;
+const absolute = (p: string): string => (Astro.site ? new URL(p, Astro.site).toString() : p);
 const canonical = Astro.site ? new URL(path, Astro.site).toString() : undefined;
+const otherLang: Lang = lang === 'fr' ? 'en' : 'fr';
+/** Page équivalente dans l'autre langue ; sans équivalent (pages légales, paiement, 404), l'accueil de l'autre langue. */
+const switchHref = route ? ROUTES[route][otherLang] : ROUTES.home[otherLang];
+const nav = mainNav(lang);
+const ogLocale = (l: Lang): string => (l === 'fr' ? 'fr_FR' : 'en_US');
 ---
 
 <!doctype html>
-<html lang="fr">
+<html lang={lang}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -25,25 +38,28 @@ const canonical = Astro.site ? new URL(path, Astro.site).toString() : undefined;
     <meta name="description" content={description} />
     <meta name="robots" content={noindex ? 'noindex' : 'index,follow'} />
     {canonical && <link rel="canonical" href={canonical} />}
+    {route && LANGS.map((l) => <link rel="alternate" hreflang={l} href={absolute(ROUTES[route][l])} />)}
+    {route && <link rel="alternate" hreflang="x-default" href={absolute(ROUTES[route].fr)} />}
     <meta property="og:type" content="website" />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
-    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:locale" content={ogLocale(lang)} />
+    {route && <meta property="og:locale:alternate" content={ogLocale(otherLang)} />}
     <meta name="theme-color" content="#1b1230" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>
-    <a class="skip-link" href="#contenu">Aller au contenu</a>
+    <a class="skip-link" href="#contenu">{t.t('nav.skip')}</a>
     <header class="site">
       <div class="container">
-        <a class="brand" href="/">
+        <a class="brand" href={ROUTES.home[lang]}>
           <span class="stamp" aria-hidden="true">訳</span>
           <span class="brand-name">{SITE_NAME}</span>
         </a>
-        <nav class="main" aria-label="Navigation principale">
+        <nav class="main" aria-label={t.t('nav.main')}>
           <ul>
             {
-              MAIN_NAV.map((item) => (
+              nav.map((item) => (
                 <li>
                   <a href={item.href} aria-current={isCurrent(item.href, path) ? 'page' : undefined}>
                     {item.label}
@@ -53,7 +69,16 @@ const canonical = Astro.site ? new URL(path, Astro.site).toString() : undefined;
             }
           </ul>
         </nav>
-        <a class="btn small head-cta" href="/telechargement/">Installer l’extension</a>
+        <nav class="lang-switch" aria-label={t.t('lang.label')}>
+          <a
+            href={switchHref}
+            hreflang={t.t('lang.otherCode')}
+            lang={t.t('lang.otherCode')}
+            title={t.t('lang.switchTitle')}
+            data-lang-switch={otherLang}>{t.t('lang.switch')}</a
+          >
+        </nav>
+        <a class="btn small head-cta" href={ROUTES.download[lang]}>{t.t('nav.install')}</a>
       </div>
     </header>
     <main id="contenu" tabindex="-1">
@@ -73,23 +98,21 @@ const canonical = Astro.site ? new URL(path, Astro.site).toString() : undefined;
         <div class="foot-grid">
           <div>
             <p class="wordmark" aria-hidden="true">{SITE_NAME}<span>.</span></p>
-            <p>
-              {SITE_NAME} aide à traduire des contenus que vous avez le droit de traiter. Le service n’héberge ni ne diffuse aucune page ou
-              image. Aucun traceur ni cookie publicitaire sur ce site.
-            </p>
+            <p>{t.t('footer.about', { brand: SITE_NAME })}</p>
           </div>
-          <nav aria-label="Informations légales">
+          <nav aria-label={t.t('nav.legal')}>
             <ul>
               {
                 LEGAL_NAV.map((item) => (
                   <li>
-                    <a href={item.href} aria-current={isCurrent(item.href, path) ? 'page' : undefined}>
+                    <a href={item.href} lang="fr" aria-current={isCurrent(item.href, path) ? 'page' : undefined}>
                       {item.label}
                     </a>
                   </li>
                 ))
               }
             </ul>
+            {lang === 'en' && <p class="legal-note" data-testid="legal-note">{t.t('footer.legalNote')}</p>}
           </nav>
         </div>
       </div>

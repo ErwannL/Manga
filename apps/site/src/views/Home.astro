@@ -1,0 +1,324 @@
+---
+// Accueil, partagé par les deux langues : tout le texte vient du dictionnaire (`src/i18n`), la langue arrive en prop.
+import Base from '../layouts/Base.astro';
+import Lumi from '../components/Lumi.astro';
+import Heroine from '../components/Heroine.astro';
+import Petals from '../components/Petals.astro';
+import Scenery from '../components/Scenery.astro';
+import Icon from '../components/Icon.astro';
+import { LANGUAGE_MESSAGES, TARGET_LANGUAGES as LANGS } from '@manga/shared';
+import type { TargetLanguageInfo } from '@manga/shared';
+import { GLOSSARY, SEQUENCE, VOICE_SAMPLES, CHAPTER_COUNT } from '../lib/trial';
+import { SITE_NAME } from '../lib/nav';
+import { ROUTES, aroundSlot, richParts, siteTranslator } from '../i18n';
+import type { Lang } from '../i18n';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = siteTranslator(lang);
+const brand = SITE_NAME;
+
+const TARGET_LANGUAGES: readonly TargetLanguageInfo[] = LANGS;
+const recommended = TARGET_LANGUAGES.filter((l) => l.tier === 'recommended');
+const beta = TARGET_LANGUAGES.filter((l) => l.tier === 'beta');
+const total = TARGET_LANGUAGES.length;
+
+// Rognages (en pixels de la page d'origine, 600 × 900) autour de la bulle où apparaît le sabre.
+const crops = [
+  { src: '/atelier/ch1-p1.png', x: 230, y: 40, w: 340, h: 180 },
+  { src: '/atelier/ch2-p2.png', x: 34, y: 218, w: 332, h: 180 },
+  { src: '/atelier/ch3-p1.png', x: 34, y: 218, w: 332, h: 180 },
+] as const;
+const cropStyle = (c: (typeof crops)[number]): string => `--x:${c.x};--y:${c.y};--w:${c.w};--h:${c.h}`;
+const split = (text: string): string[] => text.split(GLOSSARY.expected);
+
+// « Une bulle, trois langues » : la bulle du chapitre 1. Le français est celui de l'essai ; l'anglais est une illustration écrite à la main (voir la légende).
+const first = SEQUENCE[0];
+const strip = { crop: crops[0], en: t.t('home.trio.enLine') };
+const [oathBefore, oathAfter] = aroundSlot(t.t('home.oath.p1'));
+const roleText = t.t('home.char.role', { term: GLOSSARY.expected });
+const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
+---
+
+<Base wide lang={lang} route="home" title={t.t('home.title')} description={t.t('home.desc')}>
+  <!-- ═══ Héros : ciel de nuit, héroïne, titre au pinceau ═══ -->
+  <div class="hero-sky">
+    <Scenery variant="night" />
+    <Petals />
+    <section class="wrap hero" aria-labelledby="titre">
+      <div class="hero-copy slant tilt-l">
+        <div class="slant-in">
+          <p class="kicker">{t.t('home.hero.kicker')}</p>
+          <h1 id="titre">{richParts(t.t('home.hero.title')).map((p) => (p.em ? <em>{p.text}</em> : p.text))}</h1>
+          <p class="lead">{t.t('home.hero.lead', { brand })}</p>
+          <div class="actions">
+            <a class="btn big" href={ROUTES.download[lang]}>{t.t('home.hero.download')}</a>
+            <a class="btn secondary big" href="#trois-langues">{t.t('home.hero.demo')}</a>
+          </div>
+          <p class="fine">{t.t('home.hero.fine', { count: CHAPTER_COUNT })}</p>
+        </div>
+      </div>
+
+      <div class="hero-stage">
+        <Heroine pose="hero" class="hero-heroine" lang={lang} />
+        <Lumi class="hero-lumi" pose="wave" />
+      </div>
+    </section>
+  </div>
+
+  <!-- ═══ Trois cases de travers : ce que fait l'outil ═══ -->
+  <section class="wrap feat-wrap" aria-labelledby="atouts">
+    <h2 id="atouts" class="sr-only">{t.t('home.atouts.title', { brand })}</h2>
+    <div class="feat-row">
+      <article class="slant tilt-l feat">
+        <div class="slant-in tone">
+          <Icon name="memory" />
+          <h3>{t.t('home.atout1.title')}</h3>
+          <p>{t.t('home.atout1.body')}</p>
+        </div>
+      </article>
+      <article class="slant tilt-r feat">
+        <div class="slant-in tone">
+          <Icon name="formats" />
+          <h3>{t.t('home.atout2.title')}</h3>
+          <p>{t.t('home.atout2.body')}</p>
+        </div>
+      </article>
+      <article class="slant tilt-l feat">
+        <div class="slant-in tone">
+          <Icon name="globe" />
+          <h3>{t.t('home.atout3.title', { total })}</h3>
+          <p>{t.t('home.atout3.body', { beta: beta.length })}</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ═══ Une bulle, trois langues ═══ -->
+  <section class="band night alt" id="trois-langues" aria-labelledby="trio">
+    <div class="wrap">
+      <h2 id="trio" class="banner"><span>{t.t('home.trio.title')}</span></h2>
+      <p class="band-lead">{t.t('home.trio.lead')}</p>
+      <div class="trio">
+        <figure class="slant tilt-l">
+          <div class="slant-in">
+            <span class="chip-tab" lang="ja">{t.t('home.trio.original')}</span>
+            <div class="crop" style={cropStyle(strip.crop)}>
+              <img src={strip.crop.src} width="600" height="900" alt={t.t('home.trio.alt', { source: first.source })} loading="lazy" />
+            </div>
+          </div>
+        </figure>
+        <span class="trio-arrow" aria-hidden="true">→</span>
+        <figure class="slant tilt-r">
+          <div class="slant-in">
+            <span class="chip-tab fr">{t.t('home.trio.fr')}</span>
+            <div class="crop" style={cropStyle(strip.crop)}>
+              <img src={strip.crop.src} width="600" height="900" alt="" loading="lazy" />
+              <p class="over" lang="fr">{first.translation}</p>
+            </div>
+          </div>
+        </figure>
+        <span class="trio-arrow" aria-hidden="true">→</span>
+        <figure class="slant tilt-l">
+          <div class="slant-in">
+            <span class="chip-tab en">{t.t('home.trio.en')}</span>
+            <div class="crop" style={cropStyle(strip.crop)}>
+              <img src={strip.crop.src} width="600" height="900" alt="" loading="lazy" />
+              <p class="over" lang="en">{strip.en}</p>
+            </div>
+          </div>
+        </figure>
+      </div>
+      <p class="trio-note">{t.t('home.trio.note')}</p>
+    </div>
+  </section>
+
+  <!-- ═══ La mémoire de série (données réelles de l'essai) ═══ -->
+  <section class="band night cut-top" aria-labelledby="memoire">
+    <div class="wrap">
+      <div class="memory-intro">
+        <h2 id="memoire" class="banner left"><span>{t.t('home.mem.title')}</span></h2>
+        <p>{t.t('home.mem.lead', { count: CHAPTER_COUNT })}</p>
+      </div>
+
+      <div class="sequence">
+        {
+          SEQUENCE.map((b, i) => {
+            const c = crops[i]!;
+            const [before = '', after = ''] = split(b.translation);
+            return (
+              <article class={`slant chap c${i + 1}`} aria-label={t.t('home.mem.chapter', { n: b.chapter })}>
+                <div class="slant-in">
+                  <p class="band-title">
+                    <span class="sfx">{t.t('home.mem.chapter', { n: b.chapter })}</span>
+                    <span>{t.t('home.mem.trialPage')}</span>
+                  </p>
+                  <div class="crop" style={cropStyle(c)}>
+                    <img src={c.src} width="600" height="900" alt={t.t('home.trio.alt', { source: b.source })} loading="lazy" />
+                  </div>
+                  <p class="fr" lang="fr">
+                    {before}
+                    <mark class="term">{GLOSSARY.expected}</mark>
+                    {after}
+                  </p>
+                  <p class="src">{t.t('home.mem.credit', { n: b.chapter })}</p>
+                </div>
+              </article>
+            );
+          })
+        }
+
+        <div class="cards">
+          <article class="panel card-gloss" aria-label={t.t('home.gloss.tab')}>
+            <span class="card-tab">{t.t('home.gloss.tab')}</span>
+            <div class="gloss-row">
+              <span class="jp" lang="ja">{GLOSSARY.source}</span>
+              <span class="arrow" aria-hidden="true">→</span>
+              <span class="fr-term" lang="fr">{GLOSSARY.expected}</span>
+            </div>
+            <ul class="meter" aria-hidden="true">
+              {Array.from({ length: GLOSSARY.conforming }, () => <li />)}
+            </ul>
+            <p class="small">
+              {t.t('home.gloss.summary', { occurrences: GLOSSARY.occurrences, chapters: GLOSSARY.chapters, conforming: GLOSSARY.conforming })}
+            </p>
+          </article>
+
+          <article class="panel card-char" aria-label={t.t('home.char.tab')}>
+            <span class="card-tab">{t.t('home.char.tab')}</span>
+            <h3>Kotetsu <span class="jp" lang="ja">小鉄</span></h3>
+            <p class="role">
+              {roleBefore}<span lang="fr">{GLOSSARY.expected}</span>{roleAfter}
+            </p>
+            <p class="small" style="margin-bottom:.4rem">{t.t('home.char.voice')}</p>
+            <ul class="tic">
+              {
+                VOICE_SAMPLES.map((v) => (
+                  <li lang="fr">
+                    {v.text}
+                    <span lang={lang}>{t.t('home.mem.chapter', { n: v.chapter })}</span>
+                  </li>
+                ))
+              }
+            </ul>
+          </article>
+        </div>
+
+        <div class="ghost speedlines on-night" aria-label={t.t('home.ghost.label')}>
+          <span class="nums" aria-hidden="true">{t.t('home.ghost.nums')}</span>
+          <p>
+            <strong>{t.t('home.ghost.strong', { count: CHAPTER_COUNT })}</strong>
+            {' '}{t.t('home.ghost.rest')}
+          </p>
+          <Lumi class="ghost-lumi" pose="notebook" say={t.t('home.ghost.say')} />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ Les langues : bande crème, héroïne qui fait le V ═══ -->
+  <section class="band cream torn" aria-labelledby="langues">
+    <div class="wrap lang-wrap">
+      <div class="lang-body">
+        <h2 id="langues" class="banner left"><span>{t.t('home.lang.title', { total })}</span></h2>
+        <p>{t.t('home.lang.body', { brand, total, beta: beta.length })}</p>
+        <p class="hint">{LANGUAGE_MESSAGES[lang].qualityStatement}</p>
+
+        <div class="lang-main">
+          {
+            recommended.map((l) => (
+              <div class="panel lang-big">
+                <span class="stamp" aria-hidden="true">{l.code.toUpperCase()}</span>
+                <div>
+                  <span class="big" lang={l.code}>{l.label}</span>
+                  <p>{t.t('home.lang.optimal')}</p>
+                </div>
+              </div>
+            ))
+          }
+        </div>
+        <div class="panel lang-beta">
+          <p class="lang-beta-title">{t.t('home.lang.betaTitle', { n: beta.length })}</p>
+          <ul class="chips">
+            {beta.map((l) => <li lang={l.code} dir={l.rtl ? 'rtl' : undefined}>{l.label}</li>)}
+          </ul>
+        </div>
+      </div>
+      <div class="lang-art"><Heroine pose="peace" class="peace-heroine" /></div>
+    </div>
+  </section>
+
+  <!-- ═══ Pourquoi ═══ -->
+  <section class="band night alt why" aria-labelledby="pourquoi">
+    <div class="wrap">
+      <h2 id="pourquoi" class="banner"><span>{t.t('home.why.title', { brand })}</span></h2>
+      <div class="why-grid">
+        <Lumi class="why-lumi" pose="stamp" />
+        <ul class="why-list">
+          <li>
+            <Icon name="memory" />
+            <h3>{t.t('home.why1.title')}</h3>
+            <p>{t.t('home.why1.body')}</p>
+          </li>
+          <li>
+            <Icon name="overlay" />
+            <h3>{t.t('home.why2.title')}</h3>
+            <p>{t.t('home.why2.body')}</p>
+          </li>
+          <li>
+            <Icon name="shield" />
+            <h3>{t.t('home.why3.title')}</h3>
+            <p>{t.t('home.why3.body')}</p>
+          </li>
+          <li>
+            <Icon name="quota" />
+            <h3>{t.t('home.why4.title')}</h3>
+            <p>{t.t('home.why4.body')}</p>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ Pour qui ? ═══ -->
+  <section class="band night public" aria-labelledby="public">
+    <div class="wrap two-col">
+      <div class="panel ledger-panel">
+        <h2 id="public">{t.t('home.who.title')}</h2>
+        <ul class="ledger">
+          <li><strong>{t.t('home.who1.title')}</strong><span>{t.t('home.who1.body')}</span></li>
+          <li><strong>{t.t('home.who2.title')}</strong><span>{t.t('home.who2.body')}</span></li>
+          <li><strong>{t.t('home.who3.title')}</strong><span>{t.t('home.who3.body')}</span></li>
+          <li><strong>{t.t('home.who4.title')}</strong><span>{t.t('home.who4.body')}</span></li>
+        </ul>
+      </div>
+      <div class="panel oath" aria-labelledby="droits">
+        <h2 id="droits">{t.t('home.oath.title')}</h2>
+        <p>
+          {oathBefore}<a href="/cgu/" hreflang="fr">{t.t('home.oath.terms')}</a>{oathAfter}
+        </p>
+        <p>{t.t('home.oath.p2')}</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ Grand final ═══ -->
+  <section class="finale speedlines" aria-labelledby="fin">
+    <Scenery variant="day" class="finale-scene" />
+    <div class="wrap finale-grid">
+      <div class="finale-copy slant tilt-r">
+        <div class="slant-in">
+          <h2 id="fin">{t.t('home.end.title')}</h2>
+          <p class="lead">{t.t('home.end.lead')}</p>
+          <div class="actions">
+            <a class="btn big" href={ROUTES.download[lang]}>{t.t('home.end.download')}</a>
+            <a class="btn secondary big" href={ROUTES.account[lang]}>{t.t('home.end.account')}</a>
+          </div>
+        </div>
+      </div>
+      <div class="finale-art"><Heroine pose="point" class="point-heroine" /></div>
+    </div>
+  </section>
+</Base>

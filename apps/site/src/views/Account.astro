@@ -1,0 +1,153 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import {
+  CREDIT_PACKS,
+  DEFAULT_TARGET_LANGUAGE,
+  LANGUAGE_MESSAGES,
+  groupTargetLanguages,
+  targetLanguageOptionText,
+} from '@manga/shared';
+import { aroundSlot, siteTranslator, splitSlots } from '../i18n';
+import type { Lang } from '../i18n';
+import { buildPackViews } from '../lib/pricing';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = siteTranslator(lang);
+const languageGroups = groupTargetLanguages();
+const packLabels = Object.fromEntries(buildPackViews(CREDIT_PACKS, lang).map((p) => [p.id, p.label]));
+const [signedBefore, signedMid, signedAfter] = splitSlots(t.t('account.signedIn'), ['email', 'plan']);
+const [termsBefore, termsMid, termsAfter] = splitSlots(t.t('account.terms'), ['terms', 'privacy']);
+const [keysBefore, keysAfter] = aroundSlot(t.t('account.keys.intro'), 'code');
+---
+
+<Base lang={lang} route="account" title={t.t('account.title')} description={t.t('account.desc')} noindex>
+  <PageHead kicker={t.t('account.kicker')} title={t.t('account.title')} jp="墨と紙">{t.t('account.lead')}</PageHead>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+
+  <div id="guest">
+    <div class="guest-grid">
+      <section class="panel sheet" aria-labelledby="login-title">
+        <h2 id="login-title">{t.t('account.login.title')}</h2>
+        <form id="login-form">
+          <label>{t.t('account.email')} <input type="email" name="email" autocomplete="email" required /></label>
+          <label>{t.t('account.password')} <input type="password" name="password" autocomplete="current-password" required /></label>
+          <button class="btn" type="submit">{t.t('account.login.submit')}</button>
+        </form>
+      </section>
+      <section class="panel sheet" aria-labelledby="register-title">
+        <h2 id="register-title">{t.t('account.register.title')}</h2>
+        <form id="register-form">
+          <label>{t.t('account.email')} <input type="email" name="email" autocomplete="email" required /></label>
+          <label>
+            {t.t('account.passwordMin')}
+            <input type="password" name="password" autocomplete="new-password" minlength="10" maxlength="128" required />
+          </label>
+          <label class="inline">
+            <input type="checkbox" name="acceptTerms" required />
+            <span>
+              {termsBefore}<a href="/cgu/" hreflang="fr">{t.t('account.termsLink')}</a>{termsMid}<a href="/confidentialite/" hreflang="fr">{t.t('account.privacyLink')}</a>{termsAfter}
+            </span>
+          </label>
+          <button class="btn" type="submit">{t.t('account.register.submit')}</button>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <div id="member" hidden>
+    <p>{signedBefore}<strong id="user-email"></strong>{signedMid}<span class="badge" id="plan"></span>{signedAfter}</p>
+    <section aria-labelledby="quota-title">
+      <h2 id="quota-title">{t.t('account.quota.title')}</h2>
+      <progress id="quota-bar" value="0" max="1" aria-labelledby="quota-title"></progress>
+      <p id="quota-text"></p>
+    </section>
+    <section aria-labelledby="lang-title" id="language">
+      <h2 id="lang-title">{t.t('account.lang.title')}</h2>
+      <form id="lang-form">
+        <label for="target-language">{t.t('account.lang.label')}</label>
+        <select id="target-language" name="targetLanguage" aria-describedby="lang-hint lang-warning">
+          <optgroup label={LANGUAGE_MESSAGES[lang].groupRecommended}>
+            {languageGroups.recommended.map((l) => <option value={l.code} selected={l.code === DEFAULT_TARGET_LANGUAGE} lang={l.code}>{targetLanguageOptionText(l, lang)}</option>)}
+          </optgroup>
+          <optgroup label={LANGUAGE_MESSAGES[lang].groupBeta}>
+            {languageGroups.beta.map((l) => <option value={l.code} lang={l.code}>{targetLanguageOptionText(l, lang)}</option>)}
+          </optgroup>
+        </select>
+        <span id="lang-hint" class="hint">{t.t('account.lang.hint')}</span>
+      </form>
+      <p id="lang-warning" class="notice" role="status" aria-live="polite" hidden></p>
+    </section>
+    <section aria-labelledby="billing-title" id="billing">
+      <h2 id="billing-title">{t.t('account.billing.title')}</h2>
+      <p id="billing-msg" class="notice" role="status">{t.t('account.billing.loading')}</p>
+      <p class="btn-row">
+        <button class="btn" type="button" id="subscribe-monthly" data-kind="monthly" disabled>{t.t('account.billing.monthly')}</button>
+        <button class="btn" type="button" id="subscribe-annual" data-kind="annual" disabled>{t.t('account.billing.annual')}</button>
+        <button class="btn secondary" type="button" id="billing-portal" hidden>{t.t('account.billing.portal')}</button>
+      </p>
+      <h3>{t.t('account.billing.credits')}</h3>
+      <ul class="plain">
+        {CREDIT_PACKS.map((pack) => (
+          <li>
+            <button class="btn secondary" type="button" data-pack={pack.id} disabled>{t.t('account.billing.buy', { label: packLabels[pack.id] ?? pack.label })}</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+    <section aria-labelledby="keys-title" id="api-keys">
+      <h2 id="keys-title">{t.t('account.keys.title')}</h2>
+      <p>
+        {keysBefore}<code>mk_…</code>{keysAfter}
+      </p>
+      <form id="key-form">
+        <label>{t.t('account.keys.name')} <input type="text" name="name" maxlength="80" required autocomplete="off" aria-describedby="key-name-hint" /></label>
+        <span id="key-name-hint" class="hint">{t.t('account.keys.hint')}</span>
+        <button class="btn" type="submit">{t.t('account.keys.create')}</button>
+      </form>
+      <div id="new-key" class="secret-box" hidden>
+        <p><strong>{t.t('account.keys.once')}</strong> {t.t('account.keys.onceRest')}</p>
+        <label>{t.t('account.keys.newKey')} <input type="text" id="new-key-value" readonly autocomplete="off" spellcheck="false" /></label>
+        <p class="btn-row">
+          <button class="btn" type="button" id="copy-key">{t.t('account.keys.copy')}</button>
+          <button class="btn secondary" type="button" id="dismiss-key">{t.t('account.keys.dismiss')}</button>
+        </p>
+      </div>
+      <p id="keys-empty" hidden>{t.t('account.keys.empty')}</p>
+      <table id="keys-table" hidden>
+        <caption class="sr-only">{t.t('account.keys.caption')}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t.t('account.keys.colName')}</th>
+            <th scope="col">{t.t('account.keys.colPrefix')}</th>
+            <th scope="col">{t.t('account.keys.colCreated')}</th>
+            <th scope="col">{t.t('account.keys.colLastUsed')}</th>
+            <th scope="col">{t.t('account.keys.colAction')}</th>
+          </tr>
+        </thead>
+        <tbody id="keys-body"></tbody>
+      </table>
+    </section>
+    <section aria-labelledby="rgpd-title">
+      <h2 id="rgpd-title">{t.t('account.data.title')}</h2>
+      <p><button class="btn secondary" id="export" type="button">{t.t('account.data.export')}</button></p>
+      <h3>{t.t('account.delete.title')}</h3>
+      <p>{t.t('account.delete.warning')}</p>
+      <form id="delete-form">
+        <label>{t.t('account.password')} <input type="password" name="password" autocomplete="current-password" required /></label>
+        <button class="btn danger" type="submit">{t.t('account.delete.submit')}</button>
+      </form>
+    </section>
+    <p><button class="btn secondary" id="logout" type="button">{t.t('account.logout')}</button></p>
+  </div>
+
+  <noscript><p class="notice">{t.t('account.noscript')}</p></noscript>
+
+  <script>
+    import { initAccountPage } from '../scripts/account-page';
+    initAccountPage();
+  </script>
+</Base>
