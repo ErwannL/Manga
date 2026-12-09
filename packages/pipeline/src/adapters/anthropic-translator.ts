@@ -3,13 +3,14 @@ import { TARGET_LANGS } from '../langs.js';
 import type { TranslateRequest, Translation, Translator } from '../types.js';
 import {
   DEFAULT_MODEL,
-  DEFAULT_PRICING,
   PipelineOutputError,
   parseJsonResponse,
   reportCost,
   requestOptions,
   type AnthropicAdapterOptions,
+  type Pricing,
 } from './anthropic-common.js';
+import { resolvePricing } from './pricing.js';
 
 export const translationOutputSchema = z.object({
   translations: z.array(
@@ -33,9 +34,11 @@ const MAX_CONTEXT_PAGES = 5;
 
 export class AnthropicTranslator implements Translator {
   private readonly model: string;
+  private readonly pricing: Pricing;
 
   constructor(private readonly options: AnthropicAdapterOptions) {
     this.model = options.model ?? DEFAULT_MODEL;
+    this.pricing = options.pricing ?? resolvePricing(this.model);
   }
 
   async translate(request: TranslateRequest): Promise<Translation[]> {
@@ -69,7 +72,7 @@ export class AnthropicTranslator implements Translator {
       },
       requestOptions(context.signal),
     );
-    await reportCost(this.options.onCost, response, this.model, this.options.pricing ?? DEFAULT_PRICING);
+    await reportCost(this.options.onCost, response, this.model, this.pricing);
 
     const parsed = translationOutputSchema.safeParse(parseJsonResponse(response));
     if (!parsed.success) {

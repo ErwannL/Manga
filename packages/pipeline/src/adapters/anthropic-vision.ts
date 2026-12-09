@@ -3,13 +3,14 @@ import { SOURCE_LANGS } from '../langs.js';
 import type { Bubble, BubbleDetector, OcrEngine, OcrResult, Page, StageOptions } from '../types.js';
 import {
   DEFAULT_MODEL,
-  DEFAULT_PRICING,
   PipelineOutputError,
   parseJsonResponse,
   reportCost,
   requestOptions,
   type AnthropicAdapterOptions,
+  type Pricing,
 } from './anthropic-common.js';
+import { resolvePricing } from './pricing.js';
 
 const unit = z.number().min(0).max(1);
 
@@ -43,10 +44,12 @@ const SYSTEM_PROMPT = [
  */
 export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
   private readonly model: string;
+  private readonly pricing: Pricing;
   private readonly cache = new WeakMap<Page, Promise<VisionOutput>>();
 
   constructor(private readonly options: AnthropicAdapterOptions) {
     this.model = options.model ?? DEFAULT_MODEL;
+    this.pricing = options.pricing ?? resolvePricing(this.model);
   }
 
   private analyze(page: Page, signal: AbortSignal | undefined): Promise<VisionOutput> {
@@ -87,7 +90,7 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
       },
       requestOptions(signal),
     );
-    await reportCost(this.options.onCost, response, this.model, this.options.pricing ?? DEFAULT_PRICING);
+    await reportCost(this.options.onCost, response, this.model, this.pricing);
 
     const parsed = visionOutputSchema.safeParse(parseJsonResponse(response));
     if (!parsed.success) {

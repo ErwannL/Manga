@@ -86,6 +86,7 @@ Mots de passe : argon2id (`@node-rs/argon2`).
 API publique versionnée, serveur à serveur, authentifiée par **clé d'API par client** (`Authorization: Bearer mk_…` ou `X-Api-Key`) :
 
 - Clés : `POST/GET /me/api-keys`, `DELETE /me/api-keys/:id` (session requise ; 10 clés actives max ; la clé n'est affichée qu'une fois, seule son empreinte SHA-256 est stockée ; incluses, sans secret, dans `GET /me/export` et supprimées avec le compte).
+- Interface : la page Compte du site (`apps/site/src/pages/compte.astro`, section « Clés d’API ») crée (nom), liste (nom, préfixe, création, dernière utilisation) et révoque (avec confirmation) les clés ; le secret n’est affiché qu’une fois, avec bouton copier, et n’est jamais relu ni stocké côté navigateur. E2E : `apps/site/e2e/site.spec.ts`.
 - `POST /v1/pages/translate`, `GET /v1/usage`, `/v1/series` (+ `characters`, `glossary`, `expressions`) : mêmes services que l'extension ; la clé agit comme son propriétaire (quota, crédits, journal des coûts, contrôle d'accès aux séries).
 - Limite de débit par clé, aucune origine CORS par défaut, clés masquées dans les journaux.
 - Spécification OpenAPI 3.1 : `apps/api/openapi/v1.yaml`, servie en `GET /v1/openapi.json` et `/v1/openapi.yaml`.
@@ -151,7 +152,11 @@ Chaque étape est une interface (`BubbleDetector`, `OcrEngine`, `Translator`, `C
 - **réel** (clé `ANTHROPIC_API_KEY` ou `mode: 'real'`) : `AnthropicVisionAdapter` (détection + OCR en un appel vision) et
   `AnthropicTranslator`, modèle `claude-sonnet-5-5`, sorties JSON validées par zod (une sortie malformée lève `PipelineOutputError`).
   La clé reste côté serveur. Le callback `onCost` reçoit `{ provider, model, inputUnits, outputUnits, costMicroEur }`,
-  à brancher sur `AiCostService.record` (en ajoutant `userId`). Les tarifs par défaut (`DEFAULT_PRICING`) sont provisoires.
+  à brancher sur `AiCostService.record` (en ajoutant `userId`). Les coûts viennent d'une table par modèle en USD
+  (`MODEL_PRICES_USD`, grille officielle Anthropic relevée le 2026-12-09 : `claude-sonnet-5-5` 2 $ / 10 $, `claude-haiku-5-5` 0,10 $ / 0,50 $,
+  `claude-opus-5-5` 4 $ / 20 $ par million de tokens entrée / sortie), convertie en EUR avec `USD_EUR_RATE` (défaut 0.92, indicatif).
+  Un modèle inconnu lève une erreur explicite, sauf surcharge `ANTHROPIC_PRICE_INPUT_USD_PER_MTOK` / `ANTHROPIC_PRICE_OUTPUT_USD_PER_MTOK`.
+  Voir `docs/costs.md` (recalcul de l'essai réel et estimation Haiku).
 
 `processChapter(pages, { targetLang })` traite les pages dans l'ordre et transmet les pages déjà traduites comme contexte ;
 `SeriesMemory` est un hook optionnel (implémenté par `SeriesMemoryService` de `@manga/series-memory`, voir plus bas). Le sens de lecture suit la langue
@@ -187,7 +192,8 @@ ANTHROPIC_API_KEY=... npm run pipeline:snapshot -w @manga/pipeline -- \
 # -> fixtures/results/anthropic-fr.json
 ```
 Le fichier de résultats contient, par page : bulles détectées, texte OCR vs attendu (similarité 0..1), traductions,
-tokens entrée/sortie et coût en micro-EUR, puis les totaux.
+tokens entrée/sortie et coût en micro-EUR, puis les totaux. Le fichier `anthropic-fr.json` enregistré date de l'ancien tarif provisoire
+(41 784 micro-EUR) ; son coût recalculé avec la grille officielle (25 629 micro-EUR) est dans `docs/costs.md`.
 
 ## Extension navigateur (`apps/extension`)
 

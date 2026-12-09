@@ -63,6 +63,34 @@ import { CREDIT_PACKS } from '@manga/shared';
         ))}
       </ul>
     </section>
+    <section aria-labelledby="keys-title" id="api-keys">
+      <h2 id="keys-title">Clés d’API</h2>
+      <p>
+        Les clés <code>mk_…</code> donnent accès à l’API éditeurs en votre nom. Gardez-les secrètes :
+        elles ne doivent jamais figurer dans un site public ni dans un dépôt de code.
+      </p>
+      <form id="key-form">
+        <label>Nom de la nouvelle clé <input type="text" name="name" maxlength="80" required autocomplete="off" aria-describedby="key-name-hint" /></label>
+        <span id="key-name-hint" class="hint">Par exemple « Studio, production ». 80 caractères maximum.</span>
+        <button class="btn" type="submit">Créer une clé</button>
+      </form>
+      <div id="new-key" class="secret-box" hidden>
+        <p><strong>Copiez cette clé maintenant : elle ne sera plus jamais affichée.</strong> Si vous la perdez, révoquez-la et créez-en une autre.</p>
+        <label>Votre nouvelle clé <input type="text" id="new-key-value" readonly autocomplete="off" spellcheck="false" /></label>
+        <p>
+          <button class="btn" type="button" id="copy-key">Copier la clé</button>
+          <button class="btn secondary" type="button" id="dismiss-key">J’ai copié la clé, la masquer</button>
+        </p>
+      </div>
+      <p id="keys-empty" hidden>Aucune clé d’API pour le moment.</p>
+      <table id="keys-table" hidden>
+        <caption class="sr-only">Clés d’API actives</caption>
+        <thead>
+          <tr><th scope="col">Nom</th><th scope="col">Préfixe</th><th scope="col">Créée le</th><th scope="col">Dernière utilisation</th><th scope="col">Action</th></tr>
+        </thead>
+        <tbody id="keys-body"></tbody>
+      </table>
+    </section>
     <section aria-labelledby="rgpd-title">
       <h2 id="rgpd-title">Vos données (RGPD)</h2>
       <p><button class="btn secondary" id="export" type="button">Exporter mes données</button></p>

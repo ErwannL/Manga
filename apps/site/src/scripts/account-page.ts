@@ -1,5 +1,6 @@
 import { AccountClient, ApiError, isPaymentsDisabled } from '../lib/account';
 import { buildBillingView } from '../lib/billing';
+import { buildKeyRows, revokeConfirmMessage } from '../lib/api-keys';
 import type { Usage } from '../lib/account';
 import type { BillingStatus } from '@manga/shared';
 import { API_URL } from '../lib/config';
@@ -70,14 +71,110 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
       .catch(fail);
   });
 
+  // --- Clés d'API : le secret n'existe que dans le DOM, le temps de son unique affichage.
+  const newKeyBox = byId('new-key');
+  const newKeyValue = byId<HTMLInputElement>('new-key-value');
+
+  function hideSecret(): void {
+    newKeyValue.value = '';
+    newKeyBox.hidden = true;
+  }
+
+  async function renderKeys(): Promise<void> {
+    const rows = buildKeyRows(await client.listApiKeys());
+    const body = byId('keys-body');
+    body.replaceChildren();
+    byId('keys-empty').hidden = rows.length > 0;
+    byId('keys-table').hidden = rows.length === 0;
+    for (const row of rows) {
+      const tr = document.createElement('tr');
+      const nameCell = document.createElement('th');
+      nameCell.scope = 'row';
+      nameCell.textContent = row.name;
+      tr.append(nameCell);
+      for (const [text, isCode] of [[row.prefix, true], [row.createdAt, false], [row.lastUsedAt, false]] as const) {
+        const td = document.createElement('td');
+        if (isCode) {
+          const code = document.createElement('code');
+          code.textContent = text;
+          td.append(code);
+        } else td.textContent = text;
+        tr.append(td);
+      }
+      const action = document.createElement('td');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn danger';
+      btn.textContent = 'Révoquer';
+      btn.setAttribute('aria-label', row.revokeLabel);
+      btn.addEventListener('click', () => {
+        if (!window.confirm(revokeConfirmMessage(row.name))) return;
+        client
+          .revokeApiKey(row.id)
+          .then(() => renderKeys())
+          .then(() => {
+            say(`Clé « ${row.name} » révoquée.`, 'ok');
+            byId<HTMLFormElement>('key-form').querySelector('input')?.focus();
+          })
+          .catch(fail);
+      });
+      action.append(btn);
+      tr.append(action);
+      body.append(tr);
+    }
+  }
+
+  byId<HTMLFormElement>('key-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.currentTarget as HTMLFormElement;
+    const name = String(new FormData(form).get('name') ?? '').trim();
+    if (name === '') {
+      say('Donnez un nom à la clé.', 'error');
+      return;
+    }
+    say('Création de la clé…');
+    client
+      .createApiKey(name)
+      .then(async (created) => {
+        form.reset();
+        newKeyValue.value = created.key;
+        newKeyBox.hidden = false;
+        newKeyValue.focus();
+        newKeyValue.select();
+        say('Clé créée. Copiez-la maintenant : elle ne sera plus affichée.', 'ok');
+        await renderKeys();
+      })
+      .catch(fail);
+  });
+
+  byId('copy-key').addEventListener('click', () => {
+    const value = newKeyValue.value;
+    navigator.clipboard
+      .writeText(value)
+      .then(() => say('Clé copiée dans le presse-papiers.', 'ok'))
+      .catch(() => {
+        newKeyValue.focus();
+        newKeyValue.select();
+        say('Copie automatique impossible : la clé est sélectionnée, copiez-la avec Ctrl+C.', 'error');
+      });
+  });
+
+  byId('dismiss-key').addEventListener('click', () => {
+    hideSecret();
+    say('Clé masquée.', 'ok');
+    byId<HTMLFormElement>('key-form').querySelector('input')?.focus();
+  });
+
   async function showMember(): Promise<void> {
     const user = await client.me();
     guest.hidden = user !== null;
     member.hidden = user === null;
+    hideSecret();
     if (!user) return;
     byId('user-email').textContent = user.email;
     renderUsage(await client.usage());
     await renderBilling();
+    await renderKeys();
   }
 
   const refresh = (): void => void showMember().catch(fail);
