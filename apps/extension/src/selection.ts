@@ -25,6 +25,28 @@ export function listCandidates(doc: Document = document): HTMLImageElement[] {
   });
 }
 
+/** Côté minimal (px affichés et px naturels) pour « Traduire toute la page » : icônes, avatars et pixels de suivi sont ignorés. */
+export const MIN_BATCH_SIDE_PX = 150;
+
+/**
+ * Images à traduire pour « toute la page » : même logique de visibilité que la sélection, mais sur tout le document
+ * (pas seulement la fenêtre), sans les petites images ni les doublons d'URL.
+ */
+export function listEligibleImages(doc: Document = document): HTMLImageElement[] {
+  const seen = new Set<string>();
+  return Array.from(doc.images).filter((img) => {
+    const r = img.getBoundingClientRect();
+    if (r.width < MIN_BATCH_SIDE_PX || r.height < MIN_BATCH_SIDE_PX) return false;
+    if (img.complete && (img.naturalWidth < MIN_BATCH_SIDE_PX || img.naturalHeight < MIN_BATCH_SIDE_PX)) return false;
+    const cs = getComputedStyle(img);
+    if (cs.visibility === 'hidden' || cs.display === 'none') return false;
+    const src = img.currentSrc || img.src;
+    if (!src || seen.has(src)) return false;
+    seen.add(src);
+    return true;
+  });
+}
+
 /**
  * Mode sélection : survol (souris) ou clavier (flèches / Tab, Entrée pour valider, Échap pour annuler).
  * Renvoie une fonction d'arrêt idempotente.

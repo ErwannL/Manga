@@ -12,6 +12,7 @@ label:first-child { margin-top: 0; }
 label input, label select { margin-top: 4px; font-weight: 400; }
 button { width: 100%; }
 #select-image { margin-top: 16px; }
+#translate-all { margin-top: 8px; }
 #logout { margin-top: 8px; }
 #quota { color: var(--ink-2); font-size: 13px; }
 .warning { padding: 8px 12px; background: var(--warn-soft); color: var(--warn-ink); border: 1px solid var(--warn-ink); border-radius: 6px; font-size: 12px; }

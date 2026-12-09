@@ -251,5 +251,16 @@ $('select-image').addEventListener('click', () => {
   })();
 });
 
+$('translate-all').addEventListener('click', () => {
+  void (async () => {
+    const forced = Number(new URLSearchParams(location.search).get('tabId'));
+    const tabId = Number.isInteger(forced) && forced > 0 ? forced : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+    if (tabId === undefined) return say(tr.t('popup.noTab'), true);
+    const reply = (await chrome.runtime.sendMessage({ type: 'start-batch', tabId })) as SimpleReply | undefined;
+    if (reply?.ok) window.close();
+    else say(reply?.message ?? tr.t('popup.failed'), true);
+  })();
+});
+
 applyLanguage(undefined); // première peinture selon la langue du navigateur ; `render` applique ensuite le réglage enregistré
 void render();

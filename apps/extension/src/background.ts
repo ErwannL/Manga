@@ -127,6 +127,17 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: un
         );
       return true;
     }
+    case 'start-batch': {
+      if (!fromExtensionPage) return false;
+      sendToContent(msg.tabId, { type: 'translate-all' })
+        .then(() => sendResponse({ ok: true } satisfies SimpleReply))
+        .catch(() =>
+          void getTranslator().then((tr) =>
+            sendResponse({ ok: false, message: tr.t('bg.cannotStartSelection') } satisfies SimpleReply),
+          ),
+        );
+      return true;
+    }
     case 'translate':
       if (!sender.tab || fromExtensionPage) return false;
       void translate(msg).then(sendResponse);

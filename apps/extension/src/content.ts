@@ -1,14 +1,26 @@
 import { base64ToBlob, captureImage } from './image-capture.js';
 import type { ContentMessage, OpenEditorMessage, TranslateMessage, TranslateReply } from './messages.js';
-import { errorText, prepareImage, translateStrip } from '@manga/client-core';
+import { errorText, prepareImage, runBatchQueue, translateStrip } from '@manga/client-core';
+import type { BatchOutcome } from '@manga/client-core';
+import { createBatchPanel } from './batch-panel.js';
 import { createOverlay } from './overlay.js';
 import type { OverlayController } from './overlay.js';
 import { canvasRasterizer } from './raster.js';
-import { startSelection } from './selection.js';
+import { listEligibleImages, startSelection } from './selection.js';
 import { getSettings, getTranslator } from './settings.js';
 
 // Le script peut être injecté plusieurs fois (menu contextuel, popup) : un seul jeu d'écouteurs.
 const GUARD = '__mangaExtensionContent';
+/** Erreur portant le code renvoyé par le service worker (pour reconnaître le quota épuisé à travers les tranches). */
+class ReplyError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
 const g = globalThis as unknown as Record<string, unknown>;
 
 if (!g[GUARD]) {
@@ -16,7 +28,8 @@ if (!g[GUARD]) {
   const overlays = new WeakMap<HTMLImageElement, OverlayController>();
   let stopSelection: (() => void) | undefined;
 
-  const translateImage = async (img: HTMLImageElement): Promise<void> => {
+  /** Traduit une image et renvoie le résultat pour la file « toute la page » (cache, appel, quota, erreur). */
+  const translateImage = async (img: HTMLImageElement): Promise<BatchOutcome> => {
     overlays.get(img)?.destroy();
     const tr = await getTranslator();
     const overlay = createOverlay(
@@ -57,7 +70,7 @@ if (!g[GUARD]) {
             };
             const reply = (await chrome.runtime.sendMessage(message)) as TranslateReply | undefined;
             if (!reply) throw new Error(tr.t('content.noReply'));
-            if (!reply.ok) throw new Error(reply.message);
+            if (!reply.ok) throw new ReplyError(reply.message, reply.code);
             return { bubbles: reply.result.bubbles, cached: reply.cached };
           },
           onProgress: ({ done, bubbles }) => {
@@ -67,6 +80,14 @@ if (!g[GUARD]) {
         });
         const n = out.bubbles.length;
         const tail = out.truncated ? ` ${tr.t('content.truncated')}` : '';
+        const stripOutcome: BatchOutcome =
+          out.error instanceof ReplyError && out.error.code === 'QUOTA_EXCEEDED'
+            ? 'quota'
+            : out.error !== undefined
+              ? 'error'
+              : out.tilesCached === out.tileCount
+                ? 'cached'
+                : 'translated';
         if (out.error !== undefined) {
           const why = errorText(out.error, tr);
           overlay.setStatus(`${tr.t('content.stripError', { why, done: out.tilesDone, total: out.tileCount })}${tail}`);
@@ -75,7 +96,7 @@ if (!g[GUARD]) {
           overlay.setStatus(`${tr.t('content.stripDone', { summary: tr.tn('common.bubblesTranslated', n), tiles: out.tileCount, cached })}${tail}`);
         }
         overlay.setBubbles(out.bubbles);
-        return;
+        return stripOutcome;
       }
       const message: TranslateMessage = {
         type: 'translate',
@@ -88,15 +109,45 @@ if (!g[GUARD]) {
       if (!reply) throw new Error(tr.t('content.noReply'));
       if (!reply.ok) {
         overlay.setStatus(reply.message);
-        return;
+        return reply.code === 'QUOTA_EXCEEDED' ? 'quota' : 'error';
       }
       const n = reply.result.bubbles.length;
       overlay.setSource(bitmap);
       overlay.setBubbles(reply.result.bubbles);
       const summary = tr.tn('common.bubblesTranslated', n);
       overlay.setStatus(n === 0 ? tr.t('content.noBubbles') : reply.cached ? tr.t('content.fromCache', { summary }) : summary);
+      return reply.cached ? 'cached' : 'translated';
     } catch (e) {
       overlay.setStatus(errorText(e, tr));
+      return e instanceof ReplyError && e.code === 'QUOTA_EXCEEDED' ? 'quota' : 'error';
+    }
+  };
+
+  let batchRunning = false;
+
+  /** « Traduire toute la page » : images éligibles, dans l'ordre du document, 2 à la fois, cache d'abord. */
+  const translateAll = async (): Promise<void> => {
+    if (batchRunning) return;
+    const tr = await getTranslator();
+    const images = listEligibleImages();
+    const panel = createBatchPanel(tr);
+    if (images.length === 0) return panel.finish(tr.t('batch.none'));
+    batchRunning = true;
+    const ctrl = new AbortController();
+    panel.onStop(() => ctrl.abort());
+    panel.progress({ done: 0, total: images.length, translated: 0, cached: 0, failed: 0 });
+    try {
+      const summary = await runBatchQueue(images, (img) => translateImage(img), { signal: ctrl.signal, onProgress: panel.progress });
+      const counts = tr.t('batch.counts', { translated: summary.translated, cached: summary.cached, failed: summary.failed });
+      const head =
+        summary.end === 'quota'
+          ? tr.t('batch.quotaStopped', { done: summary.done, total: summary.total })
+          : summary.end === 'stopped'
+            ? tr.t('batch.stopped', { done: summary.done, total: summary.total })
+            : tr.t('batch.done', { total: summary.total });
+      panel.finish(`${head} ${counts}`);
+    } finally {
+      batchRunning = false;
     }
   };
 
@@ -112,6 +163,8 @@ if (!g[GUARD]) {
       void getTranslator().then((tr) => {
         stopSelection = startSelection((img) => void translateImage(img), undefined, tr);
       });
+    } else if (msg.type === 'translate-all') {
+      void translateAll();
     } else if (msg.type === 'translate-image') {
       const img = findBySrc(msg.srcUrl);
       if (img) void translateImage(img);

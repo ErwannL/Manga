@@ -686,6 +686,48 @@ test.describe.serial('extension MV3', () => {
     await page.close();
   });
 
+  test('« Traduire toute la page » : progression n/total, petite image ignorée, 2e passage servi par le cache', async () => {
+    const popup0 = await openPopup();
+    await popup0.locator('summary').click();
+    await popup0.locator('#clear-cache').click();
+    await expect(popup0.locator('#message')).toContainText('Cache local vidé');
+    await popup0.close();
+
+    const page = await context.newPage();
+    const batchUrl = pageUrl.replace('index.html', 'batch.html');
+    await page.goto(batchUrl);
+    await expect(page.locator('#page-b')).toBeVisible();
+    const runBatch = async (): Promise<void> => {
+      const tabId = await tabIdOf(batchUrl);
+      const popup = await openPopup(`?tabId=${tabId}`);
+      const closed = popup.waitForEvent('close');
+      await popup.locator('#translate-all').click();
+      await closed;
+      await page.bringToFront();
+    };
+    const panel = page.locator('[data-manga-batch] .panel');
+    const before = pipelineCalls;
+
+    await runBatch();
+    await expect(panel).toContainText('Terminé : 2 image(s) traitée(s).');
+    await expect(panel).toContainText('2 traduite(s), 0 depuis le cache local');
+    await expect(page.locator('[data-manga-overlay]')).toHaveCount(2); // l'icône de 24 px est ignorée
+    expect(pipelineCalls).toBe(before + 2);
+
+    await panel.getByRole('button', { name: 'Fermer' }).click();
+    await expect(page.locator('[data-manga-batch]')).toHaveCount(0);
+
+    await runBatch(); // deuxième passage : tout vient du cache local, aucun appel (donc aucun quota)
+    await expect(panel).toContainText('0 traduite(s), 2 depuis le cache local');
+    expect(pipelineCalls).toBe(before + 2);
+
+    const popup2 = await openPopup();
+    await popup2.locator('summary').click();
+    await expect(popup2.locator('#cache-count')).toHaveText('Pages en cache : 2');
+    await popup2.close();
+    await page.close();
+  });
+
   test('mémoire de série : modifier le glossaire invalide le cache local et déclenche un nouvel appel', async () => {
     const auth = await fetch(`${apiUrl}/auth/token`, {
       method: 'POST',

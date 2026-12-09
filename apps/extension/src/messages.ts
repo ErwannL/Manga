@@ -34,10 +34,16 @@ export interface OpenEditorMessage {
   bubbles: Bubble[];
 }
 
-export type BackgroundMessage = StartSelectionMessage | TranslateMessage | FetchImageMessage | OpenEditorMessage;
+/** Popup -> service worker : traduire toutes les images éligibles de l'onglet. */
+export interface StartBatchMessage {
+  type: 'start-batch';
+  tabId: number;
+}
+
+export type BackgroundMessage = StartSelectionMessage | StartBatchMessage | TranslateMessage | FetchImageMessage | OpenEditorMessage;
 
 /** Service worker -> content script. */
-export type ContentMessage = { type: 'start-selection' } | { type: 'translate-image'; srcUrl: string };
+export type ContentMessage = { type: 'start-selection' } | { type: 'translate-all' } | { type: 'translate-image'; srcUrl: string };
 
 export type TranslateReply =
   | { ok: true; cached: boolean; result: Pick<TranslatePageResponse, 'bubbles' | 'warnings'> }
