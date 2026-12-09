@@ -1,0 +1,31 @@
+name: Démo
+# Déclenchement manuel uniquement : produit les vidéos et captures de la démo (voir demo/DEMO.md).
+on:
+  workflow_dispatch:
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium ffmpeg
+        working-directory: apps/extension
+      # Chromium en nouveau mode headless ne nécessite pas d'écran ; xvfb-run sert de filet de sécurité.
+      - run: xvfb-run --auto-servernum npx playwright test -c demo/playwright.config.ts
+        env:
+          CI: 'true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-lumiraw
+          path: |
+            demo/output/screenshots
+            demo/output/videos-site
+            demo/output/videos-extension
+            demo/output/exports
+          if-no-files-found: error

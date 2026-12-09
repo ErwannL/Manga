@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "chrome"],
+    "paths": {
+      "@manga/shared": ["../packages/shared/src/index.ts"],
+      "@manga/lettering": ["../packages/lettering/src/index.ts"],
+      "@manga/pipeline": ["../packages/pipeline/src/index.ts"],
+      "@manga/series-memory": ["../packages/series-memory/src/index.ts"]
+    }
+  },
+  "include": ["demo.spec.ts", "playwright.config.ts"]
+}
