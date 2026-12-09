@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_TARGET_LANGUAGE } from '@manga/shared';
 import type { AiCostLog } from '@manga/shared';
 import { InMemorySeriesMemoryStore } from '@manga/series-memory';
 import { EmailTakenError } from '../errors.js';
@@ -104,6 +105,7 @@ export class MemoryStore implements Store {
         credits: 0,
         termsAcceptedAt: input.termsAcceptedAt,
         termsVersion: input.termsVersion,
+        targetLanguage: DEFAULT_TARGET_LANGUAGE,
         createdAt: new Date(),
       };
       this.usersById.set(user.id, user);
@@ -152,6 +154,11 @@ export class MemoryStore implements Store {
     setPlan: (id, plan) => {
       const u = this.usersById.get(id);
       if (u) u.plan = plan;
+      return Promise.resolve();
+    },
+    setTargetLanguage: (id, language) => {
+      const u = this.usersById.get(id);
+      if (u) u.targetLanguage = language;
       return Promise.resolve();
     },
   };

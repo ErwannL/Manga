@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TARGET_LANGS } from '../langs.js';
+import { isTargetLanguage } from '@manga/shared';
 import type { TranslateRequest, Translation, Translator } from '../types.js';
 import {
   DEFAULT_MODEL,
@@ -44,7 +44,7 @@ export class AnthropicTranslator implements Translator {
   async translate(request: TranslateRequest): Promise<Translation[]> {
     const { items, context } = request;
     const { targetLang } = context;
-    if (!TARGET_LANGS.includes(targetLang)) throw new RangeError(`Langue cible non supportée : ${String(targetLang)}`);
+    if (!isTargetLanguage(targetLang)) throw new RangeError(`Langue cible non supportée : ${String(targetLang)}`);
     if (items.length === 0) return [];
 
     const glossary = context.series

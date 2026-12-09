@@ -68,6 +68,20 @@ describe('recall', () => {
     expect(out[0]?.note).toContain('dattebayo');
   });
 
+  it("n'injecte que les entrées de la langue cible (glossaire, expressions, personnages)", async () => {
+    await store.upsertGlossaryEntry({ seriesId: 's1', sourceTerm: '霊力', translations: { fr: 'énergie spirituelle', en: 'spirit power' }, locked: true });
+    await store.upsertExpression({ seriesId: 's1', source: 'やれやれ', renderings: { fr: 'Pfff' } });
+    await store.upsertCharacter({ seriesId: 's1', sourceName: 'タクミ', names: { fr: 'Takumi' }, register: 'tutoiement' });
+    const texts = ['霊力 やれやれ タクミ'];
+    const targets = async (lang: string): Promise<string[]> => (await memory.recall({ targetLang: lang, texts })).map((e) => e.target);
+    expect(await targets('fr')).toEqual(expect.arrayContaining(['énergie spirituelle', 'Pfff', 'Takumi']));
+    expect(await targets('en')).toEqual(expect.arrayContaining(['spirit power', 'タクミ']));
+    expect(await targets('en')).not.toContain('énergie spirituelle');
+    // Langue sans aucune entrée (ni nom de personnage traduit) : rien n'est injecté.
+    expect(await targets('es')).toEqual([]);
+    expect(await targets('ja')).toEqual([]);
+  });
+
   it('inclut les expressions récurrentes', async () => {
     await store.upsertExpression({ seriesId: 's1', source: 'やれやれ', renderings: { fr: 'Pfff, quelle galère' } });
     expect((await memory.recall({ targetLang: 'fr', texts: ['やれやれ…'] }))[0]?.target).toBe('Pfff, quelle galère');

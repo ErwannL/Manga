@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { deleteAccountInputSchema } from '@manga/shared';
+import { deleteAccountInputSchema, updatePreferencesInputSchema } from '@manga/shared';
+import type { Preferences } from '@manga/shared';
 import { SESSION_COOKIE, toUserPublic } from '../app.js';
 import { AppError } from '../errors.js';
 import { toHistoryDto } from './workflow.js';
@@ -50,6 +51,21 @@ export function registerMeRoutes(app: FastifyInstance): void {
     return { user: toUserPublic(user) };
   });
 
+  // Préférences du compte : langue cible (liste fermée, défaut 'fr'). Même limite que les routes sensibles du compte.
+  app.get('/me/preferences', guard, (request): Preferences => {
+    const user = request.user;
+    if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
+    return { targetLanguage: user.targetLanguage };
+  });
+
+  app.patch('/me/preferences', { ...guard, config: { rateLimit } }, async (request): Promise<Preferences> => {
+    const user = request.user;
+    if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
+    const input = updatePreferencesInputSchema.parse(request.body);
+    await app.store.users.setTargetLanguage(user.id, input.targetLanguage);
+    return { targetLanguage: input.targetLanguage };
+  });
+
   app.get('/me/usage', guard, async (request) => {
     const user = request.user;
     if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
@@ -78,6 +94,8 @@ export function registerMeRoutes(app: FastifyInstance): void {
         termsAcceptedAt: user.termsAcceptedAt.toISOString(),
         termsVersion: user.termsVersion,
       },
+      // Préférences du compte (langue cible).
+      preferences: { targetLanguage: user.targetLanguage },
       quota,
       costLogs,
       series,

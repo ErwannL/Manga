@@ -80,6 +80,8 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       const user = request.user;
       if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
       const input = translatePageRequestSchema.parse(request.body);
+      // Langue de la requête (validée contre la liste fermée) sinon préférence du compte ; quota et tarif identiques.
+      const targetLang = input.targetLang ?? user.targetLanguage;
       const bytes = Buffer.from(input.image.data, 'base64');
       if (!SIGNATURES[input.image.mimeType](bytes)) {
         throw new AppError(400, 'INVALID_IMAGE', "Le contenu ne correspond pas au type d'image annoncé");
@@ -131,10 +133,10 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       // pour cette œuvre et cette langue). Par défaut elle refuse toujours : le store n'est alors jamais appelé.
       let sharedKey: SharedTranslationKey | undefined;
       try {
-        if (seriesId !== undefined && (await app.sharedCache.policy.isSharingAllowed({ workId: seriesId, targetLang: input.targetLang }))) {
+        if (seriesId !== undefined && (await app.sharedCache.policy.isSharingAllowed({ workId: seriesId, targetLang }))) {
           sharedKey = {
             imageHash: imageHash(bytes),
-            targetLang: input.targetLang,
+            targetLang,
             memoryVersion: memVersion,
             workId: seriesId,
           };
@@ -204,7 +206,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
           }, app.appConfig.pipelineTimeoutMs);
         });
         const work = pipeline.processPage(page, {
-          targetLang: input.targetLang,
+          targetLang,
           previousPages,
           signal: controller.signal,
           ...(chapterId !== undefined ? { chapterId } : {}),

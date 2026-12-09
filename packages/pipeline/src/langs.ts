@@ -1,4 +1,4 @@
-import type { LANGS } from '@manga/shared';
+import type { LANGS, TargetLanguageCode } from '@manga/shared';
 
 export type Lang = (typeof LANGS)[number];
 
@@ -6,4 +6,5 @@ export type Lang = (typeof LANGS)[number];
 export const SOURCE_LANGS = ['ja', 'ko', 'zh', 'en'] as const satisfies readonly Lang[];
 export type SourceLang = (typeof SOURCE_LANGS)[number];
 
-export const TARGET_LANGS = ['fr', 'en'] as const;
+/** Langues cibles : la liste fermée de `@manga/shared` (fr et en recommandées, le reste en bêta). */
+export type { TargetLanguageCode };
