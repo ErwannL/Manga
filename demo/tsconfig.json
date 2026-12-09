@@ -13,5 +13,5 @@
       "@manga/series-memory": ["../packages/series-memory/src/index.ts"]
     }
   },
-  "include": ["demo.spec.ts", "playwright.config.ts"]
+  "include": ["demo.spec.ts", "replay-pipeline.ts", "playwright.config.ts"]
 }
