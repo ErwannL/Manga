@@ -1,7 +1,7 @@
 ---
 /*
-  Illustration générée par IA pour le projet (jeune femme adulte à lunettes, téléphone en main, style webtoon).
-  Le texte « Lumiraw » et les mots coréens (웹툰, 번역) sont dans l'image d'origine. Trois largeurs WebP (public/img/heroine/).
+  Illustration originale générée par IA pour le projet (jeune femme adulte aux cheveux lavande dans une roseraie au coucher du soleil, sans texte).
+  Trois largeurs WebP (public/img/heroine/), recadrage carré 1100 px (visage et épaules).
   `priority` : image d'en-tête (chargement immédiat, priorité haute) ; sinon chargement différé.
 */
 import { siteTranslator } from '../i18n';
@@ -15,15 +15,15 @@ interface Props {
 const { lang, priority = false, class: cls, sizes = '(min-width: 62rem) 560px, 90vw' } = Astro.props;
 const alt = siteTranslator(lang).t('heroine.photo.alt');
 const base = '/img/heroine/heroine';
-const srcset = [480, 960, 1408].map((w) => `${base}-${w}.webp ${w}w`).join(', ');
+const srcset = [480, 960, 1100].map((w) => `${base}-${w}.webp ${w}w`).join(', ');
 ---
 
 <picture class:list={['heroine-photo', cls]}>
   <source type="image/webp" srcset={srcset} sizes={sizes} />
   <img
     src={`${base}-960.webp`}
-    width="1408"
-    height="1408"
+    width="1100"
+    height="1100"
     alt={alt}
     loading={priority ? 'eager' : 'lazy'}
     decoding={priority ? 'sync' : 'async'}

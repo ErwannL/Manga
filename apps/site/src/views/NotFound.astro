@@ -1,6 +1,5 @@
 ---
 import Base from '../layouts/Base.astro';
-import Lumi from '../components/Lumi.astro';
 import { ROUTES, siteTranslator } from '../i18n';
 import type { Lang } from '../i18n';
 
@@ -14,7 +13,6 @@ const en = siteTranslator('en');
 
 <Base lang={lang} title={t.t('notFound.title')} description={t.t('notFound.desc')} noindex>
   <div class="lost">
-    <Lumi class="lost-lumi" pose="confused" />
     <p class="big404" aria-hidden="true">404</p>
     <h1>{t.t('notFound.title')}</h1>
     <p class="lead" style="margin-inline:auto">{t.t('notFound.lead')}</p>

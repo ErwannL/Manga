@@ -1,8 +1,7 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { en, fr } from '../src/i18n';
 
 const src = fileURLToPath(new URL('../src/', import.meta.url));
 const read = (p: string): string => readFileSync(join(src, p), 'utf8');
@@ -14,22 +13,15 @@ function files(dir: string): string[] {
   });
 }
 
-const lumi = read('components/Lumi.astro');
 const petals = read('components/Petals.astro');
 const scenery = read('components/Scenery.astro');
 const icon = read('components/Icon.astro');
-const heroine = read('components/Heroine.astro');
-const heroineParts = [heroine, read('components/HeroineHead.astro'), read('components/HeroineEye.astro')];
 const drawings: [string, string][] = [
-  ['Lumi', lumi],
-  ['Heroine', heroine],
-  ['HeroineHead', heroineParts[1]!],
-  ['HeroineEye', heroineParts[2]!],
   ['Scenery', scenery],
   ['Icon', icon],
 ];
 
-describe('direction artistique « fan / otaku » : héroïne, mascotte et décors dessinés à la main', () => {
+describe('direction artistique « fan / otaku » : décors dessinés à la main', () => {
   it.each(drawings)('%s est un SVG inline léger (< 60 Ko), sans image tierce ni URL externe', (_name, code) => {
     expect(Buffer.byteLength(code)).toBeLessThan(60 * 1024);
     expect(code).not.toMatch(/<image|<img|url\(\s*["']?https?:/i);
@@ -40,36 +32,21 @@ describe('direction artistique « fan / otaku » : héroïne, mascotte et décor
     expect(hrefs.every((h) => h?.startsWith('#'))).toBe(true);
   });
 
-  it('Lumi et la héroïne sont décoratives (aria-hidden) sauf si un nom accessible leur est donné', () => {
-    for (const code of [lumi, heroine]) {
-      expect(code).toMatch(/aria-hidden=\{label \? undefined : 'true'\}/);
-      expect(code).toMatch(/role=\{label \? 'img' : undefined\}/);
-    }
+  it('les décors et icônes sont décoratifs (aria-hidden)', () => {
     expect(scenery).toContain('aria-hidden="true"');
     expect(icon).toContain('aria-hidden="true"');
   });
 
-  it('les cinq poses de Lumi existent', () => {
-    for (const pose of ['wave', 'notebook', 'stamp', 'confused', 'point']) expect(lumi).toContain(`pose === '${pose}'`);
-  });
-
-  it('les trois poses de la héroïne existent : hero (pinceau), peace (clin d’œil) et point (vers le bouton)', () => {
-    for (const pose of ['hero', 'peace', 'point']) expect(heroine).toContain(`pose === '${pose}'`);
-    expect(heroine).toMatch(/pinceau-stylo/);
-    // La bulle passe du japonais au français.
-    expect(heroine).toContain('こんにちは');
-    // …et le texte de la bulle vient du dictionnaire (français « Bonjour ! », anglais « Hello! »).
-    expect(heroine).toContain("heroine.hello");
-    expect(fr['heroine.hello']).toBe('Bonjour !');
-    expect(en['heroine.hello']).toBe('Hello!');
-    // Une jeune femme adulte, vêtue : veste haori sumi à doublure vermillon sur kimono.
-    expect(heroine).toMatch(/haori/);
-    expect(heroineParts[1]).toMatch(/wink/);
-  });
-
-  it('chaque instance a des identifiants internes uniques (pas de doublon d’id dans la page)', () => {
-    expect(heroineParts[2]).toContain('${uid}-eye-${side}');
+  it('chaque instance de décor a des identifiants internes uniques (pas de doublon d’id dans la page)', () => {
     expect(scenery).toContain('bl-${variant}');
+  });
+
+  it('plus aucun personnage dessiné en SVG : l’illustration d’en-tête est une image WebP', () => {
+    expect(existsSync(join(src, 'components/Heroine.astro'))).toBe(false);
+    expect(existsSync(join(src, 'components/Lumi.astro'))).toBe(false);
+    const photo = read('components/HeroinePhoto.astro');
+    expect(photo).toContain('1100');
+    expect(photo).not.toContain('1408');
   });
 
   it('aucun JavaScript ajouté par les composants de la direction artistique', () => {

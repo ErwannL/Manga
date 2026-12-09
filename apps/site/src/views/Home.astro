@@ -1,8 +1,6 @@
 ---
 // Accueil, partagé par les deux langues : tout le texte vient du dictionnaire (`src/i18n`), la langue arrive en prop.
 import Base from '../layouts/Base.astro';
-import Lumi from '../components/Lumi.astro';
-import Heroine from '../components/Heroine.astro';
 import HeroinePhoto from '../components/HeroinePhoto.astro';
 import Petals from '../components/Petals.astro';
 import Scenery from '../components/Scenery.astro';
@@ -64,8 +62,6 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
 
       <div class="hero-stage">
         <HeroinePhoto lang={lang} priority class="hero-photo" />
-        <Heroine pose="hero" class="hero-heroine" lang={lang} />
-        <Lumi class="hero-lumi" pose="wave" />
       </div>
     </section>
   </div>
@@ -214,7 +210,6 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
             <strong>{t.t('home.ghost.strong', { count: CHAPTER_COUNT })}</strong>
             {' '}{t.t('home.ghost.rest')}
           </p>
-          <Lumi class="ghost-lumi" pose="notebook" say={t.t('home.ghost.say')} />
         </div>
       </div>
     </div>
@@ -250,7 +245,6 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
       </div>
       <div class="lang-art">
         <HeroinePhoto lang={lang} class="lang-photo" sizes="(min-width: 62rem) 320px, 70vw" />
-        <Heroine pose="peace" class="peace-heroine" />
       </div>
     </div>
   </section>
@@ -260,7 +254,6 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
     <div class="wrap">
       <h2 id="pourquoi" class="banner"><span>{t.t('home.why.title', { brand })}</span></h2>
       <div class="why-grid">
-        <Lumi class="why-lumi" pose="stamp" />
         <ul class="why-list">
           <li>
             <Icon name="memory" />
@@ -323,7 +316,6 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
           </div>
         </div>
       </div>
-      <div class="finale-art"><Heroine pose="point" class="point-heroine" /></div>
     </div>
   </section>
 </Base>

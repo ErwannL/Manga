@@ -343,13 +343,6 @@ test('/en/ : l’accueil est en anglais, avec hreflang et note sur les documents
   await expect(page.locator('[data-pack="pack_1000"]')).toContainText('1,000');
 });
 
-test('/en/ : la bulle de l’héroïne passe du japonais à l’anglais', async ({ page }) => {
-  await page.goto('/en/');
-  await expect(page.locator('svg.hero-heroine text', { hasText: 'Hello!' })).toHaveCount(1);
-  await page.goto('/');
-  await expect(page.locator('svg.hero-heroine text', { hasText: 'Bonjour !' })).toHaveCount(1);
-});
-
 test('sélecteur de langue : FR ↔ EN garde la même page, dans les deux sens', async ({ page }) => {
   await page.goto('/en/pricing/');
   await page.locator('a[data-lang-switch="fr"]').click();
@@ -468,11 +461,11 @@ for (const [path, lang] of [['/', 'fr'], ['/en/', 'en']] as const) {
     const img = page.locator('.hero-stage picture.hero-photo img');
     await expect(img).toBeVisible();
     await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0);
-    await expect(img).toHaveAttribute('width', '1408');
-    await expect(img).toHaveAttribute('height', '1408');
+    await expect(img).toHaveAttribute('width', '1100');
+    await expect(img).toHaveAttribute('height', '1100');
     await expect(img).toHaveAttribute('loading', 'eager');
     await expect(img).toHaveAttribute('fetchpriority', 'high');
     expect(((await img.getAttribute('alt')) ?? '').length).toBeGreaterThan(30);
-    await expect(page.locator('.hero-stage picture source')).toHaveAttribute('srcset', /heroine-480\.webp 480w.*heroine-1408\.webp 1408w/);
+    await expect(page.locator('.hero-stage picture source')).toHaveAttribute('srcset', /heroine-480\.webp 480w.*heroine-1100\.webp 1100w/);
   });
 }
