@@ -1,6 +1,5 @@
 ---
 import Base from '../layouts/Base.astro';
-import Lumi from '../components/Lumi.astro';
 import PageHead from '../components/PageHead.astro';
 import { CHROME_STORE_URL, EDGE_STORE_URL, EXTENSION_ZIP_URL } from '../lib/config';
 import { ROUTES, aroundSlot, richParts, siteTranslator } from '../i18n';
@@ -27,7 +26,6 @@ const [accountBefore, accountAfter] = aroundSlot(t.t('download.step5'));
 
   <h2 class="section-title">{t.t('download.stores')}</h2>
   <div class="stores-row">
-    <Lumi class="stores-lumi" pose="point" say={t.t('download.say')} />
     <div class="stores">
       {
         stores.map((store) => (

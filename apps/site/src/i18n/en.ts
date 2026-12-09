@@ -24,9 +24,8 @@ export const en: Record<SiteKey, string> = {
   'footer.about':
     '{brand} helps you translate content you have the right to process. The service does not host or distribute any page or image. No trackers and no advertising cookies on this site.',
   'footer.legalNote': 'Legal documents are available in French',
-  'heroine.hello': 'Hello!',
   'heroine.photo.alt':
-    'Webtoon-style illustration: a smiling young woman with glasses holds out her phone showing a translated comic page, surrounded by books, hearts and the word Lumiraw.',
+    'Anime-style illustration: a smiling young woman with long lavender hair and violet eyes, in a rose garden at sunset.',
 
   // --- Page not found ----------------------------------------------------------------------------------
   'notFound.title': 'Page not found',
@@ -80,7 +79,6 @@ export const en: Record<SiteKey, string> = {
   'home.ghost.nums': 'Chapter 12 … Chapter 140',
   'home.ghost.strong': 'The trial covers {count} chapters, no more.',
   'home.ghost.rest': 'The memory is built to keep going: the same name in chapter 12, and in chapter 140.',
-  'home.ghost.say': 'Taking notes!',
 
   'home.lang.title': '{total} languages, two of which we sign our name to.',
   'home.lang.body':
@@ -122,7 +120,6 @@ export const en: Record<SiteKey, string> = {
   'features.title': 'Features',
   'features.desc': 'Select a page or an image, translate with chapter context, see the result as an overlay, keep a series memory and export your data.',
   'features.lead': 'What the tool does today, with no promises about what does not exist yet.',
-  'features.say': 'Taking notes!',
   'features.page.title': 'Translation on the page',
   'features.page.body':
     'Select a page or an image in your browser; the translation appears as an overlay, bubble by bubble, with a button to hide it or bring it back.',
@@ -175,7 +172,6 @@ export const en: Record<SiteKey, string> = {
   'download.lead':
     'Works with Chrome, Brave, Edge and Opera (Manifest V3). It contains no secrets: keys, quotas and billing all stay on our side.',
   'download.stores': 'Extension stores',
-  'download.say': 'This way!',
   'download.install': 'Install',
   'download.soon': 'Coming soon',
   'download.soonNote': 'Store link to come.',

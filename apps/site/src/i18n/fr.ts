@@ -22,9 +22,8 @@ const frDict = {
   'footer.about':
     '{brand} aide à traduire des contenus que vous avez le droit de traiter. Le service n’héberge ni ne diffuse aucune page ou image. Aucun traceur ni cookie publicitaire sur ce site.',
   'footer.legalNote': 'Documents juridiques en français',
-  'heroine.hello': 'Bonjour !',
   'heroine.photo.alt':
-    'Illustration de style webtoon : une jeune femme à lunettes, souriante, tend son téléphone qui affiche une page de bande dessinée traduite, entourée de livres, de cœurs et du mot Lumiraw.',
+    'Illustration de style anime : une jeune femme souriante aux longs cheveux lavande et aux yeux violets, dans une roseraie au coucher du soleil.',
 
   // --- Page introuvable --------------------------------------------------------------------------------
   'notFound.title': 'Page introuvable',
@@ -79,7 +78,6 @@ const frDict = {
   'home.ghost.nums': 'Chapitre 12 … Chapitre 140',
   'home.ghost.strong': 'L’essai couvre {count} chapitres, pas davantage.',
   'home.ghost.rest': 'La mémoire est conçue pour continuer : garder le même nom au chapitre 12, et au chapitre 140.',
-  'home.ghost.say': 'Je note tout.',
 
   'home.lang.title': '{total} langues, dont deux sur lesquelles nous mettons notre signature.',
   'home.lang.body':
@@ -121,7 +119,6 @@ const frDict = {
   'features.title': 'Fonctionnalités',
   'features.desc': 'Sélection d’une page ou d’une image, traduction avec contexte du chapitre, affichage superposé, mémoire de série et export de vos données.',
   'features.lead': 'Ce que fait l’outil aujourd’hui, sans promesse sur ce qui n’existe pas encore.',
-  'features.say': 'Je note tout.',
   'features.page.title': 'Traduction sur la page',
   'features.page.body':
     'Sélectionnez une page ou une image dans votre navigateur ; la traduction s’affiche en superposition, bulle par bulle, avec un bouton pour masquer ou réafficher.',
@@ -174,7 +171,6 @@ const frDict = {
   'download.lead':
     'Compatible Chrome, Brave, Edge et Opera (Manifest V3). Elle ne contient aucun secret : les clés, les quotas et la facturation restent de notre côté.',
   'download.stores': 'Boutiques d’extensions',
-  'download.say': 'Par ici !',
   'download.install': 'Installer',
   'download.soon': 'Bientôt disponible',
   'download.soonNote': 'Lien de la boutique à venir.',
