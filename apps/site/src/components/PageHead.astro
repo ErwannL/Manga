@@ -1,0 +1,17 @@
+---
+// En-tête de page intérieure : « page de titre » de manga, avec cachet et mot japonais décoratif (aria-hidden).
+interface Props {
+  kicker: string;
+  title: string;
+  jp?: string;
+}
+const { kicker, title, jp } = Astro.props;
+---
+
+<header class="page-head panel tone tone-rev">
+  <span class="stamp" aria-hidden="true">判</span>
+  {jp && <span class="vert jp" aria-hidden="true">{jp}</span>}
+  <p class="kicker">{kicker}</p>
+  <h1>{title}</h1>
+  <div class="lead"><slot /></div>
+</header>

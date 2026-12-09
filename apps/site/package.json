@@ -12,6 +12,10 @@
     "e2e": "npm run build && playwright test"
   },
   "dependencies": {
+    "@fontsource/bangers": "^5.3.1",
+    "@fontsource/fraunces": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/shippori-mincho": "^5.3.1",
     "@manga/shared": "^0.1.0"
   },
   "devDependencies": {

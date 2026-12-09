@@ -1,4 +1,5 @@
 ---
+import '../styles/fonts.css';
 import '../styles/global.css';
 import { LEGAL_NAV, MAIN_NAV, SITE_NAME, isCurrent } from '../lib/nav';
 
@@ -6,8 +7,10 @@ interface Props {
   title: string;
   description: string;
   noindex?: boolean;
+  /** Pleine largeur : la page gère elle-même ses sections (accueil). */
+  wide?: boolean;
 }
-const { title, description, noindex = false } = Astro.props;
+const { title, description, noindex = false, wide = false } = Astro.props;
 const path = Astro.url.pathname;
 const fullTitle = path === '/' ? `${SITE_NAME} — ${title}` : `${title} — ${SITE_NAME}`;
 const canonical = Astro.site ? new URL(path, Astro.site).toString() : undefined;
@@ -26,7 +29,7 @@ const canonical = Astro.site ? new URL(path, Astro.site).toString() : undefined;
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:locale" content="fr_FR" />
-    <meta name="theme-color" content="#1f2a44" />
+    <meta name="theme-color" content="#f4efe6" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>
@@ -34,9 +37,7 @@ const canonical = Astro.site ? new URL(path, Astro.site).toString() : undefined;
     <header class="site">
       <div class="container">
         <a class="brand" href="/">
-          <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true" focusable="false"
-            ><rect width="64" height="64" rx="14" fill="#1f2a44"></rect><path d="M12 14h40a4 4 0 0 1 4 4v22a4 4 0 0 1-4 4H34l-10 10v-10H12a4 4 0 0 1-4-4V18a4 4 0 0 1 4-4z" fill="#fff"></path></svg
-          >
+          <span class="stamp" aria-hidden="true">訳</span>
           {SITE_NAME}
         </a>
         <nav class="main" aria-label="Navigation principale">
@@ -55,29 +56,41 @@ const canonical = Astro.site ? new URL(path, Astro.site).toString() : undefined;
       </div>
     </header>
     <main id="contenu" tabindex="-1">
-      <div class="container">
-        <slot />
-      </div>
+      {
+        wide ? (
+          <slot />
+        ) : (
+          <div class="container page">
+            <slot />
+          </div>
+        )
+      }
     </main>
-    <footer class="site">
+    <footer class="site night tone tone-fine">
+      <span class="foot-jp jp vert" aria-hidden="true">翻訳</span>
       <div class="container">
-        <nav aria-label="Informations légales">
-          <ul>
-            {
-              LEGAL_NAV.map((item) => (
-                <li>
-                  <a href={item.href} aria-current={isCurrent(item.href, path) ? 'page' : undefined}>
-                    {item.label}
-                  </a>
-                </li>
-              ))
-            }
-          </ul>
-        </nav>
-        <p>
-          {SITE_NAME} aide à traduire des contenus que vous avez le droit de traiter. Le service n’héberge ni ne diffuse aucune page ou
-          image. Aucun traceur ni cookie publicitaire sur ce site.
-        </p>
+        <div class="foot-grid">
+          <div>
+            <p class="wordmark" aria-hidden="true">{SITE_NAME}<span>.</span></p>
+            <p>
+              {SITE_NAME} aide à traduire des contenus que vous avez le droit de traiter. Le service n’héberge ni ne diffuse aucune page ou
+              image. Aucun traceur ni cookie publicitaire sur ce site.
+            </p>
+          </div>
+          <nav aria-label="Informations légales">
+            <ul>
+              {
+                LEGAL_NAV.map((item) => (
+                  <li>
+                    <a href={item.href} aria-current={isCurrent(item.href, path) ? 'page' : undefined}>
+                      {item.label}
+                    </a>
+                  </li>
+                ))
+              }
+            </ul>
+          </nav>
+        </div>
       </div>
     </footer>
   </body>

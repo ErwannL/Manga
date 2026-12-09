@@ -1,9 +1,10 @@
 ---
 import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
 ---
 
 <Base title="Paiement" description="Retour de paiement : confirmation ou annulation." noindex>
-  <h1>Paiement</h1>
+  <PageHead kicker="Paiement" title="Paiement" jp="判子">Le retour de votre passage en caisse.</PageHead>
   <div id="return-success" hidden>
     <p class="notice"><strong>Merci.</strong> Votre paiement a été transmis. Votre compte est mis à jour dans quelques instants : retrouvez votre plan et vos crédits sur la page compte.</p>
   </div>

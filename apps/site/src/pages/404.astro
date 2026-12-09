@@ -3,7 +3,10 @@ import Base from '../layouts/Base.astro';
 ---
 
 <Base title="Page introuvable" description="Cette page n’existe pas." noindex>
-  <h1>Page introuvable</h1>
-  <p class="lead">Cette adresse ne correspond à aucune page du site.</p>
-  <p><a class="btn" href="/">Retour à l’accueil</a></p>
+  <div class="lost">
+    <p class="big404" aria-hidden="true">404</p>
+    <h1>Page introuvable</h1>
+    <p class="lead" style="margin-inline:auto">Cette adresse ne correspond à aucune page du site : la planche a dû rester au fond d’un tiroir.</p>
+    <p><a class="btn" href="/">Retour à l’accueil</a></p>
+  </div>
 </Base>

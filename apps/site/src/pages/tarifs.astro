@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
 import { LANGUAGE_QUALITY_STATEMENT } from '@manga/shared';
 import { buildPackViews, buildPlanViews } from '../lib/pricing';
 
@@ -11,42 +12,48 @@ const packs = buildPackViews();
   title="Tarifs"
   description="Plans Gratuit, Mensuel et Annuel, plus des packs de crédits. Quotas de pages détaillés ; prix à venir. Pas d’achat à vie avec traductions illimitées."
 >
-  <h1>Tarifs</h1>
-  <p class="lead">Un abonnement mensuel ou annuel, complété par des packs de crédits. Les prix ne sont pas encore fixés.</p>
+  <PageHead kicker="Tarifs" title="Un billet par mois, ou par année." jp="判子">
+    Un abonnement mensuel ou annuel, complété par des packs de crédits quand une série s’emballe. Les prix ne sont pas encore fixés : nous
+    préférons l’écrire plutôt que d’annoncer un chiffre qui changera.
+  </PageHead>
 
   <p data-testid="language-quality">{LANGUAGE_QUALITY_STATEMENT} Le prix et le quota de pages sont les mêmes quelle que soit la langue.</p>
 
-  <h2>Abonnements</h2>
-  <div class="grid" data-testid="plans">
+  <h2 class="section-title">Abonnements</h2>
+  <div class="tickets" data-testid="plans">
     {
-      plans.map((plan) => (
-        <article class="card" data-plan={plan.id}>
+      plans.map((plan, i) => (
+        <article class="ticket" data-plan={plan.id}>
+          <p class="no">Billet n° {String(i + 1).padStart(2, '0')}</p>
           <h3>{plan.label}</h3>
-          <p class="price">{plan.price}</p>
-          <p>
-            <span class="badge">{plan.quota}</span>
-          </p>
-          <p>{plan.note}</p>
+          <div class="cut" aria-hidden="true" />
+          <p class="quota">{plan.quota}</p>
+          <p class="note">{plan.note}</p>
+          <p class="price-stamp">{plan.price}</p>
         </article>
       ))
     }
   </div>
 
-  <h2>Packs de crédits</h2>
+  <h2 class="section-title">Packs de crédits</h2>
   <p>Des pages supplémentaires, à acheter quand vous en avez besoin, en plus de votre quota mensuel.</p>
-  <div class="grid" data-testid="packs">
+  <div class="seals" data-testid="packs" style="margin-top:2rem">
     {
       packs.map((pack) => (
-        <article class="card" data-pack={pack.id}>
-          <h3>{pack.label}</h3>
-          <p class="price">{pack.price}</p>
+        <div class="seal-wrap">
+          <article class="seal" data-pack={pack.id}>
+            <span class="n">{pack.pages.toLocaleString('fr-FR')}</span>
+            <span class="u">pages</span>
+            <span class="l">{pack.label}</span>
+            <span class="p">{pack.price}</span>
+          </article>
           <p>{pack.quota}</p>
-        </article>
+        </div>
       ))
     }
   </div>
 
-  <div class="notice" role="note">
+  <div class="notice" role="note" style="margin-top:3.5rem">
     <strong>Pas d’achat à vie avec traductions illimitées.</strong> Chaque page traduite mobilise de l’IA et a un coût : nous ne
     proposons donc aucune formule « à vie » incluant des traductions illimitées. Les volumes ci-dessus sont provisoires.
   </div>
