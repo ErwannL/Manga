@@ -10,3 +10,6 @@ export * from './adapters/anthropic-translator.js';
 export * from './adapters/anthropic-vision.js';
 export * from './adapters/lettering.js';
 export * from './adapters/pricing.js';
+export { FIXTURE_FONTS, renderFixtureHtml, type FixtureBubble, type FixturePage } from './fixtures/pages.js';
+export { pngSize } from './fixtures/png.js';
+export { CostMeter } from './fixtures/snapshot.js';
