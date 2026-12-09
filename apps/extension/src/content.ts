@@ -1,4 +1,4 @@
-import { captureImage } from './image-capture.js';
+import { base64ToBlob, captureImage } from './image-capture.js';
 import type { ContentMessage, OpenEditorMessage, TranslateReply } from './messages.js';
 import { createOverlay } from './overlay.js';
 import type { OverlayController } from './overlay.js';
@@ -34,6 +34,8 @@ if (!g[GUARD]) {
         return;
       }
       const n = reply.result.bubbles.length;
+      // Pixels d'origine pour échantillonner le fond de chaque bulle ; sans eux, le fond est supposé blanc.
+      overlay.setSource(await createImageBitmap(base64ToBlob(image.data, image.mimeType)).catch(() => undefined));
       overlay.setBubbles(reply.result.bubbles);
       overlay.setStatus(n === 0 ? 'Aucune bulle détectée' : `${n} bulle${n > 1 ? 's' : ''} traduite${n > 1 ? 's' : ''}${reply.cached ? ' (depuis le cache local)' : ''}`);
     } catch (e) {
