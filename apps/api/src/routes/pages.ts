@@ -51,6 +51,10 @@ export function toResponseBubbles(
         w: Math.min(clamp01(b.bbox.width / size.width), 1 - x),
         h: Math.min(clamp01(b.bbox.height / size.height), 1 - y),
       },
+      ...(b.polygon && b.polygon.length >= 3
+        ? { polygon: b.polygon.slice(0, 256).map((p) => ({ x: clamp01(p.x / size.width), y: clamp01(p.y / size.height) })) }
+        : {}),
+      ...(b.style ? { style: b.style } : {}),
       sourceText: ocr.text,
       translatedText: translation.text,
     });

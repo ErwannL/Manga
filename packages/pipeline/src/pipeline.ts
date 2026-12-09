@@ -82,7 +82,11 @@ export class StagedPipeline implements TranslationPipeline {
       .filter((r) => rank.has(r.bubbleId) && r.text.trim() !== '')
       .sort((a, b) => (rank.get(a.bubbleId) ?? 0) - (rank.get(b.bubbleId) ?? 0));
 
-    const items = ocrResults.map((r) => ({ bubbleId: r.bubbleId, text: r.text, sourceLang: r.sourceLang }));
+    const styleById = new Map(bubbles.map((b) => [b.id, b.style]));
+    const items = ocrResults.map((r) => {
+      const style = styleById.get(r.bubbleId);
+      return { bubbleId: r.bubbleId, text: r.text, sourceLang: r.sourceLang, ...(style ? { style } : {}) };
+    });
     let translations: Translation[] =
       ocrResults.length === 0 ? [] : await translator.translate({ page, items, context });
 

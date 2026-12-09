@@ -131,8 +131,21 @@ export const bboxSchema = z.object({
 });
 export type BBox = z.infer<typeof bboxSchema>;
 
+/** Nature d'une bulle : pilote la police, la casse et l'italique du lettrage. */
+export const BUBBLE_STYLES = ['speech', 'thought', 'shout', 'sfx', 'narration'] as const;
+export const bubbleStyleSchema = z.enum(BUBBLE_STYLES);
+export type BubbleStyle = z.infer<typeof bubbleStyleSchema>;
+
+/** Point relatif à l'image (0..1). */
+export const pointSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+export type Point = z.infer<typeof pointSchema>;
+
 export const bubbleSchema = z.object({
   bbox: bboxSchema,
+  /** Contour de la bulle (relatif à l'image), si le détecteur le fournit ; sinon le lettrage utilise l'ellipse inscrite dans `bbox`. */
+  polygon: z.array(pointSchema).min(3).max(256).optional(),
+  /** Absent : bulle de dialogue ordinaire. */
+  style: bubbleStyleSchema.optional(),
   sourceText: z.string(),
   translatedText: z.string(),
 });
@@ -153,7 +166,7 @@ export type SeriesWarningDto = z.infer<typeof seriesWarningSchema>;
  * Valeur de `memoryVersion` quand la traduction n'utilise aucune série (pas de `seriesId`) : constante fixe.
  * Incrémenter le suffixe invalide tous les caches clients (changement de pipeline, de prompt ou de format).
  */
-export const NO_SERIES_MEMORY_VERSION = 'no-series-memory:v1';
+export const NO_SERIES_MEMORY_VERSION = 'no-series-memory:v2';
 
 export const memoryVersionResponseSchema = z.object({
   /** Empreinte SHA-256 (hex) de la mémoire de la série : change dès qu'un personnage, un terme ou une expression change. */

@@ -1,4 +1,7 @@
+import type { BubbleStyle } from '@manga/shared';
 import type { Lang } from './langs.js';
+
+export type { BubbleStyle };
 
 export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
 
@@ -32,6 +35,8 @@ export interface Bubble {
   bbox: BBox;
   /** Contour précis de la bulle, si le détecteur le fournit. */
   polygon?: Point[];
+  /** Nature de la bulle (dialogue, pensée, cri, onomatopée, narration), renseignée par le modèle vision ; absente = dialogue. */
+  style?: BubbleStyle;
   /** Rang de lecture (0 = premier), renseigné par le pipeline. */
   readingOrder: number;
 }
@@ -114,7 +119,7 @@ export interface StageOptions {
 export interface TranslateRequest {
   page: Page;
   /** Dans l'ordre de lecture. */
-  items: Array<{ bubbleId: string; text: string; sourceLang: Lang }>;
+  items: Array<{ bubbleId: string; text: string; sourceLang: Lang; style?: BubbleStyle }>;
   context: ChapterContext;
 }
 
