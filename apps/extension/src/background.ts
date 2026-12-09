@@ -3,7 +3,8 @@ import { bubbleSchema } from '@manga/shared';
 import { z } from 'zod';
 import { ApiClient, ApiError } from './api-client.js';
 import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateReply } from './messages.js';
-import { getSettings, getToken } from './settings.js';
+import { getEmail, getSettings, getToken } from './settings.js';
+import { TranslationCache, base64ToBytes, buildCacheKey } from './translation-cache.js';
 
 const MENU_ID = 'manga-translate-image';
 
@@ -28,13 +29,26 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   void sendToContent(tab.id, { type: 'translate-image', srcUrl: info.srcUrl }, info.frameId ?? 0).catch(() => undefined);
 });
 
+const cache = new TranslationCache();
+
 async function translate(image: { mimeType: ImageMimeType; data: string }): Promise<TranslateReply> {
-  const [settings, token] = await Promise.all([getSettings(), getToken()]);
+  const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
   if (!token) return { ok: false, code: 'NOT_LOGGED_IN', message: "Connectez-vous depuis la popup de l'extension" };
+  // Le cache ne doit jamais empêcher de traduire : toute erreur IndexedDB est ignorée (appel API normal).
+  const cacheKey = await buildCacheKey({
+    imageBytes: base64ToBytes(image.data),
+    targetLang: settings.targetLang,
+    user: email,
+  }).catch(() => undefined);
+  if (cacheKey) {
+    const hit = await cache.get(cacheKey.key).catch(() => undefined);
+    if (hit) return { ok: true, cached: true, result: hit };
+  }
   try {
     const client = new ApiClient({ baseUrl: settings.apiUrl, token });
     const result = await client.translate({ image, targetLang: settings.targetLang });
-    return { ok: true, result };
+    if (cacheKey) await cache.put(cacheKey, { bubbles: result.bubbles, warnings: result.warnings }).catch(() => undefined);
+    return { ok: true, cached: false, result };
   } catch (e) {
     if (e instanceof ApiError) return { ok: false, code: e.code, message: e.message };
     return { ok: false, code: 'UNKNOWN', message: 'Erreur inattendue' };
