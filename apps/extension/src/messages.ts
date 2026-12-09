@@ -31,7 +31,7 @@ export type BackgroundMessage = StartSelectionMessage | TranslateMessage | Fetch
 export type ContentMessage = { type: 'start-selection' } | { type: 'translate-image'; srcUrl: string };
 
 export type TranslateReply =
-  | { ok: true; result: TranslatePageResponse }
+  | { ok: true; cached: boolean; result: Pick<TranslatePageResponse, 'bubbles' | 'warnings'> }
   | { ok: false; code: string; message: string };
 
 export type FetchImageReply =

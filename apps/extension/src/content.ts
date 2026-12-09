@@ -35,7 +35,7 @@ if (!g[GUARD]) {
       }
       const n = reply.result.bubbles.length;
       overlay.setBubbles(reply.result.bubbles);
-      overlay.setStatus(n === 0 ? 'Aucune bulle détectée' : `${n} bulle${n > 1 ? 's' : ''} traduite${n > 1 ? 's' : ''}`);
+      overlay.setStatus(n === 0 ? 'Aucune bulle détectée' : `${n} bulle${n > 1 ? 's' : ''} traduite${n > 1 ? 's' : ''}${reply.cached ? ' (depuis le cache local)' : ''}`);
     } catch (e) {
       overlay.setStatus(e instanceof Error ? e.message : 'Erreur inattendue');
     }

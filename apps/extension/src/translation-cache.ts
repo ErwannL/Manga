@@ -1,0 +1,167 @@
+import type { Bubble, SeriesWarningDto } from '@manga/shared';
+
+/**
+ * Cache local des traductions (IndexedDB de l'extension uniquement).
+ *
+ * - Aucune image n'est stockée : seulement le résultat (bulles traduites + avertissements) et une empreinte SHA-256.
+ * - Rien n'est envoyé au serveur ; le cache est effaçable depuis la popup (« Vider le cache »).
+ * - Éviction LRU : au-delà de `maxEntries` entrées ou de `maxBytes` octets, les moins récemment utilisées sont supprimées.
+ */
+
+/**
+ * Version de la mémoire de série.
+ * L'API n'expose aujourd'hui AUCUNE version de la mémoire (la réponse de `POST /pages/translate` n'en porte pas) et
+ * l'extension n'envoie pas encore de `seriesId`. Tant que ce n'est pas le cas, la clé utilise cette constante
+ * documentée : incrémentez-la pour invalider tous les caches (changement de pipeline, de prompt, de format).
+ * Quand l'API renverra une version (ou que l'extension enverra un `seriesId`), passez-les à `buildCacheKey`.
+ */
+export const MEMORY_VERSION_FALLBACK = 'no-series-memory:v1';
+
+export const DEFAULT_MAX_ENTRIES = 500;
+export const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
+
+export interface CachedTranslation {
+  bubbles: Bubble[];
+  warnings?: SeriesWarningDto[] | undefined;
+}
+
+export interface CacheKeyParts {
+  imageBytes: Uint8Array;
+  targetLang: string;
+  /** Compte de l'utilisateur : un autre compte sur le même navigateur ne partage pas le cache. */
+  user?: string | undefined;
+  seriesId?: string | undefined;
+  memoryVersion?: string | undefined;
+}
+
+export interface CacheKey {
+  /** Clé complète (inclut la version de mémoire). */
+  key: string;
+  /** Clé sans la version : sert à purger les entrées périmées de la même page. */
+  group: string;
+}
+
+const hex = (buf: ArrayBuffer): string => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+
+export async function sha256Hex(data: Uint8Array | string): Promise<string> {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+  return hex(await crypto.subtle.digest('SHA-256', bytes as BufferSource));
+}
+
+export function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export async function buildCacheKey(p: CacheKeyParts): Promise<CacheKey> {
+  const [image, user] = await Promise.all([sha256Hex(p.imageBytes), sha256Hex(p.user ?? '')]);
+  const group = await sha256Hex(['v1', image, p.targetLang, user, p.seriesId ?? ''].join('\n'));
+  const memoryVersion = p.memoryVersion ?? MEMORY_VERSION_FALLBACK;
+  return { group, key: await sha256Hex(`${group}\n${memoryVersion}`) };
+}
+
+interface Row {
+  key: string;
+  group: string;
+  value: CachedTranslation;
+  size: number;
+  lastUsed: number;
+}
+
+export interface TranslationCacheOptions {
+  indexedDB?: IDBFactory;
+  dbName?: string;
+  maxEntries?: number;
+  maxBytes?: number;
+  now?: () => number;
+}
+
+const STORE = 'translations';
+
+const done = (tx: IDBTransaction): Promise<void> =>
+  new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Transaction IndexedDB en échec'));
+    tx.onabort = () => reject(tx.error ?? new Error('Transaction IndexedDB annulée'));
+  });
+
+const req = <T>(r: IDBRequest<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error ?? new Error('Requête IndexedDB en échec'));
+  });
+
+export class TranslationCache {
+  private db: Promise<IDBDatabase> | undefined;
+  private readonly maxEntries: number;
+  private readonly maxBytes: number;
+  private readonly now: () => number;
+  private readonly idb: IDBFactory;
+  private readonly dbName: string;
+
+  constructor(opts: TranslationCacheOptions = {}) {
+    this.idb = opts.indexedDB ?? indexedDB;
+    this.dbName = opts.dbName ?? 'manga-translation-cache';
+    this.maxEntries = opts.maxEntries ?? DEFAULT_MAX_ENTRIES;
+    this.maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
+    this.now = opts.now ?? Date.now;
+  }
+
+  private open(): Promise<IDBDatabase> {
+    this.db ??= new Promise<IDBDatabase>((resolve, reject) => {
+      const r = this.idb.open(this.dbName, 1);
+      r.onupgradeneeded = () => {
+        const store = r.result.createObjectStore(STORE, { keyPath: 'key' });
+        store.createIndex('lastUsed', 'lastUsed');
+        store.createIndex('group', 'group');
+      };
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error ?? new Error('Ouverture IndexedDB impossible'));
+    });
+    return this.db;
+  }
+
+  /** Renvoie la traduction en cache (et la marque comme récemment utilisée), ou undefined. */
+  async get(key: string): Promise<CachedTranslation | undefined> {
+    const tx = (await this.open()).transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    const row = (await req(store.get(key))) as Row | undefined;
+    if (row) store.put({ ...row, lastUsed: this.now() } satisfies Row);
+    await done(tx);
+    return row?.value;
+  }
+
+  /** Écrit une traduction, supprime les versions périmées de la même page, puis applique les plafonds (LRU). */
+  async put(k: CacheKey, value: CachedTranslation): Promise<void> {
+    const size = JSON.stringify(value).length;
+    if (size > this.maxBytes) return;
+    const tx = (await this.open()).transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    const stale = (await req(store.index('group').getAllKeys(k.group))) as string[];
+    for (const s of stale) if (s !== k.key) store.delete(s);
+    store.put({ key: k.key, group: k.group, value, size, lastUsed: this.now() } satisfies Row);
+    const rows = (await req(store.index('lastUsed').getAll())) as Row[]; // du plus ancien au plus récent
+    let count = rows.length;
+    let bytes = rows.reduce((n, r) => n + r.size, 0);
+    for (const r of rows) {
+      if (count <= this.maxEntries && bytes <= this.maxBytes) break;
+      if (r.key === k.key) continue;
+      store.delete(r.key);
+      count--;
+      bytes -= r.size;
+    }
+    await done(tx);
+  }
+
+  async count(): Promise<number> {
+    return req((await this.open()).transaction(STORE).objectStore(STORE).count());
+  }
+
+  async clear(): Promise<void> {
+    const tx = (await this.open()).transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).clear();
+    await done(tx);
+  }
+}

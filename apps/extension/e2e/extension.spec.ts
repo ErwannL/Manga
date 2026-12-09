@@ -20,8 +20,10 @@ const PASSWORD = 'correct-horse-battery';
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
 
 /** Pipeline déterministe : deux bulles aux positions connues (le pipeline factice de l'API varie avec l'image). */
+let pipelineCalls = 0;
 const fixedPipeline: TranslationPipeline = {
   processPage(page): Promise<PipelineResult> {
+    pipelineCalls++;
     const box = (x: number, y: number, w: number, h: number) => ({
       x: x * page.width,
       y: y * page.height,
@@ -328,6 +330,53 @@ test.describe.serial('extension MV3', () => {
     await expect(editor.locator('#t-b0')).toHaveValue('Texte corrigé à la main');
     await expect(editor.locator('#f-b0')).toHaveValue('0');
     await editor.close();
+    await page.close();
+  });
+
+  test('cache local : une deuxième traduction de la même page n’appelle pas l’API', async () => {
+    const popup = await openPopup();
+    await popup.locator('summary').click();
+    await popup.locator('#clear-cache').focus(); // accessible au clavier
+    await popup.keyboard.press('Enter');
+    await expect(popup.locator('#message')).toContainText('Cache local vidé');
+    await popup.close();
+
+    const page = await context.newPage();
+    await page.goto(pageUrl);
+    const srcUrl = await page.locator('#manga-page').evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(pageUrl);
+    const translate = async (): Promise<void> => {
+      await sw.evaluate(
+        async ({ tabId: id, srcUrl: url }) => {
+          await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+          await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+        },
+        { tabId, srcUrl },
+      );
+    };
+    const status = page.locator('[data-manga-overlay] .status');
+    const before = pipelineCalls;
+
+    await translate();
+    await expect(page.locator('[data-manga-overlay] .bubble')).toHaveCount(2);
+    await expect(status).not.toContainText('cache');
+    expect(pipelineCalls).toBe(before + 1);
+
+    await translate(); // même page : servie par le cache local
+    await expect(status).toContainText('depuis le cache local');
+    await expect(page.locator('[data-manga-overlay] .bubble')).toHaveCount(2);
+    expect(pipelineCalls).toBe(before + 1);
+
+    // Après « Vider le cache », la page est retraduite par l'API.
+    const popup2 = await openPopup();
+    await popup2.locator('summary').click();
+    await popup2.locator('#clear-cache').click();
+    await expect(popup2.locator('#message')).toContainText('Cache local vidé');
+    await popup2.close();
+    await translate();
+    await expect(status).not.toContainText('cache');
+    await expect(page.locator('[data-manga-overlay] .bubble')).toHaveCount(2);
+    expect(pipelineCalls).toBe(before + 2);
     await page.close();
   });
 

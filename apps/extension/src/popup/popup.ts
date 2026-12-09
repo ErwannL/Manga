@@ -3,6 +3,7 @@ import { hostPermissionPattern, normalizeApiUrl } from '../api-url.js';
 import type { SimpleReply } from '../messages.js';
 import { getEmail, getSettings, getToken, saveSettings, setSession } from '../settings.js';
 import type { TargetLang } from '../settings.js';
+import { TranslationCache } from '../translation-cache.js';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -92,6 +93,17 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', (ev) => {
 $<HTMLSelectElement>('target-lang').addEventListener('change', (ev) => {
   const value = (ev.target as HTMLSelectElement).value;
   void saveSettings({ targetLang: (value === 'en' ? 'en' : 'fr') satisfies TargetLang });
+});
+
+$('clear-cache').addEventListener('click', () => {
+  void (async () => {
+    try {
+      await new TranslationCache().clear();
+      say('Cache local vidé');
+    } catch {
+      say('Impossible de vider le cache', true);
+    }
+  })();
 });
 
 $('logout').addEventListener('click', () => {
