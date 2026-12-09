@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "paths": {
+      "@manga/shared": ["../shared/src/index.ts"],
+      "@manga/lettering": ["../lettering/src/index.ts"],
+      "@manga/client-core": ["./src/index.ts"]
+    }
+  },
+  "include": ["src", "test", "vitest.config.ts"]
+}

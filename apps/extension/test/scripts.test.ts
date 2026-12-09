@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TARGET_LANGUAGES } from '@manga/shared';
-import { COMIC_FAMILY, DISPLAY_FAMILY, FONT_STACKS, fontStackFor } from '../src/font-stacks.js';
-import { isRtlLang, langRenderOptions } from '../src/lang-render.js';
+import { COMIC_FAMILY, DISPLAY_FAMILY, FONT_STACKS, fontStackFor } from '@manga/client-core';
+import { isRtlLang, langRenderOptions } from '@manga/client-core';
 import { renderEditedPage } from '../src/editor/page-render.js';
 import type { EditDoc } from '../src/editor/state.js';
-import { createBubbleElement } from '../src/overlay-bubble.js';
-import { computeOverlayLayout } from '../src/overlay-layout.js';
-import { LayerSurface } from '../src/overlay-render.js';
+import { createBubbleElement } from '@manga/client-core';
+import { computeOverlayLayout } from '@manga/client-core';
+import { LayerSurface } from '@manga/client-core';
 
 describe('fontStackFor', () => {
   it('langues latines et inconnues : piles inchangées', () => {

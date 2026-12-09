@@ -1,8 +1,8 @@
 import type { Bubble } from '@manga/shared';
-import { computeOverlayLayout } from '../../extension/src/overlay-layout.js';
-import { createBubbleElement } from '../../extension/src/overlay-bubble.js';
-import { renderLayer } from '../../extension/src/overlay-render.js';
-import type { LayerRender } from '../../extension/src/overlay-render.js';
+import { computeOverlayLayout } from '@manga/client-core';
+import { createBubbleElement } from '@manga/client-core';
+import { renderLayer } from '@manga/client-core';
+import type { LayerRender } from '@manga/client-core';
 import { ensureFonts } from './fonts.js';
 
 export interface OverlayView {

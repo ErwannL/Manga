@@ -1,6 +1,6 @@
 import { base64ToBlob, captureImage } from './image-capture.js';
 import type { ContentMessage, OpenEditorMessage, TranslateMessage, TranslateReply } from './messages.js';
-import { prepareForUpload } from './downscale.js';
+import { prepareForUpload } from '@manga/client-core';
 import { createOverlay } from './overlay.js';
 import type { OverlayController } from './overlay.js';
 import { canvasRasterizer } from './raster.js';

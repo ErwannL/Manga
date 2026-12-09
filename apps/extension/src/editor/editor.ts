@@ -6,7 +6,7 @@ import { ensureFonts } from '../fonts.js';
 import { PageRenderer } from './canvas-surface.js';
 import { overflowingIds } from './page-render.js';
 import { getSettings } from '../settings.js';
-import { isRtlLang } from '../lang-render.js';
+import { isRtlLang } from '@manga/client-core';
 import { initWorkflow } from './workflow.js';
 import { clearEdits, loadEdits, saveEdits } from './storage.js';
 import { boxToPx, docFromApi, History, mergeSaved, normalizeFontSize, setBoxPx, updateBubble } from './state.js';

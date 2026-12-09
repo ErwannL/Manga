@@ -1,10 +1,10 @@
 import type { Bubble } from '@manga/shared';
 import { ensureFonts } from './fonts.js';
-import { computeOverlayLayout } from './overlay-layout.js';
-import { UNTRANSLATED_CSS, createBubbleElement } from './overlay-bubble.js';
-import type { OverlayLayout } from './overlay-layout.js';
-import { renderLayer } from './overlay-render.js';
-import type { LayerRender } from './overlay-render.js';
+import { computeOverlayLayout } from '@manga/client-core';
+import { UNTRANSLATED_CSS, createBubbleElement } from '@manga/client-core';
+import type { OverlayLayout } from '@manga/client-core';
+import { renderLayer } from '@manga/client-core';
+import type { LayerRender } from '@manga/client-core';
 
 export const OVERLAY_HOST_ATTR = 'data-manga-overlay';
 

@@ -1,5 +1,5 @@
-import { prepareForUpload, DEFAULT_MAX_IMAGE_LONG_SIDE } from '../../extension/src/downscale.js';
-import type { EncodedImage, PreparedImage } from '../../extension/src/downscale.js';
+import { prepareForUpload, DEFAULT_MAX_IMAGE_LONG_SIDE } from '@manga/client-core';
+import type { EncodedImage, PreparedImage } from '@manga/client-core';
 import { blobToBase64, canvasRasterizer } from './raster.js';
 import { checkPickedFile, fitsApiLimit, isApiMime } from './logic.js';
 

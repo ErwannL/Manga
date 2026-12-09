@@ -9,6 +9,7 @@
   "workspaces": [
     "packages/shared",
     "packages/lettering",
+    "packages/client-core",
     "packages/pipeline",
     "packages/series-memory",
     "packages/memory-trial",

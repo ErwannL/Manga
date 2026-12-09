@@ -6,8 +6,8 @@ import {
   targetLanguageInfo,
   targetLanguageOptionText,
 } from '@manga/shared';
-import { ApiClient, ApiError } from '../api-client.js';
-import { hostPermissionPattern, normalizeApiUrl } from '../api-url.js';
+import { ApiClient, ApiError } from '@manga/client-core';
+import { hostPermissionPattern, normalizeApiUrl } from '@manga/client-core';
 import type { SimpleReply } from '../messages.js';
 import { getEmail, getSettings, getToken, saveSettings, setSession } from '../settings.js';
 import { clearLocalReadingData } from '../local-data.js';

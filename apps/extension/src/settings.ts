@@ -1,7 +1,7 @@
 import { DEFAULT_TARGET_LANGUAGE, isTargetLanguage } from '@manga/shared';
 import type { TargetLanguageCode } from '@manga/shared';
-import { DEFAULT_API_URL, normalizeApiUrl } from './api-url.js';
-import { DEFAULT_MAX_IMAGE_LONG_SIDE, sanitizeMaxLongSide } from './downscale.js';
+import { DEFAULT_API_URL, normalizeApiUrl } from '@manga/client-core';
+import { DEFAULT_MAX_IMAGE_LONG_SIDE, sanitizeMaxLongSide } from '@manga/client-core';
 
 export type TargetLang = TargetLanguageCode;
 

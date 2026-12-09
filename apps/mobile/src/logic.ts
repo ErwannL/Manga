@@ -1,6 +1,6 @@
 import { IMAGE_MIME_TYPES, MAX_IMAGE_BASE64_LENGTH, targetLanguageInfo } from '@manga/shared';
 import type { ImageMimeType, QuotaStatus } from '@manga/shared';
-import { ApiError } from '../../extension/src/api-client.js';
+import { ApiError } from '@manga/client-core';
 
 /** Mention affichée avant tout envoi. */
 export const RIGHTS_NOTICE = 'uniquement des images que vous avez le droit de traiter';

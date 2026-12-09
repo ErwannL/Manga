@@ -1,4 +1,4 @@
-import type { Candidate, Rasterizer } from '../../extension/src/downscale.js';
+import type { Candidate, Rasterizer } from '@manga/client-core';
 
 export function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

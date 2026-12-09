@@ -1,5 +1,5 @@
 import type { PageAction, SeriesRole, WorkBubble, WorkPage } from '@manga/shared';
-import { ApiClient, ApiError } from '../api-client.js';
+import { ApiClient, ApiError } from '@manga/client-core';
 import { getSettings, getToken } from '../settings.js';
 import { loadLink, saveLink } from './storage.js';
 import { ACTION_LABELS, ROLE_LABELS, describeEvent, workflowView } from './workflow-model.js';

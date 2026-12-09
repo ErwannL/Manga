@@ -1,5 +1,5 @@
 import type { ShapedReport } from '@manga/lettering';
-import { LayerSurface } from '../overlay-render.js';
+import { LayerSurface } from '@manga/client-core';
 import { renderEditedPage } from './page-render.js';
 import type { EditDoc } from './state.js';
 

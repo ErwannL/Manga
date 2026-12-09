@@ -1,6 +1,6 @@
 import { DEFAULT_TARGET_LANGUAGE, PRODUCT_NAME } from '@manga/shared';
 import type { Bubble, QuotaStatus, TargetLanguageCode } from '@manga/shared';
-import { ApiClient, ApiError } from '../../extension/src/api-client.js';
+import { ApiClient, ApiError } from '@manga/client-core';
 import { clearSession, loadSession, saveSession } from './session.js';
 import type { Session } from './session.js';
 import { RIGHTS_NOTICE, describeError, languageLabel, quotaSummary } from './logic.js';

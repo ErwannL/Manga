@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '../../extension/src/api-client.js';
+import { ApiError } from '@manga/client-core';
 import { MAX_PICKED_BYTES, RIGHTS_NOTICE, checkPickedFile, describeError, fitsApiLimit, languageLabel, quotaSummary } from '../src/logic.js';
 import { resolveApiUrl } from '../src/config.js';
 import { clearSession, loadSession, saveSession } from '../src/session.js';

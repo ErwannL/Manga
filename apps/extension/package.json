@@ -12,6 +12,7 @@
     "e2e": "npm run build && playwright test"
   },
   "dependencies": {
+    "@manga/client-core": "^0.1.0",
     "@manga/shared": "^0.1.0",
     "zod": "^4.6.7"
   },
