@@ -5,6 +5,70 @@ Monorepo npm workspaces : `packages/shared` (schémas zod et types partagés), `
 
 Le nom commercial (**Lumiraw**) vient d'une seule source : `PRODUCT_NAME` dans `packages/shared/src/brand.ts` (site, manifest et pages de l'extension, spec OpenAPI). Les paquets `@manga/*`, le dépôt et les variables d'environnement gardent leur nom.
 
+## Mise en service (liste unique pour Erwann)
+
+À suivre **dans l'ordre**, une case après l'autre. Rien n'est à inventer : chaque valeur vient d'un tableau de bord ou d'une décision citée. Les sections « Déploiement », « Paiement » et « Extension » plus bas donnent le détail technique.
+
+**Avant de commencer** : la mise en service se fait en **mode test Stripe** (`STRIPE_ALLOW_LIVE` reste absente : une clé `sk_live_…` est refusée au démarrage). Le site et l'API doivent partager le **même domaine enregistrable** (`<domaine>` et `api.<domaine>`) : le cookie de session est `SameSite=Strict` et le site appelle l'API avec `credentials: 'include'` ; avec `*.vercel.app` + `*.onrender.com`, la connexion depuis le site ne fonctionnerait pas.
+
+1. **Comptes et domaine.** Ouvrir les comptes Neon, Render, Vercel, Stripe, Anthropic (Console), Chrome Web Store (compte développeur), Microsoft Edge Add-ons (Partner Center) et Opera Add-ons ; choisir le nom de domaine `<domaine>` chez un registrar. Dans la Console Anthropic, **fixer un plafond de dépense**.
+2. **Neon (base).** Neon → New project → région **AWS Europe (Frankfurt)**, Postgres 16 ou plus. Écran du projet → bouton « Connect » : relever deux chaînes de connexion, toutes deux terminées par `?sslmode=require` (à ajouter si absent) :
+   - avec « Connection pooling » **activé** (hôte contenant `-pooler`) : ce sera `DATABASE_URL` ;
+   - avec « Connection pooling » **désactivé** (hôte sans `-pooler`) : ce sera `DATABASE_URL_DIRECT` (utilisée seulement par les migrations).
+3. **Stripe (mode test).** Activer « Test mode » dans le tableau de bord, puis :
+   1. Product catalog → créer 5 prix : abonnement **mensuel** (récurrent), abonnement **annuel** (récurrent) et un prix **unique** par pack de crédits : 50, 200 et 1000 pages (`CREDIT_PACKS`, `packages/shared/src/plans.ts`). Les montants sont une décision à prendre (toi / Fable) : le code n'en contient aucun. Noter l'identifiant `price_…` de chacun (page du prix).
+   2. Settings → Billing → Customer portal : enregistrer la configuration par défaut (sans elle, `POST /billing/portal` échoue).
+   3. Developers → API keys → « Secret key » `sk_test_…` (= `STRIPE_SECRET_KEY`).
+   4. Le webhook se crée à l'étape 6 (il faut l'URL de l'API).
+4. **Secret de session.** Sur ta machine : `openssl rand -base64 48` (= `SESSION_SECRET`, propre à cet environnement, jamais réutilisé ailleurs).
+5. **Render (API).** Render → New → **Blueprint** → dépôt GitHub, branche `main` : Render lit `render.yaml` (service `manga-api`, Node 22, région Frankfurt, **plan `starter`** : `preDeployCommand` n'existe pas sur l'offre gratuite). Saisir les variables `sync: false`, **une par une** :
+
+   | Variable | Où trouver la valeur |
+   |---|---|
+   | `DATABASE_URL` | étape 2, chaîne **poolée** |
+   | `DATABASE_URL_DIRECT` | étape 2, chaîne **directe** |
+   | `SESSION_SECRET` | étape 4 |
+   | `ANTHROPIC_API_KEY` | Console Anthropic → API keys → Create key (vide = pipeline factice, utile pour un premier test sans coût) |
+   | `STRIPE_SECRET_KEY` | étape 3.3 (`sk_test_…`) |
+   | `STRIPE_WEBHOOK_SECRET` | étape 6 ; **obligatoire dès que `STRIPE_SECRET_KEY` est saisie** (avec `SITE_URL`) : sinon l'API refuse de démarrer. Laisser aussi `STRIPE_SECRET_KEY` vide tant que le webhook n'existe pas, ou faire l'étape 6 avant le premier déploiement |
+   | `STRIPE_PRICE_MONTHLY` | étape 3.1, prix mensuel |
+   | `STRIPE_PRICE_ANNUAL` | étape 3.1, prix annuel |
+   | `STRIPE_PRICE_CREDITS_PACK_50` | étape 3.1, pack 50 pages |
+   | `STRIPE_PRICE_CREDITS_PACK_200` | étape 3.1, pack 200 pages |
+   | `STRIPE_PRICE_CREDITS_PACK_1000` | étape 3.1, pack 1000 pages |
+   | `SITE_URL` | `https://<domaine>` (sans chemin ni `/` final) |
+   | `SITE_ORIGINS` | `https://<domaine>` (plus `https://www.<domaine>` si utilisé), séparées par des virgules |
+   | `EXTENSION_ORIGINS` | étape 10 : `chrome-extension://<ID>` ; laisser vide jusque-là |
+
+   Déjà fixées par `render.yaml` (rien à saisir) : `NODE_VERSION=22`, `NODE_ENV=production`, `HOST=0.0.0.0`, `TRUST_PROXY=true`, `COOKIE_SECURE=true` ; `PORT` est injecté par Render. Facultatives (défauts sûrs, voir « Variables d'environnement ») : `LOG_LEVEL`, `SESSION_TTL_HOURS`, `AUTH_RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_WINDOW_SECONDS`, `SERIES_RATE_LIMIT_MAX`, `BILLING_RATE_LIMIT_MAX`, `API_KEY_RATE_LIMIT_MAX`, `API_KEY_RATE_LIMIT_WINDOW_SECONDS`, `V1_CORS_ORIGINS`, `PIPELINE_TIMEOUT_MS`, `TERMS_VERSION`, `USD_EUR_RATE`. **Ne pas** définir `STRIPE_ALLOW_LIVE`.
+   Puis Settings → Custom Domains → `api.<domaine>` ; créer chez le registrar le CNAME indiqué par Render (TLS automatique). Le déploiement applique les migrations (`preDeployCommand`) ; dans Render → Logs, aucune erreur `Configuration invalide : …` ne doit apparaître.
+6. **Webhook Stripe.** Stripe (mode test) → Developers → Webhooks → Add endpoint : URL `https://api.<domaine>/billing/webhook` ; événements : `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`. Ouvrir l'endpoint → « Signing secret » `whsec_…` : le saisir dans Render (`STRIPE_WEBHOOK_SECRET`) et redéployer.
+7. **Vercel (site).** Add New → Project → dépôt GitHub ; **Root Directory `apps/site`** (laisser « Include source files outside of the Root Directory » activé). Variables d'environnement (Production) :
+   - `PUBLIC_API_URL` = `https://api.<domaine>` (sans `/` final ; **sert aussi d'URL d'API à l'extension empaquetée par le build**) ;
+   - `PUBLIC_SITE_URL` = `https://<domaine>` ;
+   - `PUBLIC_CHROME_STORE_URL`, `PUBLIC_EDGE_STORE_URL` : à renseigner à l'étape 11 (vides, la page de téléchargement affiche « Bientôt disponible »).
+
+   Settings → Domains → `<domaine>` (et `www` en redirection) ; créer chez le registrar les enregistrements demandés par Vercel.
+8. **Resserrer la CSP du site.** Dans `apps/site/vercel.json`, remplacer `connect-src 'self' https:` par `connect-src 'self' https://api.<domaine>` (valeur connue seulement maintenant), commiter sur `main` et laisser Vercel redéployer.
+9. **Construire l'extension de production.** Sur ta machine (Node 22) : `npm ci`, puis `MANGA_API_URL=https://api.<domaine> npm run package -w @manga/extension` → `apps/extension/release/manga-extension-<version>.zip` (`manifest.json` à la racine). La version vient de `apps/extension/manifest.json` : l'incrémenter pour chaque nouvelle soumission. Le même zip sert aux trois boutiques.
+10. **Publier l'extension.** Dans chaque boutique : téléverser le zip, indiquer la politique de confidentialité `https://<domaine>/confidentialite`, le but unique (traduction de pages que l'utilisateur a le droit de traiter), la justification des permissions (`activeTab`, `contextMenus`, `storage`, `scripting` ; hôtes en option demandés à l'exécution) et la déclaration de données (e-mail ; l'image traitée est envoyée à l'API et **n'est pas conservée**). Les formulaires évoluent : suivre les écrans de chaque boutique.
+    - **Chrome Web Store** (Developer Dashboard → New item) : l'identifiant de l'extension (32 lettres) s'affiche dès la création de la fiche, avant publication. **Brave n'a pas de boutique propre : il installe depuis ce même Chrome Web Store** (même fiche, même lien).
+    - **Microsoft Edge Add-ons** (Partner Center → Edge extensions → New extension) : même zip ; Edge attribue son propre identifiant.
+    - **Opera Add-ons** (addons.opera.com → espace développeur → téléverser une extension) : même zip ; Opera attribue son propre identifiant (les utilisateurs d'Opera peuvent aussi installer la fiche du Chrome Web Store avec l'extension « Install Chrome Extensions »).
+
+    Reporter **chaque** identifiant dans Render → `EXTENSION_ORIGINS`, sous la forme `chrome-extension://<ID>` (plusieurs valeurs séparées par des virgules), puis laisser Render redéployer.
+11. **Liens des boutiques.** Une fois les fiches publiées, saisir `PUBLIC_CHROME_STORE_URL` et `PUBLIC_EDGE_STORE_URL` dans Vercel et redéployer (le site n'a pas de lien Opera dédié : la page de téléchargement renvoie vers le Chrome Web Store ou le zip).
+12. **Juridique.** Remplacer tous les `À compléter` / `[…]` des pages mentions légales, CGU, CGV et confidentialité (éditeur, adresse, SIRET, contact, hébergeurs Render / Vercel / Neon, durées de conservation, sous-traitants Anthropic et Stripe, transferts hors UE). Préciser dans la politique de confidentialité que la suppression du compte annule l'abonnement mais que **Stripe conserve le client et ses factures** pendant la durée légale comptable. Faire valider par un juriste avant l'ouverture publique.
+13. **Vérifications après déploiement.**
+    - `https://api.<domaine>/health` répond 200 `{"status":"ok"}` ; `https://api.<domaine>/v1/openapi.json` répond 200.
+    - Render → Logs : lignes JSON sans e-mail, cookie ni jeton ; aucune erreur au démarrage.
+    - Site : créer un compte (CGU cochées), se déconnecter, se reconnecter. Dans les outils du navigateur, le cookie `sid` est posé sur `api.<domaine>` avec `Secure`, `HttpOnly`, `SameSite=Strict`.
+    - Extension (zip ou boutique) : connexion, traduction d'une image de la page de test (`apps/extension/test-page`) ; le quota affiché baisse ; au 11e essai du plan gratuit, l'API répond 402 « Quota de pages épuisé ».
+    - Paiement (carte de test `4242 4242 4242 4242`) : abonnement mensuel puis pack de crédits ; Stripe → Webhooks : l'endpoint affiche des livraisons « 200 » ; la page compte montre le plan et les crédits ; le portail client s'ouvre.
+    - RGPD : sur un compte jetable, « Exporter mes données » (JSON complet) puis « Supprimer mon compte » ; l'abonnement de test apparaît annulé dans Stripe.
+    - Neon → sauvegardes / restauration : vérifier la rétention du plan choisi.
+    - Passage en production Stripe (clés `sk_live_…`, `STRIPE_ALLOW_LIVE=true`, nouveaux prix et nouveau webhook) : **hors de cette liste, décision à prendre avec Fable** une fois tout ce qui précède vert.
+
 ## Installation
 
 Node 22+ (requis par Astro) (voir `.nvmrc`).
@@ -73,7 +137,7 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 - Séries et mémoire (authentifiées, rate limitées, accès selon le rôle sur la série, voir « Workflow » ci-dessous ; 404 pour un non-membre) :
   `GET/POST /series`, `GET/PUT/DELETE /series/:id`, puis pour `characters`, `glossary`, `expressions` : `GET/POST /series/:id/<type>` et `PUT/DELETE /series/:id/<type>/:itemId`.
   Corps validés par les schémas zod de `@manga/series-memory` (sans `id` ni `seriesId`, attribués côté serveur) ; un terme de glossaire est unique par série (POST du même terme = mise à jour, PUT en doublon = 409). Plafonds : 100 séries par utilisateur, 2000 entrées par type et par série.
-- `GET /me/export` et `DELETE /me` couvrent aussi les séries (personnages, glossaire, expressions), les pages traduites des chapitres et le workflow (adhésions, historique dont l'utilisateur est l'auteur).
+- `GET /me/export` et `DELETE /me` couvrent aussi les séries (personnages, glossaire, expressions), les pages traduites des chapitres et le workflow (adhésions, historique dont l'utilisateur est l'auteur). L'export contient aussi `workPages` (traductions du workflow des séries possédées ou créées par l'utilisateur) et `billing` (identifiants Stripe et état de l'abonnement, jamais de donnée de carte). Toutes les réponses de l'API portent `Cache-Control: no-store` et `X-Content-Type-Options: nosniff`.
 
 Base de données : `npm run migrate` applique d'abord `migrateSeriesMemory` (tables `sm_*` de `@manga/series-memory`) puis `apps/api/migrations/*.sql` (dont `002` : `series_owners`, `chapter_pages` ; `003` : `series_members`, `work_pages`, `work_page_history` ; `004` : `billing_accounts`, `billing_events` ; `005` : `api_keys`).
 
@@ -376,17 +440,9 @@ Les autres variables (`SESSION_TTL_HOURS`, rate limits, `TERMS_VERSION`, `PIPELI
 - **URL d'API de production** (variable de build `MANGA_API_URL`, sinon `PUBLIC_API_URL`) : https obligatoire hors localhost, origine sans chemin. Elle devient l'URL par défaut de l'extension **et** l'unique `host_permissions` du manifest (aucune demande de permission à l'installation) ; `http://localhost/*` passe en `optional_host_permissions`, avec `https://*/*` et `http://127.0.0.1/*` (un utilisateur peut toujours changer l'URL dans la popup). Sans variable : build de développement (`http://localhost:3000`) et avertissement.
 - **ID de l'extension** : charger le zip (ou `apps/extension/dist`) dans `chrome://extensions`, relever l'ID (32 lettres), le mettre dans `EXTENSION_ORIGINS` côté Render. L'ID n'est stable que si la clé de l'extension l'est : avec le chargement « unpacked », il dépend du chemin ; l'ID définitif est celui attribué par le Chrome Web Store (ou une clé `key` du manifest, à décider à la publication).
 
-### 5. Checklist de mise en service (Erwann)
+### 5. Checklist de mise en service
 
-- [ ] **Comptes** : Neon, Render, Vercel, Stripe (clés de test d'abord), Anthropic (clé API avec plafond de dépense) ; registrar du nom de domaine.
-- [ ] **Régions UE** : Neon Frankfurt, Render Frankfurt (déjà dans `render.yaml`) ; Vercel : site statique (CDN), pas de fonction.
-- [ ] **Domaines** : `<domaine>` → Vercel, `api.<domaine>` → Render. **Même domaine enregistrable obligatoire** : le cookie de session est `sameSite=strict` et le site appelle l'API en `credentials: 'include'` ; sur deux domaines enregistrables différents, la connexion depuis le site ne fonctionnerait pas.
-- [ ] **Secrets Render** : `DATABASE_URL` (poolée), `DATABASE_URL_DIRECT`, `SESSION_SECRET` (nouveau, jamais celui d'un autre environnement), `ANTHROPIC_API_KEY`, `STRIPE_*`.
-- [ ] **CORS** : `SITE_ORIGINS=https://<domaine>` ; `EXTENSION_ORIGINS=chrome-extension://<id>` (après le premier chargement de l'extension).
-- [ ] **Vercel** : `PUBLIC_API_URL`, `PUBLIC_SITE_URL` ; puis resserrer `connect-src` dans `apps/site/vercel.json`.
-- [ ] **Vérifications** : `https://api.<domaine>/health` répond 200 ; inscription et connexion depuis le site (cookie `sid` posé sur `api.<domaine>`, `Secure`, `HttpOnly`) ; téléchargement du zip depuis `/telechargement/` ; extension : connexion puis traduction d'une image de test.
-- [ ] **Juridique** : remplacer les placeholders des mentions légales / CGU / CGV / confidentialité (hébergeurs : Render, Vercel, Neon) et faire valider par un juriste avant ouverture publique.
-- [ ] **Sauvegardes** : vérifier la rétention (« point-in-time restore ») du plan Neon choisi.
+Voir la section « Mise en service (liste unique pour Erwann) » en tête de ce document : c'est la seule liste à suivre.
 
 ## Étude : application mobile
 
