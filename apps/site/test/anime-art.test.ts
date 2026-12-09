@@ -41,12 +41,11 @@ describe('direction artistique « fan / otaku » : décors dessinés à la main'
     expect(scenery).toContain('bl-${variant}');
   });
 
-  it('plus aucun personnage dessiné en SVG : l’illustration d’en-tête est une image WebP', () => {
+  it('plus aucun personnage dessiné en SVG : les personnages sont des images WebP détourées (composant CastMember)', () => {
     expect(existsSync(join(src, 'components/Heroine.astro'))).toBe(false);
     expect(existsSync(join(src, 'components/Lumi.astro'))).toBe(false);
-    const photo = read('components/HeroinePhoto.astro');
-    expect(photo).toContain('1100');
-    expect(photo).not.toContain('1408');
+    expect(existsSync(join(src, 'components/HeroinePhoto.astro'))).toBe(false);
+    expect(read('components/CastMember.astro')).toContain('<picture');
   });
 
   it('aucun JavaScript ajouté par les composants de la direction artistique', () => {
