@@ -22,6 +22,7 @@ describe('buildCacheKey', () => {
     for (const other of [
       { ...base, imageBytes: bytes(1, 2, 4) },
       { ...base, targetLang: 'en' },
+      { ...base, targetLang: 'pt-BR' },
       { ...base, user: 'b@x.fr' },
       { ...base, seriesId: 'serie-1' },
     ]) {

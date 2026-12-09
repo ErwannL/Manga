@@ -59,6 +59,19 @@ describe('ApiClient', () => {
     expect(JSON.parse(init.body as string)).toMatchObject({ targetLang: 'fr', image: { mimeType: 'image/png' } });
   });
 
+  it('preferences / setTargetLanguage : GET puis PATCH /me/preferences, réponse validée contre la liste fermée', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json(200, { targetLanguage: 'ko' })).mockResolvedValueOnce(json(200, { targetLanguage: 'pt-BR' }));
+    const client = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock });
+    expect((await client.preferences()).targetLanguage).toBe('ko');
+    expect((await client.setTargetLanguage('pt-BR')).targetLanguage).toBe('pt-BR');
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe('http://x.test/me/preferences');
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body as string)).toEqual({ targetLanguage: 'pt-BR' });
+    const bad = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: vi.fn().mockResolvedValue(json(200, { targetLanguage: 'xx' })) });
+    await expect(bad.preferences()).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+  });
+
   it('memoryVersion : GET /series/:id/memory-version', async () => {
     const fetchMock = vi.fn().mockResolvedValue(json(200, { memoryVersion: 'abc123' }));
     const client = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   historyEventSchema,
   memoryVersionResponseSchema,
+  preferencesSchema,
   quotaStatusSchema,
   seriesRoleSchema,
   tokenResponseSchema,
@@ -11,6 +12,8 @@ import {
 import type {
   HistoryEvent,
   PageAction,
+  Preferences,
+  TargetLanguageCode,
   QuotaStatus,
   SeriesRole,
   TokenResponse,
@@ -90,6 +93,15 @@ export class ApiClient {
 
   async usage(): Promise<QuotaStatus> {
     return (await this.request('GET', '/me/usage', usageSchema)).quota;
+  }
+
+  /** Préférences du compte (langue cible). */
+  preferences(): Promise<Preferences> {
+    return this.request('GET', '/me/preferences', preferencesSchema);
+  }
+
+  setTargetLanguage(targetLanguage: TargetLanguageCode): Promise<Preferences> {
+    return this.request('PATCH', '/me/preferences', preferencesSchema, { targetLanguage });
   }
 
   translate(req: TranslatePageRequest): Promise<TranslatePageResponse> {
