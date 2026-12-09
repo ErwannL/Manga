@@ -151,7 +151,11 @@ Chaque étape est une interface (`BubbleDetector`, `OcrEngine`, `Translator`, `C
 - **réel** (clé `ANTHROPIC_API_KEY` ou `mode: 'real'`) : `AnthropicVisionAdapter` (détection + OCR en un appel vision) et
   `AnthropicTranslator`, modèle `claude-sonnet-5-5`, sorties JSON validées par zod (une sortie malformée lève `PipelineOutputError`).
   La clé reste côté serveur. Le callback `onCost` reçoit `{ provider, model, inputUnits, outputUnits, costMicroEur }`,
-  à brancher sur `AiCostService.record` (en ajoutant `userId`). Les tarifs par défaut (`DEFAULT_PRICING`) sont provisoires.
+  à brancher sur `AiCostService.record` (en ajoutant `userId`). Les coûts viennent d'une table par modèle en USD
+  (`MODEL_PRICES_USD`, grille officielle Anthropic relevée le 2026-12-09 : `claude-sonnet-5-5` 2 $ / 10 $, `claude-haiku-5-5` 0,10 $ / 0,50 $,
+  `claude-opus-5-5` 4 $ / 20 $ par million de tokens entrée / sortie), convertie en EUR avec `USD_EUR_RATE` (défaut 0.92, indicatif).
+  Un modèle inconnu lève une erreur explicite, sauf surcharge `ANTHROPIC_PRICE_INPUT_USD_PER_MTOK` / `ANTHROPIC_PRICE_OUTPUT_USD_PER_MTOK`.
+  Voir `docs/costs.md` (recalcul de l'essai réel et estimation Haiku).
 
 `processChapter(pages, { targetLang })` traite les pages dans l'ordre et transmet les pages déjà traduites comme contexte ;
 `SeriesMemory` est un hook optionnel (implémenté par `SeriesMemoryService` de `@manga/series-memory`, voir plus bas). Le sens de lecture suit la langue
@@ -187,7 +191,8 @@ ANTHROPIC_API_KEY=... npm run pipeline:snapshot -w @manga/pipeline -- \
 # -> fixtures/results/anthropic-fr.json
 ```
 Le fichier de résultats contient, par page : bulles détectées, texte OCR vs attendu (similarité 0..1), traductions,
-tokens entrée/sortie et coût en micro-EUR, puis les totaux.
+tokens entrée/sortie et coût en micro-EUR, puis les totaux. Le fichier `anthropic-fr.json` enregistré date de l'ancien tarif provisoire
+(41 784 micro-EUR) ; son coût recalculé avec la grille officielle (25 629 micro-EUR) est dans `docs/costs.md`.
 
 ## Extension navigateur (`apps/extension`)
 

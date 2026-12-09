@@ -26,16 +26,11 @@ export interface MessageResponse {
   usage: { input_tokens: number; output_tokens: number };
 }
 
-/** Tarifs en micro-euros par million de tokens. Valeurs provisoires, à confirmer avec la grille du fournisseur. */
+/** Tarifs en micro-euros par million de tokens (voir `pricing.ts` : table par modèle en USD + taux de conversion). */
 export interface Pricing {
   inputMicroEurPerMTok: number;
   outputMicroEurPerMTok: number;
 }
-
-export const DEFAULT_PRICING: Pricing = {
-  inputMicroEurPerMTok: 3_000_000,
-  outputMicroEurPerMTok: 15_000_000,
-};
 
 export class PipelineOutputError extends Error {
   constructor(

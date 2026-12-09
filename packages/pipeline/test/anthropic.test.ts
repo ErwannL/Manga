@@ -149,7 +149,7 @@ describe('AnthropicTranslator', () => {
     });
     await translator.translate(request());
     expect(costs).toEqual([
-      { provider: 'anthropic', model: 'claude-sonnet-5-5', inputUnits: 2000, outputUnits: 100, costMicroEur: 6000 + 1500 },
+      { provider: 'anthropic', model: 'claude-sonnet-5-5', inputUnits: 2000, outputUnits: 100, costMicroEur: 3680 + 920 },
     ]);
   });
 });
