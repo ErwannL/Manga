@@ -197,6 +197,36 @@ Le fichier de résultats contient, par page : bulles détectées, texte OCR vs a
 tokens entrée/sortie et coût en micro-EUR, puis les totaux. Le fichier `anthropic-fr.json` enregistré date de l'ancien tarif provisoire
 (41 784 micro-EUR) ; son coût recalculé avec la grille officielle (25 629 micro-EUR) est dans `docs/costs.md`.
 
+## Essai réel de la mémoire de série (`packages/memory-trial`)
+
+Mesure si un terme verrouillé du glossaire reste constant sur 3 chapitres, avec le vrai pipeline (vision + traduction
+avec contexte de chapitre) et `@manga/series-memory` (glossaire verrouillé `月影の刃` -> « Lame d'Ombre-Lune », fiches
+de Kotetsu — tic verbal « でござる », vouvoiement — et de Mio). Fixtures : `packages/memory-trial/fixtures/` (3 chapitres
+japonais de 2 pages, inventés, CC0, police Noto Sans CJK OFL ; voir `LICENSE.md`). Régénération :
+`npm run fixtures:generate -w @manga/memory-trial` (Chromium + `fonts-noto-cjk`, comme les fixtures du pipeline).
+
+```bash
+# estimation sans réseau ni clé (~12 appels, ~14 000 tokens entrée / ~1 900 sortie, ~0,04 EUR)
+npm run memory-trial -w @manga/memory-trial -- --dry-run
+# essai réel : une seule passe, sans réessai (maxRetries 0), plafond 1 EUR par défaut
+ANTHROPIC_API_KEY=... npm run memory-trial -w @manga/memory-trial -- --base-url https://api.anthropic.com
+# -> packages/memory-trial/fixtures/results/memory-trial.json
+```
+
+La clé vient uniquement de l'environnement (`ANTHROPIC_API_KEY`, repli `CLAUDE_API_KEY`, ou `--api-key-from-proxy` comme
+`pipeline:snapshot`) ; elle n'est jamais écrite ni journalisée, ni dans le JSON. Options : `--model <id>` (défaut :
+modèle des adaptateurs), `--base-url <url>`, `--max-cost-microeur <n>` (<= 1 000 000), `--out <fichier>`, `--dry-run`.
+
+Plafond de coût : le script abandonne avant tout appel si l'estimation de l'essai dépasse le plafond, abandonne avant
+chaque appel dont le pire coût (entrée estimée + `max_tokens`) ferait dépasser le cumul, et s'arrête dès que le cumul réel
+le dépasse. La mémoire est utilisée en rappel seul (pas de correction ni de re-traduction automatique) : le verdict mesure
+donc ce que la mémoire apporte au modèle. Le JSON contient, par chapitre, les textes lus, les traductions, tokens et coût
+(grille `pricing.ts`), puis un verdict calculé par `ConsistencyChecker` sur les textes réellement lus : terme présent et
+rendu à l'identique (casse comprise) dans chaque chapitre, oui/non et liste des écarts ; un chapitre où le terme n'a pas
+été lu rend le verdict négatif. Code de sortie : 0 verdict oui, 3 verdict non, 1 erreur ou plafond.
+Les tests (`npm test -w @manga/memory-trial`) tournent hors réseau avec un client mocké ; une fois le vrai
+`memory-trial.json` commité, ils le rejouent (totaux, tarif, absence de clé, verdict recalculé).
+
 ## Extension navigateur (`apps/extension`)
 
 Extension Manifest V3 (Chrome, Brave, Edge, Opera) : traduit une image de la page et affiche le résultat en superposition (Shadow DOM, un bloc par bulle, bouton masquer/afficher). Aucun secret dans l'extension : la clé IA, les quotas et la facturation restent côté API.

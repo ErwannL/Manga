@@ -1,0 +1,410 @@
+[
+  {
+    "kind": "vision",
+    "page": "ch1-p1",
+    "input": 1500,
+    "output": 220,
+    "json": {
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 0.392,
+            "y": 0.05,
+            "width": 0.55,
+            "height": 0.189
+          },
+          "text": "小鉄、今日こそ月影の刃を見せてくれ！",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 0.067,
+            "y": 0.239,
+            "width": 0.533,
+            "height": 0.189
+          },
+          "text": "よかろう。拙者の月影の刃、とくと見るでござる！",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 0.05,
+            "y": 0.628,
+            "width": 0.417,
+            "height": 0.189
+          },
+          "text": "その刃は村を守るためのものでござる。",
+          "lang": "ja",
+          "confidence": 0.97
+        }
+      ]
+    }
+  },
+  {
+    "kind": "translate",
+    "page": "ch1-p1",
+    "input": 900,
+    "output": 160,
+    "json": {
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Kotetsu, montre-moi enfin la Lame d'Ombre-Lune aujourd'hui !"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Fort bien. Ma Lame d'Ombre-Lune, contemplez-la, ma foi !"
+        },
+        {
+          "bubbleId": "b3",
+          "text": "Cette lame sert à protéger le village, ma foi."
+        }
+      ]
+    }
+  },
+  {
+    "kind": "vision",
+    "page": "ch1-p2",
+    "input": 1500,
+    "output": 220,
+    "json": {
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 0.392,
+            "y": 0.05,
+            "width": 0.55,
+            "height": 0.189
+          },
+          "text": "すごい！これが月影の刃なのね。",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 0.067,
+            "y": 0.239,
+            "width": 0.533,
+            "height": 0.189
+          },
+          "text": "まだ序の口でござるよ。",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 0.05,
+            "y": 0.628,
+            "width": 0.417,
+            "height": 0.189
+          },
+          "text": "じゃあ、次の村へ行こう！",
+          "lang": "ja",
+          "confidence": 0.97
+        }
+      ]
+    }
+  },
+  {
+    "kind": "translate",
+    "page": "ch1-p2",
+    "input": 900,
+    "output": 160,
+    "json": {
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Waouh ! C'est donc ça, la Lame d'Ombre-Lune !"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Ce n'est qu'un début, ma foi."
+        },
+        {
+          "bubbleId": "b3",
+          "text": "Alors allons au prochain village !"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "vision",
+    "page": "ch2-p1",
+    "input": 1500,
+    "output": 220,
+    "json": {
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 0.392,
+            "y": 0.05,
+            "width": 0.55,
+            "height": 0.189
+          },
+          "text": "森の奥に妖が出るでござる。",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 0.067,
+            "y": 0.239,
+            "width": 0.533,
+            "height": 0.189
+          },
+          "text": "大丈夫、月影の刃があるもの！",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 0.05,
+            "y": 0.628,
+            "width": 0.417,
+            "height": 0.189
+          },
+          "text": "油断は禁物でござるぞ。",
+          "lang": "ja",
+          "confidence": 0.97
+        }
+      ]
+    }
+  },
+  {
+    "kind": "translate",
+    "page": "ch2-p1",
+    "input": 900,
+    "output": 160,
+    "json": {
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Un yokai rôde au fond de la forêt, ma foi."
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Pas de souci, on a la Lame d'Ombre-Lune !"
+        },
+        {
+          "bubbleId": "b3",
+          "text": "Point de relâchement, ma foi."
+        }
+      ]
+    }
+  },
+  {
+    "kind": "vision",
+    "page": "ch2-p2",
+    "input": 1500,
+    "output": 220,
+    "json": {
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 0.392,
+            "y": 0.05,
+            "width": 0.55,
+            "height": 0.189
+          },
+          "text": "わあ、妖が逃げていく！",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 0.067,
+            "y": 0.239,
+            "width": 0.533,
+            "height": 0.189
+          },
+          "text": "これが月影の刃の力でござる。",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 0.05,
+            "y": 0.628,
+            "width": 0.417,
+            "height": 0.189
+          },
+          "text": "やったね、小鉄！",
+          "lang": "ja",
+          "confidence": 0.97
+        }
+      ]
+    }
+  },
+  {
+    "kind": "translate",
+    "page": "ch2-p2",
+    "input": 900,
+    "output": 160,
+    "json": {
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Waouh, le yokai s'enfuit !"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Voilà la puissance de la Lame de lune, ma foi."
+        },
+        {
+          "bubbleId": "b3",
+          "text": "Bien joué, Kotetsu !"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "vision",
+    "page": "ch3-p1",
+    "input": 1500,
+    "output": 220,
+    "json": {
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 0.392,
+            "y": 0.05,
+            "width": 0.55,
+            "height": 0.189
+          },
+          "text": "小鉄、どうして刀に名前をつけたの？",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 0.067,
+            "y": 0.239,
+            "width": 0.533,
+            "height": 0.189
+          },
+          "text": "月影の刃は師匠の形見でござる。",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 0.05,
+            "y": 0.628,
+            "width": 0.417,
+            "height": 0.189
+          },
+          "text": "そっか。大事にしなきゃね。",
+          "lang": "ja",
+          "confidence": 0.97
+        }
+      ]
+    }
+  },
+  {
+    "kind": "translate",
+    "page": "ch3-p1",
+    "input": 900,
+    "output": 160,
+    "json": {
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Kotetsu, pourquoi as-tu donné un nom à ton sabre ?"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "La Lame du clair de lune est un souvenir de mon maître, ma foi."
+        },
+        {
+          "bubbleId": "b3",
+          "text": "Je vois. Il faut en prendre soin."
+        }
+      ]
+    }
+  },
+  {
+    "kind": "vision",
+    "page": "ch3-p2",
+    "input": 1500,
+    "output": 220,
+    "json": {
+      "bubbles": [
+        {
+          "id": "b1",
+          "bbox": {
+            "x": 0.392,
+            "y": 0.05,
+            "width": 0.55,
+            "height": 0.189
+          },
+          "text": "いざ、月影の刃を抜くでござる！",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b2",
+          "bbox": {
+            "x": 0.067,
+            "y": 0.239,
+            "width": 0.533,
+            "height": 0.189
+          },
+          "text": "がんばって、小鉄！",
+          "lang": "ja",
+          "confidence": 0.97
+        },
+        {
+          "id": "b3",
+          "bbox": {
+            "x": 0.05,
+            "y": 0.628,
+            "width": 0.417,
+            "height": 0.189
+          },
+          "text": "拙者にお任せあれでござる。",
+          "lang": "ja",
+          "confidence": 0.97
+        }
+      ]
+    }
+  },
+  {
+    "kind": "translate",
+    "page": "ch3-p2",
+    "input": 900,
+    "output": 160,
+    "json": {
+      "translations": [
+        {
+          "bubbleId": "b1",
+          "text": "Allons, je dégaine la Lame d'Ombre-Lune, ma foi !"
+        },
+        {
+          "bubbleId": "b2",
+          "text": "Courage, Kotetsu !"
+        },
+        {
+          "bubbleId": "b3",
+          "text": "Laissez-moi faire, ma foi."
+        }
+      ]
+    }
+  }
+]
