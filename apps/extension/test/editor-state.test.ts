@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { History, boxToPx, docFromApi, normalizeFontSize, setBoxPx, storedEditsSchema, updateBubble } from '../src/editor/state.js';
+import { History, boxToPx, docFromApi, mergeSaved, normalizeFontSize, setBoxPx, storedEditsSchema, updateBubble } from '../src/editor/state.js';
 
 const api = [
   { bbox: { x: 0.1, y: 0.1, w: 0.5, h: 0.2 }, sourceText: 'テスト', translatedText: 'Bonjour' },
@@ -94,5 +94,52 @@ describe('History', () => {
     let n = 0;
     while (h.undo()) n++;
     expect(n).toBe(3);
+  });
+});
+
+describe('contour et style de bulle', () => {
+  const shaped = [
+    {
+      bbox: { x: 0.2, y: 0.2, w: 0.4, h: 0.2 },
+      polygon: [
+        { x: 0.2, y: 0.2 },
+        { x: 0.6, y: 0.2 },
+        { x: 0.4, y: 0.4 },
+      ],
+      style: 'thought' as const,
+      sourceText: 'x',
+      translatedText: 'y',
+    },
+  ];
+
+  it("conserve contour et style depuis l'API", () => {
+    const b = docFromApi(shaped).bubbles[0]!;
+    expect(b.style).toBe('thought');
+    expect(b.polygon).toHaveLength(3);
+  });
+
+  it('le contour suit la bbox (déplacement et redimensionnement)', () => {
+    const doc = docFromApi(shaped);
+    const moved = setBoxPx(doc, 'b0', { x: 400 }, { width: 1000, height: 1000 }).bubbles[0]!;
+    expect(moved.bbox.x).toBeCloseTo(0.4);
+    expect(moved.polygon![0]!.x).toBeCloseTo(0.4);
+    expect(moved.polygon![1]!.x).toBeCloseTo(0.8);
+    const wide = updateBubble(doc, 'b0', { bbox: { x: 0.2, y: 0.2, w: 0.8, h: 0.2 } }).bubbles[0]!;
+    expect(wide.polygon![1]!.x).toBeCloseTo(1);
+    expect(wide.polygon![2]!.x).toBeCloseTo(0.6);
+    // Texte seul : le contour n'est pas recalculé.
+    const same = updateBubble(doc, 'b0', { text: 'z' }).bubbles[0]!;
+    expect(same.polygon).toBe(doc.bubbles[0]!.polygon);
+  });
+
+  it("complète d'anciennes corrections (sans contour) depuis l'original, tant que la bbox n'a pas bougé", () => {
+    const original = docFromApi(shaped);
+    const old = { bubbles: [{ id: 'b0', bbox: original.bubbles[0]!.bbox, text: 'corrigé', sourceText: 'x', fontSize: null }] };
+    const merged = mergeSaved(old, original).bubbles[0]!;
+    expect(merged.text).toBe('corrigé');
+    expect(merged.polygon).toBe(original.bubbles[0]!.polygon);
+    expect(merged.style).toBe('thought');
+    const moved = { bubbles: [{ ...old.bubbles[0]!, bbox: { x: 0.3, y: 0.2, w: 0.4, h: 0.2 } }] };
+    expect(mergeSaved(moved, original).bubbles[0]!.polygon).toBeUndefined();
   });
 });

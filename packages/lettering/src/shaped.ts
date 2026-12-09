@@ -29,6 +29,8 @@ export interface ShapedPlan {
 }
 
 export interface ShapedReport extends ShapedPlan {
+  /** Indice de la bulle dans les `specs` fournies (les bulles vides ou sans bbox n'ont pas de rapport). */
+  index: number;
   fit: ShapeFitResult;
   textStyle: TextStyle;
   /** Texte réellement dessiné (casse appliquée). */
@@ -130,7 +132,7 @@ export function letterShapedBubbles(
     });
     const color = options.textColor ?? textColorFor(plan.background);
     for (const line of fit.lines) surface.drawText(line.text, line.centerX, line.top, fit.fontSize, color);
-    reports.push({ ...plan, fit, textStyle, text });
+    reports.push({ ...plan, index: i, fit, textStyle, text });
   });
   return reports;
 }

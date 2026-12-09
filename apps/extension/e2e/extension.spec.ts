@@ -643,6 +643,127 @@ test.describe.serial('extension MV3', () => {
     await page.close();
   });
 
+  test('mode éditeur : correction manuelle relettrée dans le contour, export PNG sans débordement, « texte trop long » (carte 267)', async () => {
+    const page = await context.newPage();
+    const thoughtUrl = new URL('thought.html', pageUrl).href;
+    await page.goto(thoughtUrl);
+    const srcUrl = await page.locator('#manga-page').evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(thoughtUrl);
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+    await expect(page.locator('[data-manga-overlay] canvas.layer')).toHaveAttribute('data-state', 'ready');
+    const editBtn = page.locator('[data-manga-overlay] button', { hasText: 'Mode éditeur' });
+    await expect(editBtn).toBeEnabled();
+    const [editor] = await Promise.all([context.waitForEvent('page'), editBtn.click()]);
+    await expect(editor.locator('#export')).toBeEnabled();
+    const text = editor.locator('#t-b0');
+    const warning = editor.locator('#warn-b0');
+    const preview = editor.locator('#preview');
+    await expect(text).toHaveValue(THOUGHT.expectedFr);
+    expect(await editor.evaluate(() => document.fonts.check('italic 700 20px "Overlay Comic Neue"'))).toBe(true);
+    await expect(text).not.toHaveAttribute('aria-invalid', 'true');
+
+    const exportPng = async (): Promise<Buffer> => {
+      const [download] = await Promise.all([editor.waitForEvent('download'), editor.locator('#export').click()]);
+      return readFileSync(await download.path());
+    };
+    const toDataUrl = (b: Buffer): string => `data:image/png;base64,${b.toString('base64')}`;
+    const originalUrl = new URL('overlay-ko-thought.png', pageUrl).href;
+    /** Lit le PNG exporté et le compare à l'image d'origine, pixel par pixel, par rapport au contour de la bulle. */
+    const analyse = (exported: Buffer) =>
+      page.evaluate(
+        async ({ a, b, polygon }) => {
+          const pixels = async (src: string) => {
+            const bmp = await createImageBitmap(await (await fetch(src)).blob());
+            const c = document.createElement('canvas');
+            c.width = bmp.width;
+            c.height = bmp.height;
+            const ctx = c.getContext('2d')!;
+            ctx.drawImage(bmp, 0, 0);
+            return { width: bmp.width, height: bmp.height, data: ctx.getImageData(0, 0, bmp.width, bmp.height).data };
+          };
+          const [out, orig] = await Promise.all([pixels(a), pixels(b)]);
+          const inside = (poly: Array<{ x: number; y: number }>, x: number, y: number): boolean => {
+            let c = false;
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+              const p = poly[i]!;
+              const q = poly[j]!;
+              if (p.y > y !== q.y > y && x < ((q.x - p.x) * (y - p.y)) / (q.y - p.y) + p.x) c = !c;
+            }
+            return c;
+          };
+          const cx = polygon.reduce((s, p) => s + p.x, 0) / polygon.length;
+          const cy = polygon.reduce((s, p) => s + p.y, 0) / polygon.length;
+          const core = polygon.map((p) => ({ x: cx + (p.x - cx) * 0.8, y: cy + (p.y - cy) * 0.8 }));
+          let outsideChanged = 0;
+          let insideChanged = 0;
+          let ink = 0;
+          let inkLeft = 0;
+          for (let y = 0; y < orig.height; y++) {
+            for (let x = 0; x < orig.width; x++) {
+              const o = (y * orig.width + x) * 4;
+              const changed = [0, 1, 2].some((k) => Math.abs((out.data[o + k] ?? 0) - (orig.data[o + k] ?? 0)) > 8);
+              if (!inside(polygon, x + 0.5, y + 0.5)) {
+                if (changed) outsideChanged++;
+                continue;
+              }
+              if (changed) insideChanged++;
+              if (inside(core, x + 0.5, y + 0.5) && (orig.data[o] ?? 255) <= 90) {
+                ink++;
+                if ((out.data[o] ?? 0) <= 90) inkLeft++;
+              }
+            }
+          }
+          return { width: out.width, height: out.height, outsideChanged, insideChanged, ink, inkLeft };
+        },
+        { a: toDataUrl(exported), b: originalUrl, polygon: THOUGHT.polygon },
+      );
+
+    // 1. Correction manuelle : le texte est relettré immédiatement dans la forme, sans signal d'erreur.
+    await text.fill('Hein ? Qu’est-ce que c’est que ça ?');
+    await expect(text).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(preview).toHaveAttribute('data-overflow', '0');
+    const corrected = await exportPng();
+    expect([...corrected.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const a = await analyse(corrected);
+    expect({ w: a.width, h: a.height }).toEqual({ w: THOUGHT.width, h: THOUGHT.height });
+    expect(a.outsideChanged).toBe(0); // rien n'est dessiné hors du contour (ni rectangle, ni glyphe)
+    expect(a.insideChanged).toBeGreaterThan(5000); // la bulle est nettoyée et lettrée
+    if (process.env['EDITOR_SHOT_DIR']) {
+      mkdirSync(process.env['EDITOR_SHOT_DIR'], { recursive: true });
+      writeFileSync(join(process.env['EDITOR_SHOT_DIR'], 'editor-export-thought.png'), corrected);
+    }
+
+    // 2. Texte vidé : seul le nettoyage reste, tout le coréen d'origine a disparu.
+    await text.fill('');
+    await expect(preview).toHaveAttribute('data-overflow', '0');
+    const cleaned = await analyse(await exportPng());
+    expect(cleaned.outsideChanged).toBe(0);
+    expect(cleaned.ink).toBeGreaterThan(300);
+    expect(cleaned.inkLeft).toBe(0);
+
+    // 3. Texte trop long : indicateur visuel accessible (aria-invalid + message lié), export toujours sans débordement.
+    await text.fill('Je ne comprends vraiment rien à cette situation absurde et interminable, '.repeat(30));
+    await expect(text).toHaveAttribute('aria-invalid', 'true');
+    await expect(text).toHaveAttribute('aria-describedby', 'warn-b0');
+    await expect(warning).toContainText('Texte trop long');
+    await expect(preview).toHaveAttribute('data-overflow', '1');
+    await expect(editor.locator('#bubble-list fieldset').first()).toHaveClass(/overflow/);
+
+    // 4. Corrigé à nouveau : l'indicateur disparaît aussitôt.
+    await text.fill('Hein ?');
+    await expect(text).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(warning).toHaveText('');
+    await expect(preview).toHaveAttribute('data-overflow', '0');
+    await editor.close();
+    await page.close();
+  });
+
   test('sans connexion, l’overlay affiche un message au lieu d’échouer silencieusement', async () => {
     const popup = await openPopup();
     await popup.locator('#logout').click();
