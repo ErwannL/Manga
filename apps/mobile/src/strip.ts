@@ -1,11 +1,13 @@
 import { translateStrip } from '@manga/client-core';
 import type { ApiClient, PreparedInput } from '@manga/client-core';
-import type { Bubble, QuotaStatus, TargetLanguageCode } from '@manga/shared';
+import type { Bubble, QuotaStatus, ReadingMode, TargetLanguageCode } from '@manga/shared';
 
 export interface TranslateParams {
   sourceLang: 'ja' | 'ko' | 'zh' | 'en' | 'fr';
   /** Absent : le serveur applique la langue du compte. */
   targetLang?: TargetLanguageCode | undefined;
+  /** Sens de lecture choisi (lecteur de fichiers) ; les tranches d'une bande verticale restent en `webtoon`. */
+  readingMode?: ReadingMode | undefined;
 }
 
 export interface TranslateOutcome {
@@ -36,6 +38,7 @@ export async function translatePrepared(
       ...base,
       image: prepared.image,
       ...(prepared.resized ? { originalSize: prepared.originalSize } : {}),
+      ...(params.readingMode ? { readingMode: params.readingMode } : {}),
     });
     return { bubbles: res.bubbles, quota: res.quota, pagesCharged: 1, tileCount: 1, truncated: false };
   }

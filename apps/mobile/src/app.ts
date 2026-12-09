@@ -10,6 +10,10 @@ import { translatePrepared } from './strip.js';
 import type { LoadedImage } from './image-io.js';
 import { mountOverlay } from './overlay-view.js';
 import type { OverlayView } from './overlay-view.js';
+import { openFiles } from './files/open.js';
+import type { OpenedDocument } from './files/open.js';
+import { mountReader } from './files/reader.js';
+import type { ReaderView } from './files/reader.js';
 
 const SOURCE_LANGS = [
   ['ja', 'mobile.src.ja'],
@@ -53,7 +57,7 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
   let uiLang: UiLanguagePref = langStorage ? loadUiLang(langStorage) : 'auto';
   let tr: AppTranslator = translatorFor(uiLang, languages);
   /** Écran affiché : sert à le reconstruire quand la langue de l'interface change. */
-  let screen: 'login' | 'main' = 'login';
+  let screen: 'login' | 'main' | 'reader' = 'login';
   /** Texte d'erreur (clé) affiché sur l'écran de connexion, pour le traduire au changement de langue. */
   let loginMessageKey: MessageKey | undefined;
   let targetLang: TargetLanguageCode = DEFAULT_TARGET_LANGUAGE;
@@ -62,6 +66,10 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
   let quota: QuotaStatus | undefined;
   let overlay: OverlayView | undefined;
   let objectUrl: string | undefined;
+  /** Lecteur de fichier (CBZ, PDF, images) ouvert, le cas échéant. */
+  let reader: ReaderView | undefined;
+  /** Langue source choisie en dernier : le lecteur de fichiers la reprend. */
+  let lastSourceLang: SourceLang = 'ja';
 
   const client = (): ApiClient =>
     new ApiClient({ baseUrl: apiUrl, token: session?.token, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
@@ -110,7 +118,66 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
     return h('div', { class: 'field lang' }, h('label', { for: 'ui-lang' }, tr.t('uiLang.label')), select);
   };
 
+  const closeReader = (): void => {
+    reader?.destroy();
+    reader = undefined;
+  };
+
+  /** Message d'état de l'écran affiché (zone `role=status`), pour les erreurs d'ouverture de fichier. */
+  const report = (text: string): void => {
+    const el = document.querySelector('main [role="status"]');
+    if (el) el.textContent = text;
+  };
+
+  /** Ouvre des fichiers de l'utilisateur (CBZ, ZIP, PDF, images) : lecture locale, aucun envoi tant qu'on ne traduit pas. */
+  const openFromFiles = async (files: File[]): Promise<void> => {
+    if (files.length === 0 || (screen !== 'main' && screen !== 'reader')) return;
+    report(tr.t('files.opening'));
+    let doc: OpenedDocument;
+    try {
+      doc = await openFiles(files);
+    } catch (e) {
+      report(errorText(e, tr));
+      return;
+    }
+    closeReader();
+    releaseImage();
+    screen = 'reader';
+    reader = mountReader({
+      doc,
+      tr,
+      client,
+      sourceLangs: SOURCE_LANGS,
+      initialSourceLang: lastSourceLang,
+      targetLang: () => (prefsLoaded ? targetLang : undefined),
+      onQuota: (q) => {
+        quota = q;
+      },
+      onUnauthorized: (message) => logout(message),
+      onClose: () => mountMain(),
+      storage: langStorage,
+    });
+    mount(reader.element);
+  };
+
+  // Glisser-déposer : sur l'écran principal et dans le lecteur, partout dans la page.
+  root.addEventListener('dragover', (ev) => {
+    if (!ev.dataTransfer?.types.includes('Files')) return;
+    ev.preventDefault();
+    root.classList.add('dragging');
+  });
+  root.addEventListener('dragleave', (ev) => {
+    if (ev.target === root || !root.contains(ev.relatedTarget as Node | null)) root.classList.remove('dragging');
+  });
+  root.addEventListener('drop', (ev) => {
+    if (!ev.dataTransfer?.types.includes('Files')) return;
+    ev.preventDefault();
+    root.classList.remove('dragging');
+    void openFromFiles(Array.from(ev.dataTransfer.files));
+  });
+
   const logout = (message?: string): void => {
+    closeReader();
     releaseImage();
     const token = session?.token;
     session = undefined;
@@ -187,6 +254,7 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
 
   function mountMain(): void {
     screen = 'main';
+    closeReader();
     releaseImage();
     const status = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const sourceLang = h(
@@ -247,6 +315,16 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
       });
       return el;
     };
+    sourceLang.value = lastSourceLang;
+    sourceLang.addEventListener('change', () => {
+      lastSourceLang = sourceLang.value as SourceLang;
+    });
+    const filesInput = h('input', { id: 'file-open', type: 'file', multiple: true, accept: '.cbz,.zip,.pdf,.cbr,.rar,image/*', class: 'file' });
+    filesInput.addEventListener('change', () => {
+      const files = Array.from(filesInput.files ?? []);
+      filesInput.value = '';
+      void openFromFiles(files);
+    });
     const galleryInput = input('file-gallery', false);
     const cameraInput = input('file-camera', true);
 
@@ -332,6 +410,14 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
         status,
         preview,
         results,
+        h(
+          'section',
+          { class: 'files', 'aria-label': tr.t('files.dropAria') },
+          h('p', { class: 'notice' }, h('strong', {}, tr.t('files.legal'))),
+          h('label', { class: 'button secondary' }, tr.t('files.open'), filesInput),
+          h('p', { class: 'meta' }, tr.t('files.drop')),
+          h('p', { class: 'meta' }, tr.t('files.privacy')),
+        ),
         languageSelector(),
       ),
     );

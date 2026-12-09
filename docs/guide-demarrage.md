@@ -123,7 +123,13 @@ en échec est remboursée. Une tranche déjà en cache ne coûte rien.
 Un prototype d'application web installable (`apps/mobile`) : connexion avec le même compte, choix d'une image dans la galerie ou
 photo, envoi, traduction superposée, mêmes quotas que l'extension. La mention « uniquement des images que vous avez le droit de
 traiter » s'affiche avant l'envoi. Limites du prototype : pas d'export PNG, pas de mémoire de série, pas de choix de la langue
-cible dans l'application (à faire sur le compte), pas de publication sur un store. Un sélecteur de langue de l'interface
+cible dans l'application (à faire sur le compte), pas de publication sur un store.
+
+**Ouvrir un fichier que vous possédez** : « Ouvrir un fichier (CBZ, PDF, images) », ou glissez-déposez. Ouvrez les fichiers que vous
+possédez ou avez le droit de traiter. Formats : CBZ/ZIP, PDF, images (plusieurs à la fois). Le fichier est lu sur votre appareil ;
+seule la page que vous traduisez est envoyée (même quota qu'une image). Limites : 300 pages et 500 Mo par fichier. Les CBR/RAR ne
+sont pas pris en charge : convertissez-les en CBZ. Le lecteur offre la liste des pages, « Traduire cette page », « Traduire tout »
+(arrêt possible, interrompu si le quota est épuisé) et le sens de lecture (manga, occidental, webtoon). Un sélecteur de langue de l'interface
 (Automatique, Français, English) est disponible.
 
 ## 9. Vos données

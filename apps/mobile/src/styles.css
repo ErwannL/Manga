@@ -52,6 +52,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .bubble.untranslated { outline: 2px dashed #111; outline-offset: -2px; box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0.85); }
 .overlay.no-canvas .bubble.untranslated { color: #111; }
 
+
+/* Fichiers de l'utilisateur : zone de dépôt et lecteur. */
+.files { margin: 1rem 0; padding: 0.75rem; border: 2px dashed var(--dark); border-radius: 8px; text-align: center; }
+.files .notice { text-align: left; margin-top: 0; }
+#app.dragging .files { background: #fff8d6; }
+.reader-nav { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
+.reader-nav[data-dir="rtl"] { flex-direction: row-reverse; }
+.reader-indicator { font-weight: 600; text-align: center; flex: 1; }
+.reader-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.5rem; }
+.page-list { margin: 1rem 0; }
+.page-list summary { min-height: 2.75rem; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.thumbs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); gap: 0.5rem; }
+.thumb { flex-direction: column; width: 100%; padding: 0.25rem; gap: 0.25rem; }
+.thumb-img { width: 100%; height: 6rem; object-fit: cover; }
+.thumb[aria-current="page"] { background: var(--accent); }
+.thumb.done { border-style: double; }
+
 @media (prefers-reduced-motion: no-preference) {
   button, .button { transition: background-color 0.15s ease; }
 }

@@ -120,6 +120,12 @@ send it, see the overlaid translation, with the same quotas as the extension. Th
 process" shows before sending. Prototype limits: no PNG export, no series memory, no target-language choice in the app (do it on
 the account), no store publication. An interface language selector (Automatic, Français, English) is available.
 
+**Open a file you own**: "Open a file (CBZ, PDF, images)", or drag and drop. Open files you own or have the right to process.
+Formats: CBZ/ZIP, PDF, images (several at once). The file is read on your device; only the page you translate is sent (same quota
+as an image). Limits: 300 pages and 500 MB per file. CBR/RAR are not supported: convert them to CBZ. The reader offers a page list,
+"Translate this page", "Translate all" (can be stopped, halts when the quota runs out) and the reading direction (manga, western,
+webtoon).
+
 ## 9. Your data
 
 On the Account page: **Export my data** (JSON) and **Delete my account**. See the [FAQ](faq.en.md).
