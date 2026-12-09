@@ -739,6 +739,42 @@ export function createPostgresStore(connectionString: string): Store {
         if (!row) throw new Error('upsert bubble review returned no row');
         return toBubbleReview(row);
       },
+      async upsertIfCurrent(r, hashOf) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          // Verrou de la page : commit() (UPDATE work_pages) attend la fin de cette transaction, et inversement,
+          // donc le texte lu ici est celui qui sera en base au COMMIT de la revue.
+          const page = await client.query<{ bubbles: WorkBubble[] }>('SELECT bubbles FROM work_pages WHERE id = $1 FOR UPDATE', [r.workPageId]);
+          const bubble = page.rows[0]?.bubbles[r.bubbleIndex];
+          if (!bubble) {
+            await client.query('ROLLBACK');
+            return 'no_bubble';
+          }
+          if (hashOf(bubble.translatedText) !== r.textHash) {
+            await client.query('ROLLBACK');
+            return 'stale';
+          }
+          const { rows } = await client.query<BubbleReviewRow>(
+            `INSERT INTO bubble_reviews (work_page_id, bubble_index, status, text_hash, reviewer_id, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (work_page_id, bubble_index) DO UPDATE
+               SET status = EXCLUDED.status, text_hash = EXCLUDED.text_hash,
+                   reviewer_id = EXCLUDED.reviewer_id, updated_at = EXCLUDED.updated_at
+             RETURNING *`,
+            [r.workPageId, r.bubbleIndex, r.status, r.textHash, r.reviewerId, r.updatedAt],
+          );
+          await client.query('COMMIT');
+          const row = rows[0];
+          if (!row) throw new Error('upsert bubble review returned no row');
+          return toBubbleReview(row);
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw err;
+        } finally {
+          client.release();
+        }
+      },
       async remove(workPageId, bubbleIndex) {
         const res = await pool.query('DELETE FROM bubble_reviews WHERE work_page_id = $1 AND bubble_index = $2', [workPageId, bubbleIndex]);
         return res.rowCount === 1;

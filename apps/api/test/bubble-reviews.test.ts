@@ -13,7 +13,9 @@ const call = async (app: App, cookie: string, method: 'GET' | 'POST' | 'PUT' | '
 const bubbles = (...texts: string[]) => texts.map((t, i) => ({ sourceText: `原文${i}`, translatedText: t }));
 
 async function setup(rateLimit?: number) {
-  const app = await makeApp(rateLimit ? { seriesRateLimitMax: rateLimit } : {});
+  return setupOn(await makeApp(rateLimit ? { seriesRateLimitMax: rateLimit } : {}));
+}
+async function setupOn(app: App) {
   const owner = await register(app, 'owner@example.com');
   const translator = await register(app, 'translator@example.com');
   const proofreader = await register(app, 'proofreader@example.com');
@@ -235,5 +237,20 @@ describe('validation par bulle : RGPD', () => {
     expect(kept[0]?.reviewerId).toBeNull();
     expect((await call(s.app, s.owner.cookie, 'DELETE', '/me', { password: PASSWORD })).status).toBe(204);
     expect(await s.app.store.bubbleReviews.list(s.pageId)).toEqual([]);
+  });
+});
+
+describe('validation par bulle : limitation de débit dédiée', () => {
+  it('PUT et DELETE review : 429 au-delà de REVIEW_RATE_LIMIT_MAX, par utilisateur', async () => {
+    const s = await setupOn(await makeApp({ reviewRateLimitMax: 3 }));
+    await submit(s);
+    const del = () => call(s.app, s.owner.cookie, 'DELETE', `/work-pages/${s.pageId}/bubbles/0/review`);
+    for (let i = 0; i < 3; i++) expect((await put(s, s.owner.cookie, 0, 'validated', 'Bonjour')).status).toBe(200);
+    expect((await put(s, s.owner.cookie, 0, 'validated', 'Bonjour')).status).toBe(429);
+    for (let i = 0; i < 3; i++) expect((await del()).status).toBe(204);
+    expect((await del()).status).toBe(429);
+    // Limite par utilisateur : un autre utilisateur n'est pas bloqué ; les lectures ne comptent pas.
+    expect((await put(s, s.proofreader.cookie, 0, 'validated', 'Bonjour')).status).toBe(200);
+    expect((await list(s, s.owner.cookie)).status).toBe(200);
   });
 });

@@ -203,6 +203,12 @@ export interface BubbleReviewRepository {
   list(workPageId: string): Promise<BubbleReviewRecord[]>;
   /** Crée ou remplace la revue de la bulle (une seule par bulle). */
   upsert(review: BubbleReviewRecord): Promise<BubbleReviewRecord>;
+  /**
+   * Enregistre la revue seulement si son empreinte correspond au texte ACTUEL de la bulle, de façon atomique
+   * (page verrouillée, SELECT … FOR UPDATE) : une mise à jour concurrente du texte ne peut pas laisser une revue de l'ancien texte.
+   * `hashOf` calcule l'empreinte du texte traduit ; 'stale' si elle diffère de `review.textHash`, 'no_bubble' si la bulle ou la page n'existe plus.
+   */
+  upsertIfCurrent(review: BubbleReviewRecord, hashOf: (translatedText: string) => string): Promise<BubbleReviewRecord | 'stale' | 'no_bubble'>;
   /** Retire la revue de la bulle ; false s'il n'y en avait pas. */
   remove(workPageId: string, bubbleIndex: number): Promise<boolean>;
   /** Export RGPD : revues faites par l'utilisateur et revues des pages exportées (séries possédées, pages créées). */

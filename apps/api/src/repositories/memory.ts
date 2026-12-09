@@ -421,6 +421,13 @@ export class MemoryStore implements Store {
           .map((r) => ({ ...r })),
       ),
     upsert: (review) => Promise.resolve({ ...this.putReview(review) }),
+    // Mémoire : synchrone (pas d'entrelacement possible entre la vérification et l'écriture).
+    upsertIfCurrent: (review, hashOf) => {
+      const bubble = this.workPages.find((p) => p.id === review.workPageId)?.bubbles[review.bubbleIndex];
+      if (!bubble) return Promise.resolve('no_bubble');
+      if (hashOf(bubble.translatedText) !== review.textHash) return Promise.resolve('stale');
+      return Promise.resolve({ ...this.putReview(review) });
+    },
     remove: (workPageId, bubbleIndex) => {
       const before = this.reviews.length;
       this.reviews = this.reviews.filter((r) => !(r.workPageId === workPageId && r.bubbleIndex === bubbleIndex));
