@@ -39,6 +39,7 @@ const seriesListSchema = z.object({ series: z.array(z.object({ id: z.string(), n
 const seriesRoleResponseSchema = z.object({ role: seriesRoleSchema });
 const pageResponseSchema = z.object({ page: workPageSchema });
 const historyResponseSchema = z.object({ history: z.array(historyEventSchema) });
+const commentResponseSchema = z.object({ event: historyEventSchema });
 
 export interface ApiClientOptions {
   baseUrl: string;
@@ -159,6 +160,18 @@ export class ApiClient {
   ): Promise<WorkPage> {
     const path = `${this.pagePath(seriesId, chapterId, pageIndex)}/${action.replace('_', '-')}`;
     return (await this.request('POST', path, pageResponseSchema, comment ? { comment } : {})).page;
+  }
+
+  /** Commentaire sur la page ou sur une bulle (0-based) ; n'altère pas le texte ni le statut. */
+  async commentWorkPage(
+    seriesId: string,
+    chapterId: string,
+    pageIndex: number,
+    text: string,
+    bubbleIndex?: number,
+  ): Promise<HistoryEvent> {
+    const body = { text, ...(bubbleIndex !== undefined ? { bubbleIndex } : {}) };
+    return (await this.request('POST', `${this.pagePath(seriesId, chapterId, pageIndex)}/comments`, commentResponseSchema, body)).event;
   }
 
   async workPageHistory(seriesId: string, chapterId: string, pageIndex: number): Promise<HistoryEvent[]> {

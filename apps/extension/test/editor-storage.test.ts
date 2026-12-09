@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditDoc } from '../src/editor/state.js';
-import { MAX_EDIT_ENTRIES, clearAllEditorData, editsKey, loadEdits, loadLink, saveEdits, saveLink } from '../src/editor/storage.js';
+import { MAX_EDIT_ENTRIES, clearAllEditorData, editsKey, loadEdits, loadLink, loadValidated, saveEdits, saveLink, saveValidated, clearEdits } from '../src/editor/storage.js';
 import { clearLocalReadingData } from '../src/local-data.js';
 import { TranslationCache, buildCacheKey } from '../src/translation-cache.js';
 
@@ -82,8 +82,27 @@ describe('corrections de l’éditeur (A1)', () => {
     expect(await loadLink('https://x.test/0.png')).toBeUndefined();
   });
 
+  it('validations de bulles : stockées sans URL, relues, effacées avec les corrections', async () => {
+    await saveValidated(url, { b0: 'Bonjour' });
+    expect(JSON.stringify([...store.entries()])).not.toContain('exemple.test');
+    expect(await loadValidated(url)).toEqual({ b0: 'Bonjour' });
+    expect(await loadValidated(`${url}x`)).toEqual({});
+    await saveEdits(url, doc('a'));
+    await clearEdits(url);
+    expect(await loadValidated(url)).toEqual({});
+    expect([...store.keys()]).toEqual([]);
+  });
+
+  it('valeur de validations corrompue : ignorée', async () => {
+    await saveValidated(url, { b0: 'x' });
+    const key = [...store.keys()][0] as string;
+    store.set(key, { validated: { b0: 42 } });
+    expect(await loadValidated(url)).toEqual({});
+  });
+
   it('clearAllEditorData efface corrections et liens, pas les réglages', async () => {
     await saveEdits(url, doc('a'));
+    await saveValidated(url, { b0: 'a' });
     await saveLink(url, { seriesId: 's1', chapterId: 'c1', pageIndex: 0 });
     store.set('targetLang', 'fr');
     await clearAllEditorData();

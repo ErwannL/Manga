@@ -3,66 +3,137 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>Mode éditeur - __PRODUCT_NAME__</title>
+    <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="editor.css" />
   </head>
   <body>
-    <header class="top">
-      <h1>Mode éditeur</h1>
-      <div class="actions" role="toolbar" aria-label="Actions de l'éditeur">
-        <button type="button" id="undo" aria-keyshortcuts="Control+Z" disabled>Annuler</button>
-        <button type="button" id="redo" aria-keyshortcuts="Control+Y Control+Shift+Z" disabled>Rétablir</button>
-        <button type="button" id="reset" class="secondary">Rétablir la traduction d'origine</button>
-        <button type="button" id="export" class="primary" disabled>Exporter en PNG</button>
+    <a class="skip" href="#bubble-list">Aller à la liste des bulles</a>
+    <header class="topbar">
+      <div class="topbar-row">
+        <h1><span class="mark" aria-hidden="true"></span>Mode éditeur</h1>
+        <div id="wf-context" class="context" hidden>
+          <nav aria-label="Emplacement de la page">
+            <ol id="crumbs" class="crumbs"></ol>
+          </nav>
+          <span id="wf-role" class="badge" hidden></span>
+          <span id="wf-page-status" class="chip" hidden></span>
+          <button type="button" id="wf-link-open" class="ghost sm">Lier à une série</button>
+        </div>
+        <div class="progress" id="progress-wrap">
+          <div class="progress-label"><span id="progress-text">0/0 bulles validées</span></div>
+          <div id="progress" class="progress-track" role="progressbar" aria-label="Bulles validées" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+            <span id="progress-bar"></span>
+          </div>
+        </div>
       </div>
-      <p id="status" role="status" aria-live="polite"></p>
-    </header>
-    <section id="workflow" class="workflow" aria-labelledby="wf-title" hidden>
-      <h2 id="wf-title">Workflow traducteur → correcteur</h2>
-      <form id="wf-link-form" class="wf-row">
-        <div>
-          <label for="wf-series">Série</label>
-          <select id="wf-series" required></select>
+      <div class="topbar-row toolbar" role="toolbar" aria-label="Actions de l'éditeur">
+        <div class="group">
+          <button type="button" id="undo" class="ghost" aria-keyshortcuts="Control+Z" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7" /></svg>Annuler
+          </button>
+          <button type="button" id="redo" class="ghost" aria-keyshortcuts="Control+Y Control+Shift+Z" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3l3.5 3.5L10 10M13 6.5H6.5a3.5 3.5 0 0 0 0 7H9" /></svg>Rétablir
+          </button>
+          <button type="button" id="reset" class="ghost secondary">Rétablir la traduction d'origine</button>
         </div>
-        <div>
-          <label for="wf-chapter">Chapitre</label>
-          <input id="wf-chapter" type="text" maxlength="128" required />
-        </div>
-        <div>
-          <label for="wf-page">Page n°</label>
-          <input id="wf-page" type="number" min="1" max="10000" step="1" value="1" required />
-        </div>
-        <button type="submit" class="secondary">Lier à cette page</button>
-      </form>
-      <p id="wf-state" role="status" aria-live="polite"></p>
-      <div id="wf-panel" hidden>
-        <label for="wf-comment">Commentaire (obligatoire pour demander des changements)</label>
-        <textarea id="wf-comment" maxlength="2000"></textarea>
-        <div class="actions" role="group" aria-label="Actions du workflow">
-          <button type="button" id="wf-save" class="secondary">Enregistrer sur le serveur</button>
-          <button type="button" id="wf-load" class="secondary">Charger le texte du serveur</button>
+        <span id="save-state" class="save-state" role="status" aria-live="polite"></span>
+        <div class="group" id="wf-actions" role="group" aria-label="Actions du workflow">
           <button type="button" id="wf-submit" class="primary" hidden>Soumettre en relecture</button>
           <button type="button" id="wf-request_changes" class="secondary" hidden>Demander des changements</button>
           <button type="button" id="wf-approve" class="primary" hidden>Approuver</button>
         </div>
-        <h3 id="wf-history-title">Historique</h3>
-        <ol id="wf-history" aria-labelledby="wf-history-title" class="wf-history"></ol>
+        <div class="group">
+          <button type="button" id="help-open" class="ghost icon" aria-haspopup="dialog" aria-keyshortcuts="?" aria-label="Raccourcis clavier">
+            <span aria-hidden="true">?</span>
+          </button>
+          <button type="button" id="export" class="primary" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" /></svg>Exporter en PNG
+          </button>
+        </div>
       </div>
-    </section>
+    </header>
+
     <main class="layout">
-      <section class="preview" aria-labelledby="preview-title">
-        <h2 id="preview-title">Aperçu de la page localisée</h2>
+      <section class="canvas-pane" aria-labelledby="preview-title">
+        <h2 id="preview-title" class="sr-only">Aperçu de la page localisée</h2>
         <div class="stage">
           <canvas id="preview" role="img" aria-label="Aperçu de la page localisée" width="1" height="1"></canvas>
           <div id="selection" class="selection" hidden></div>
+          <div id="pins" class="pins" role="group" aria-label="Repères des bulles"></div>
         </div>
       </section>
-      <section class="bubbles" aria-labelledby="bubbles-title">
-        <h2 id="bubbles-title">Bulles</h2>
-        <p class="hint">Raccourcis : Ctrl+Z annuler, Ctrl+Y rétablir. Les corrections sont enregistrées localement pour cette image.</p>
-        <ol id="bubble-list"></ol>
-      </section>
+
+      <aside class="panel" aria-label="Bulles et relecture">
+        <div class="panel-head">
+          <div class="tabs" role="tablist" aria-label="Contenu du panneau">
+            <button type="button" role="tab" id="tab-bubbles" aria-controls="pane-bubbles" aria-selected="true">
+              Bulles <span id="bubble-count" class="count"></span>
+            </button>
+            <button type="button" role="tab" id="tab-history" aria-controls="pane-history" aria-selected="false" tabindex="-1" hidden>
+              Historique
+            </button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div id="pane-bubbles" role="tabpanel" aria-labelledby="tab-bubbles">
+            <ol id="bubble-list" aria-label="Bulles de la page"></ol>
+          </div>
+          <div id="pane-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+            <p id="wf-history-empty" class="muted">Aucune modification enregistrée.</p>
+            <ol id="wf-history" class="timeline" aria-label="Historique des modifications"></ol>
+          </div>
+        </div>
+        <div id="wf-panel" class="panel-foot" hidden>
+          <label for="wf-comment">Note pour la page <span class="muted">(obligatoire pour demander des changements)</span></label>
+          <textarea id="wf-comment" maxlength="2000" rows="2"></textarea>
+          <div class="group">
+            <button type="button" id="wf-save" class="secondary">Enregistrer sur le serveur</button>
+            <button type="button" id="wf-load" class="ghost">Charger le texte du serveur</button>
+          </div>
+        </div>
+      </aside>
     </main>
+
+    <div class="toasts">
+      <p id="status" role="status" aria-live="polite"></p>
+      <p id="wf-state" role="status" aria-live="polite"></p>
+    </div>
+
+    <dialog id="wf-link-dialog" aria-labelledby="wf-title">
+      <form id="wf-link-form" method="dialog" class="dialog-body">
+        <h2 id="wf-title">Lier à une page de série</h2>
+        <p class="muted">Le workflow traducteur → correcteur suit cette page sur le serveur.</p>
+        <label for="wf-series">Série</label>
+        <select id="wf-series" required></select>
+        <div class="row2">
+          <div>
+            <label for="wf-chapter">Chapitre</label>
+            <input id="wf-chapter" type="text" maxlength="128" required />
+          </div>
+          <div>
+            <label for="wf-page">Page n°</label>
+            <input id="wf-page" type="number" min="1" max="10000" step="1" value="1" required />
+          </div>
+        </div>
+        <p id="wf-link-error" class="warn" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" id="wf-link-cancel" class="ghost">Annuler</button>
+          <button type="submit" class="primary">Lier à cette page</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="help-dialog" aria-labelledby="help-title">
+      <div class="dialog-body">
+        <h2 id="help-title">Raccourcis clavier</h2>
+        <dl id="shortcut-list" class="shortcuts"></dl>
+        <div class="dialog-actions">
+          <button type="button" id="help-close" class="primary">Fermer</button>
+        </div>
+      </div>
+    </dialog>
     <script src="editor.js"></script>
   </body>
 </html>

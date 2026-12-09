@@ -120,6 +120,8 @@ test.beforeAll(async () => {
     // PW_CHROMIUM_PATH : Chromium préinstallé dont la révision ne correspond pas à la version de Playwright.
     ...(process.env['PW_CHROMIUM_PATH'] ? { executablePath: process.env['PW_CHROMIUM_PATH'] } : { channel: 'chromium' as const }),
     headless: true,
+    // Captures de la refonte du workflow (WORKFLOW_SHOT_DIR) : rendu net à deviceScaleFactor 2.
+    ...(process.env['WORKFLOW_SHOT_DIR'] ? { deviceScaleFactor: 2, viewport: { width: 1440, height: 900 } } : {}),
     args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
   });
   sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
@@ -393,7 +395,8 @@ test.describe.serial('extension MV3', () => {
     await expect(text0).toHaveValue('Traduction de test 1');
     await editor.keyboard.press('Control+y');
     await expect(text0).toHaveValue('Texte corrigé à la main');
-    // Taille de police et bbox par champs numériques.
+    // Taille de police et bbox par champs numériques (dans le volet « Position et police » de la carte).
+    await fieldsets.first().locator('summary').click();
     await editor.locator('#f-b0').fill('30');
     await editor.locator('#x-b0').fill('70');
     await expect(editor.locator('#selection')).toBeVisible();
@@ -828,6 +831,209 @@ test.describe.serial('extension MV3', () => {
     await expect(text).not.toHaveAttribute('aria-invalid', 'true');
     await expect(warning).toHaveText('');
     await expect(preview).toHaveAttribute('data-overflow', '0');
+    await editor.close();
+    await page.close();
+  });
+
+  test('workflow : relecture d’une page soumise (diff, validation, demande de modification, clavier, approbation)', async () => {
+    const OWNER = 'traductrice@example.com';
+    const asUser = async (email: string): Promise<(method: string, path: string, body?: unknown) => Promise<Response>> => {
+      const auth = await fetch(`${apiUrl}/auth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password: PASSWORD }),
+      });
+      const { token } = (await auth.json()) as { token: string };
+      return (method, path, body) =>
+        fetch(`${apiUrl}${path}`, {
+          method,
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        });
+    };
+    const reg = await fetch(`${apiUrl}/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: OWNER, password: PASSWORD, acceptTerms: true }),
+    });
+    expect(reg.status).toBe(201);
+    // La propriétaire traduit et soumet ; l'utilisateur de l'extension est invité comme correcteur.
+    const owner = await asUser(OWNER);
+    const created = await owner('POST', '/series', { name: 'Série relecture', sourceLang: 'ja' });
+    expect(created.status).toBe(201);
+    const seriesId = ((await created.json()) as { series: { id: string } }).series.id;
+    expect((await owner('POST', `/series/${seriesId}/members`, { email: EMAIL, role: 'proofreader' })).status).toBe(201);
+    const pagePath = `/series/${seriesId}/chapters/ch-12/pages/0`;
+    const submitted = [
+      { sourceText: 'テスト', translatedText: 'Je suis très content de te voir ici.' },
+      { sourceText: 'テスト', translatedText: 'On y va ensemble.' },
+    ];
+    expect((await owner('PUT', pagePath, { bubbles: submitted })).status).toBe(201);
+    expect((await owner('POST', `${pagePath}/submit`, {})).status).toBe(200);
+
+    const page = await context.newPage();
+    await page.goto(pageUrl);
+    const srcUrl = await page.locator('#manga-page').evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(pageUrl);
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+    await expect(page.locator('[data-manga-overlay] .bubble')).toHaveCount(2);
+    const [editor] = await Promise.all([
+      context.waitForEvent('page'),
+      page.locator('[data-manga-overlay] button', { hasText: 'Mode éditeur' }).click(),
+    ]);
+    await expect(editor.locator('#export')).toBeEnabled();
+    const shots = process.env['WORKFLOW_SHOT_DIR'];
+    if (shots) mkdirSync(shots, { recursive: true });
+    const shot = async (name: string): Promise<void> => {
+      if (shots) await editor.screenshot({ path: join(shots, name) });
+    };
+    const cards = editor.locator('#bubble-list fieldset');
+    const pins = editor.locator('#pins .pin');
+
+    // Avant le lien : éditeur local, statuts « traduit », progression 0/2, pas de relecture.
+    await expect(editor.locator('#wf-context')).toBeVisible();
+    await expect(cards.nth(0).locator('.chip')).toHaveText('Traduit');
+    await expect(editor.locator('#progress-text')).toHaveText('0/2 bulles validées');
+    await expect(pins).toHaveCount(2);
+    await expect(editor.locator('#wf-approve')).toBeHidden();
+    await shot('1-traducteur-local.png');
+
+    // Lien vers la page de la série (dialogue), puis relecture : rôle, statut, chips « à relire ».
+    await editor.locator('#wf-link-open').click();
+    await expect(editor.locator('#wf-link-dialog')).toBeVisible();
+    await editor.locator('#wf-series').selectOption({ label: 'Série relecture (Correcteur)' });
+    await editor.locator('#wf-chapter').fill('ch-12');
+    await editor.locator('#wf-page').fill('1');
+    await editor.locator('#wf-link-form button[type="submit"]').click();
+    await expect(editor.locator('#wf-link-dialog')).toBeHidden();
+    await expect(editor.locator('#crumbs li')).toHaveText(['Série relecture', 'Chapitre ch-12', 'Page 1']);
+    await expect(editor.locator('#wf-role')).toHaveText('Correcteur');
+    await expect(editor.locator('#wf-page-status')).toHaveText('En relecture');
+    await expect(cards.nth(0).locator('.chip')).toHaveText('À relire');
+    await expect(editor.locator('#wf-approve')).toBeVisible();
+    await expect(editor.locator('#wf-request_changes')).toBeVisible();
+    await expect(editor.locator('#wf-submit')).toBeHidden();
+
+    // Texte du serveur, puis corrections du relecteur : différence mot à mot par rapport au texte soumis.
+    await editor.locator('#wf-load').click();
+    await expect(editor.locator('#t-b0')).toHaveValue(submitted[0]!.translatedText);
+    await expect(editor.locator('#bubble-list .diff:not([hidden])')).toHaveCount(0); // rien de modifié encore
+    await editor.locator('#t-b0').fill('Je suis ravi de te voir ici !');
+    const diff0 = cards.nth(0).locator('.diff');
+    await expect(diff0).toBeVisible();
+    await expect(diff0.locator('del')).toContainText(['très content']);
+    await expect(diff0.locator('ins')).toContainText(['ravi']);
+    await expect(cards.nth(1).locator('.diff')).toBeHidden();
+    // Le champ s'ajuste à son contenu (autosize), sans barre de défilement interne.
+    const [clientH, scrollH] = await editor.locator('#t-b0').evaluate((t) => [t.clientHeight, t.scrollHeight] as const);
+    expect(scrollH).toBeLessThanOrEqual(clientH);
+    await shot('2-relecteur-diff.png');
+
+    // Repère <-> carte : cliquer le repère 2 sélectionne et focalise sa carte, et la sélection s'affiche sur la page.
+    await pins.nth(1).click();
+    await expect(cards.nth(1)).toBeFocused();
+    await expect(cards.nth(1)).toHaveClass(/current/);
+    await expect(pins.nth(1)).toHaveAttribute('aria-current', 'true');
+    await expect(editor.locator('#selection')).toBeVisible();
+    // j / k : bulle suivante / précédente (sans boucle).
+    await editor.keyboard.press('k');
+    await expect(cards.nth(0)).toBeFocused();
+    await expect(pins.nth(0)).toHaveAttribute('aria-current', 'true');
+    await expect(pins.nth(1)).not.toHaveAttribute('aria-current', 'true');
+    await editor.keyboard.press('j');
+    await expect(cards.nth(1)).toBeFocused();
+    await editor.keyboard.press('j');
+    await expect(cards.nth(1)).toBeFocused();
+    // Dans un champ de saisie, j / k restent de la saisie ; Entrée ouvre la saisie, Échap la quitte.
+    await editor.keyboard.press('Enter');
+    await expect(editor.locator('#t-b1')).toBeFocused();
+    await editor.keyboard.type('jk');
+    await expect(editor.locator('#t-b1')).toHaveValue('On y va ensemble.jk');
+    await editor.locator('#t-b1').fill('On y va ensemble.');
+    await editor.keyboard.press('Escape');
+    await expect(cards.nth(1)).toBeFocused();
+    // Ctrl+Entrée valide la bulle (puis passe à la suivante : ici la dernière, on y reste).
+    await editor.keyboard.press('Control+Enter');
+    await expect(cards.nth(1).locator('.chip')).toHaveText('Validé');
+    await expect(editor.locator('#progress-text')).toHaveText('1/2 bulles validées');
+    await expect(editor.locator('#progress')).toHaveAttribute('aria-valuenow', '1');
+    await expect(editor.locator('#progress')).toHaveAttribute('aria-valuemax', '2');
+    await expect(pins.nth(1)).toHaveAttribute('data-status', 'validated');
+
+    // Demande de modification sur la bulle 1 : commentaire de bulle côté serveur, fil visible, bulle « à relire ».
+    await cards.nth(0).getByRole('button', { name: 'Demander une modification' }).click();
+    await editor.locator('#rq-b0').fill('« Ravi » est trop soutenu ici : plutôt « content ».');
+    await cards.nth(0).getByRole('button', { name: 'Envoyer la demande' }).click();
+    const thread0 = cards.nth(0).locator('.thread .msg');
+    await expect(thread0).toHaveCount(1);
+    await expect(thread0).toContainText('trop soutenu');
+    await expect(cards.nth(0).locator('.chip')).toHaveText('À relire');
+    const hist = (await (await owner('GET', `${pagePath}/history`)).json()) as {
+      history: Array<{ type: string; bubbleIndex: number | null; comment: string | null }>;
+    };
+    expect(hist.history.some((e) => e.type === 'comment' && e.bubbleIndex === 0 && e.comment?.includes('trop soutenu'))).toBe(true);
+    // Commentaire libre sur la bulle 2.
+    await editor.locator('#cm-b1').fill('RAS, validé.');
+    await editor.locator('#cm-b1').press('Enter');
+    await expect(cards.nth(1).locator('.thread .msg')).toContainText('RAS, validé.');
+
+    // Dialogue des raccourcis : « ? » l'ouvre, Échap le ferme.
+    await cards.nth(0).focus();
+    await editor.keyboard.press('?');
+    const help = editor.locator('#help-dialog');
+    await expect(help).toBeVisible();
+    await expect(help.locator('kbd', { hasText: 'Ctrl' }).first()).toBeVisible();
+    await expect(help.locator('dd')).toContainText(['Bulle suivante', 'Bulle précédente']);
+    await shot('3-raccourcis.png');
+    await editor.keyboard.press('Escape');
+    await expect(help).toBeHidden();
+
+    // Enregistrer sur le serveur : la modification apparaît dans l'historique (frise) avec sa différence.
+    await editor.locator('#wf-save').click();
+    await expect(editor.locator('#wf-state')).toContainText('enregistrée sur le serveur');
+    await editor.locator('#tab-history').click();
+    await expect(editor.locator('#wf-history li').first()).toBeVisible();
+    await expect(editor.locator('#wf-history li[data-type="bubble_edit"] del')).toContainText(['très content']);
+    await expect(editor.locator('#wf-history li[data-type="comment"]', { hasText: 'trop soutenu' })).toHaveCount(1);
+    await shot('4-historique.png');
+    await editor.locator('#tab-bubbles').click();
+
+    // Approuver : la page passe en « Approuvée », toutes les bulles sont validées.
+    await editor.locator('#wf-approve').click();
+    await expect(editor.locator('#wf-page-status')).toHaveText('Approuvée');
+    await expect(editor.locator('#progress-text')).toHaveText('2/2 bulles validées');
+    await expect(editor.locator('#wf-approve')).toBeHidden();
+    const final = (await (await owner('GET', pagePath)).json()) as { page: { status: string; bubbles: Array<{ translatedText: string }> } };
+    expect(final.page.status).toBe('approved');
+    expect(final.page.bubbles[0]?.translatedText).toBe('Je suis ravi de te voir ici !');
+    await editor.locator('#tab-history').click();
+    await expect(editor.locator('#wf-history li').first()).toContainText('En relecture → Approuvée');
+    await editor.locator('#tab-bubbles').click();
+
+    // Mode sombre et petites largeurs : aucune coupure horizontale, panneau toujours accessible.
+    await editor.emulateMedia({ colorScheme: 'dark' });
+    await editor.waitForTimeout(400); // fin des transitions de couleur
+    await shot('5-mode-sombre.png');
+    await editor.emulateMedia({ colorScheme: 'light' });
+    for (const width of [1024, 768]) {
+      await editor.setViewportSize({ width, height: 800 });
+      const overflowX = await editor.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflowX, `débordement horizontal à ${width}px`).toBeLessThanOrEqual(0);
+      await expect(editor.locator('#export')).toBeInViewport();
+      await expect(cards.first()).toBeVisible();
+      if (width === 768) await shot('6-largeur-768.png');
+    }
+    await editor.setViewportSize({ width: 1440, height: 900 });
+
+    // Rechargement : le lien de page est conservé et l'état serveur relu.
+    await editor.reload();
+    await expect(editor.locator('#wf-page-status')).toHaveText('Approuvée');
     await editor.close();
     await page.close();
   });

@@ -4,18 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>__PRODUCT_NAME__ - traduction</title>
+    <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <main>
-      <h1>__PRODUCT_NAME__</h1>
+      <header class="brand"><span class="mark" aria-hidden="true"></span><h1>__PRODUCT_NAME__</h1></header>
       <p id="message" role="status" aria-live="polite"></p>
 
       <section id="login-view" hidden>
         <form id="login-form">
           <label>Email <input id="email" type="email" autocomplete="username" required /></label>
           <label>Mot de passe <input id="password" type="password" autocomplete="current-password" required /></label>
-          <button type="submit">Se connecter</button>
+          <button type="submit" class="primary">Se connecter</button>
         </form>
       </section>
 
@@ -33,8 +34,8 @@
             <option value="">Aucune série</option>
           </select>
         </label>
-        <button id="select-image" type="button">Sélectionner une image de la page</button>
-        <button id="logout" type="button" class="secondary">Se déconnecter</button>
+        <button id="select-image" type="button" class="primary">Sélectionner une image de la page</button>
+        <button id="logout" type="button" class="ghost">Se déconnecter</button>
       </section>
 
       <details id="settings">
