@@ -5,6 +5,8 @@ import type { FetchImageReply } from '../messages.js';
 import { ensureFonts } from '../fonts.js';
 import { PageRenderer } from './canvas-surface.js';
 import { overflowingIds } from './page-render.js';
+import { getSettings } from '../settings.js';
+import { isRtlLang } from '../lang-render.js';
 import { initWorkflow } from './workflow.js';
 import { clearEdits, loadEdits, saveEdits } from './storage.js';
 import { boxToPx, docFromApi, History, mergeSaved, normalizeFontSize, setBoxPx, updateBubble } from './state.js';
@@ -96,7 +98,8 @@ async function main(): Promise<void> {
   // Les corrections locales ne valent que si elles décrivent le même nombre de bulles.
   const initial = saved && saved.bubbles.length === original.bubbles.length ? mergeSaved(saved, original) : original;
   await ensureFonts(); // polices BD embarquées : mesures et dessin identiques à l'overlay
-  const renderer = new PageRenderer(canvas, image);
+  const { targetLang } = await getSettings();
+  const renderer = new PageRenderer(canvas, image, targetLang);
   const history = new History<EditDoc>(initial);
   const controls = new Map<string, Controls>();
   let selected: string | undefined;
@@ -207,7 +210,8 @@ async function main(): Promise<void> {
     source.className = 'source';
     source.textContent = `Texte d'origine : ${b.sourceText || '(vide)'}`;
     const text = document.createElement('textarea');
-    text.lang = 'fr';
+    text.lang = targetLang;
+    if (isRtlLang(targetLang)) text.dir = 'rtl';
     const grid = document.createElement('div');
     grid.className = 'grid';
     const x = numberInput(0, size.width);

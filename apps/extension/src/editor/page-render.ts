@@ -1,5 +1,6 @@
 import { renderShapedPage } from '@manga/lettering';
 import type { ShapedBubbleSpec, ShapedReport, Surface } from '@manga/lettering';
+import { langRenderOptions } from '../lang-render.js';
 import type { EditDoc } from './state.js';
 
 /** Bulles éditées vers entrées du lettrage en forme (mêmes règles que l'overlay : contour, style, taille imposée). */
@@ -11,8 +12,8 @@ export function specsFromDoc(doc: EditDoc): ShapedBubbleSpec[] {
  * Rendu de la page localisée sur une surface : nettoyage dans la forme de chaque bulle (couleur de fond
  * échantillonnée) puis lettrage ajusté à la forme. Fonction commune à l'aperçu et à l'export PNG.
  */
-export function renderEditedPage(surface: Surface, doc: EditDoc): ShapedReport[] {
-  return renderShapedPage(surface, specsFromDoc(doc));
+export function renderEditedPage(surface: Surface, doc: EditDoc, lang?: string): ShapedReport[] {
+  return renderShapedPage(surface, specsFromDoc(doc), langRenderOptions(lang));
 }
 
 /** Identifiants des bulles dont le texte ne tient pas dans la forme (même à la taille minimale, ou à la taille imposée). */

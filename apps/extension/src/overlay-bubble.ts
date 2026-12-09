@@ -1,3 +1,4 @@
+import { isRtlLang } from './lang-render.js';
 import { UNTRANSLATED_LABEL } from './overlay-layout.js';
 import type { BlockLayout } from './overlay-layout.js';
 
@@ -13,9 +14,11 @@ export const UNTRANSLATED_CSS = `
 `;
 
 /** Bloc de texte positionné sur une bulle (porte le texte pour les lecteurs d'écran ; marqué si non traduite). */
-export function createBubbleElement(doc: Document, b: BlockLayout): HTMLDivElement {
+export function createBubbleElement(doc: Document, b: BlockLayout, lang?: string): HTMLDivElement {
   const el = doc.createElement('div');
   el.className = 'bubble';
+  if (lang) el.lang = lang;
+  if (isRtlLang(lang)) el.setAttribute('dir', 'rtl');
   el.textContent = b.text;
   if (b.untranslated) {
     el.classList.add(UNTRANSLATED_CLASS);

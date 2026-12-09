@@ -3,6 +3,9 @@ import comicBold from '../assets/fonts/comic-neue-700.woff2';
 import comicBoldItalic from '../assets/fonts/comic-neue-700-italic.woff2';
 import { COMIC_FAMILY, DISPLAY_FAMILY } from './font-stacks.js';
 
+/** `fontStackFor` vit dans `font-stacks.ts` (module pur, testable sans les woff2) et est réexportée ici. */
+export { fontStackFor } from './font-stacks.js';
+
 /**
  * Polices BD libres (SIL OFL 1.1, voir assets/fonts/OFL-*.txt) embarquées dans le content script :
  * ni requête réseau ni Google Fonts, et la CSP de la page ne s'applique pas (chargement depuis un tampon).

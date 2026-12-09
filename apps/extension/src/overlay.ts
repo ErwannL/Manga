@@ -42,6 +42,8 @@ export interface OverlayController {
   /** Image d'origine (octets capturés) : sert à échantillonner la couleur de fond de chaque bulle. Optionnelle. */
   setSource(bitmap: ImageBitmap | undefined): void;
   setBubbles(bubbles: readonly Bubble[]): void;
+  /** Langue cible (BCP-47) des traductions : polices, césure et direction (`dir="rtl"`) selon l'écriture. */
+  setLanguage(lang: string | undefined): void;
   setStatus(text: string): void;
   destroy(): void;
 }
@@ -91,6 +93,7 @@ export function createOverlay(
 
   let bubbles: readonly Bubble[] = [];
   let source: ImageBitmap | undefined;
+  let lang: string | undefined;
   /** Couche rendue (nettoyage + lettrage) à la résolution de la page ; recalculée seulement quand les bulles changent. */
   let layer: LayerRender | undefined;
   let layerVersion = 0;
@@ -152,7 +155,7 @@ export function createOverlay(
     if (destroyed || token !== renderToken) return;
     try {
       const natural = source ? { width: source.width, height: source.height } : { width: img.naturalWidth || 1, height: img.naturalHeight || 1 };
-      layer = renderLayer(source, natural, bubbles);
+      layer = renderLayer(source, natural, bubbles, lang);
       frame.classList.remove('no-canvas');
       layerCanvas.dataset['fit'] = JSON.stringify(
         layer.reports.map((r) => ({ fontSize: r.fit.fontSize, lines: r.fit.lines.length, fits: r.fit.fits, style: r.textStyle })),
@@ -180,7 +183,7 @@ export function createOverlay(
     // La barre d'outils reste visible même si le haut de l'image est sorti de l'écran.
     toolbar.style.top = `${Math.max(4, 4 - f.top)}px`;
     bubbleLayer.replaceChildren(
-      ...layout.blocks.map((b) => createBubbleElement(document, b)),
+      ...layout.blocks.map((b) => createBubbleElement(document, b, lang)),
     );
   };
 
@@ -225,6 +228,9 @@ export function createOverlay(
     setSource(bitmap) {
       source?.close();
       source = bitmap;
+    },
+    setLanguage(next) {
+      lang = next;
     },
     setBubbles(next) {
       bubbles = next;
