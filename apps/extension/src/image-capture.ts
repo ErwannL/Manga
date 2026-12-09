@@ -9,7 +9,7 @@ export interface CapturedImage {
 
 const isAllowedMime = (t: string): t is ImageMimeType => (IMAGE_MIME_TYPES as readonly string[]).includes(t);
 
-function blobToBase64(blob: Blob): Promise<string> {
+export function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {

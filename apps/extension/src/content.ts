@@ -1,8 +1,11 @@
 import { base64ToBlob, captureImage } from './image-capture.js';
-import type { ContentMessage, OpenEditorMessage, TranslateReply } from './messages.js';
+import type { ContentMessage, OpenEditorMessage, TranslateMessage, TranslateReply } from './messages.js';
+import { prepareForUpload } from './downscale.js';
 import { createOverlay } from './overlay.js';
 import type { OverlayController } from './overlay.js';
+import { canvasRasterizer } from './raster.js';
 import { startSelection } from './selection.js';
+import { getSettings } from './settings.js';
 
 // Le script peut être injecté plusieurs fois (menu contextuel, popup) : un seul jeu d'écouteurs.
 const GUARD = '__mangaExtensionContent';
@@ -27,7 +30,16 @@ if (!g[GUARD]) {
     overlay.setStatus('Traduction en cours…');
     try {
       const image = await captureImage(img);
-      const reply = (await chrome.runtime.sendMessage({ type: 'translate', image })) as TranslateReply | undefined;
+      // Réduction avant l'envoi (premier poste de coût IA) ; les bulles reviennent en coordonnées relatives (0..1),
+      // donc valables telles quelles sur l'image d'origine pour l'overlay et l'éditeur.
+      const { maxImageLongSide } = await getSettings();
+      const prepared = await prepareForUpload(image, maxImageLongSide, canvasRasterizer);
+      const message: TranslateMessage = {
+        type: 'translate',
+        image: prepared.image,
+        ...(prepared.resized && prepared.original ? { original: prepared.original, originalSize: prepared.originalSize } : {}),
+      };
+      const reply = (await chrome.runtime.sendMessage(message)) as TranslateReply | undefined;
       if (!reply) throw new Error('Pas de réponse du service worker');
       if (!reply.ok) {
         overlay.setStatus(reply.message);

@@ -1,8 +1,7 @@
-import type { ImageMimeType } from '@manga/shared';
 import { bubbleSchema } from '@manga/shared';
 import { z } from 'zod';
 import { ApiClient, ApiError } from './api-client.js';
-import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateReply } from './messages.js';
+import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateMessage, TranslateReply } from './messages.js';
 import { getEmail, getSettings, getToken } from './settings.js';
 import { translateWithCache } from './cached-translate.js';
 import { MEMORY_VERSION_TTL_MS, MemoryVersionTracker, chromeMemoryVersionStorage } from './memory-version.js';
@@ -42,7 +41,7 @@ const memoryVersions = new MemoryVersionTracker({
   },
 });
 
-async function translate(image: { mimeType: ImageMimeType; data: string }): Promise<TranslateReply> {
+async function translate(msg: TranslateMessage): Promise<TranslateReply> {
   const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
   if (!token) return { ok: false, code: 'NOT_LOGGED_IN', message: "Connectez-vous depuis la popup de l'extension" };
   try {
@@ -50,7 +49,9 @@ async function translate(image: { mimeType: ImageMimeType; data: string }): Prom
       client: new ApiClient({ baseUrl: settings.apiUrl, token }),
       cache,
       versions: memoryVersions,
-      image,
+      image: msg.image,
+      original: msg.original,
+      originalSize: msg.originalSize,
       targetLang: settings.targetLang,
       user: email,
       seriesId: settings.seriesId,
@@ -113,7 +114,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: un
     }
     case 'translate':
       if (!sender.tab || fromExtensionPage) return false;
-      void translate(msg.image).then(sendResponse);
+      void translate(msg).then(sendResponse);
       return true;
     case 'fetch-image':
       // Content scripts (repli CORS) et page de l'éditeur (onglet de l'extension).
