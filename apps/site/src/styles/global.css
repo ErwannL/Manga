@@ -172,6 +172,10 @@ nav a { position: relative; display: inline-block; padding: 0.45rem 0.1rem; colo
 nav a::after { content: ''; position: absolute; left: -3%; right: -3%; bottom: 0.1rem; height: 5px; background: var(--hanko-on-night); clip-path: polygon(0 55%, 20% 10%, 60% 40%, 100% 0, 96% 80%, 55% 100%, 18% 80%); transform: scaleX(0); transform-origin: left; }
 nav a:hover::after, nav a[aria-current='page']::after { transform: scaleX(1); }
 header.site nav.main { margin-left: auto; }
+/* Sélecteur de langue : pastille discrète entre la navigation et le bouton d'installation. */
+header.site nav.lang-switch a { border: 2px solid var(--on-night-muted); border-radius: 999px; padding: 0.2rem 0.85rem; font-size: 0.88rem; }
+header.site nav.lang-switch a::after { display: none; }
+footer.site .legal-note { margin: 0.9rem 0 0; font-size: 0.88rem; }
 .head-cta { margin-left: 0.4rem; }
 @media (max-width: 52rem) { .head-cta { display: none; } header.site nav.main { margin-left: 0; } }
 

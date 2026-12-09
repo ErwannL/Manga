@@ -1,8 +1,9 @@
 import { CREDIT_PACKS } from '@manga/shared';
 import type { BillingStatus, CreditPack } from '@manga/shared';
-import { PRICE_PLACEHOLDER } from './pricing';
+import { fr, siteTranslator } from '../i18n';
+import type { Lang } from '../i18n';
 
-export const PAYMENTS_UNAVAILABLE_MESSAGE = 'Le paiement n’est pas encore ouvert. Revenez bientôt : les tarifs sont à venir.';
+export const PAYMENTS_UNAVAILABLE_MESSAGE = fr['account.billing.unavailable'];
 
 export interface BillingView {
   message: string;
@@ -16,18 +17,19 @@ export interface BillingView {
  * Ce qu'affiche la page compte pour le paiement. `status === null` : l'API a répondu 503 PAYMENTS_DISABLED
  * (tout désactivé, avec message). Aucun prix n'est jamais affiché : seulement « à venir ».
  */
-export function buildBillingView(status: BillingStatus | null, packs: readonly CreditPack[] = CREDIT_PACKS): BillingView {
+export function buildBillingView(status: BillingStatus | null, packs: readonly CreditPack[] = CREDIT_PACKS, lang: Lang = 'fr'): BillingView {
+  const t = siteTranslator(lang);
   if (!status) {
     return {
-      message: PAYMENTS_UNAVAILABLE_MESSAGE,
+      message: t.t('account.billing.unavailable'),
       subscribe: { monthly: false, annual: false },
       packs: Object.fromEntries(packs.map((p) => [p.id, false])),
       canManage: false,
     };
   }
   const subscribed = status.subscription !== null;
-  const parts = [`${PRICE_PLACEHOLDER}.`];
-  if (subscribed) parts.push('Votre abonnement est actif : gérez-le depuis le portail de facturation.');
+  const parts = [`${t.t('pricing.placeholder')}.`];
+  if (subscribed) parts.push(t.t('account.billing.active'));
   return {
     message: parts.join(' '),
     subscribe: { monthly: !subscribed && status.available.monthly, annual: !subscribed && status.available.annual },

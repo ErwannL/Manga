@@ -1,0 +1,65 @@
+---
+import Base from '../layouts/Base.astro';
+import Lumi from '../components/Lumi.astro';
+import PageHead from '../components/PageHead.astro';
+import { CHROME_STORE_URL, EDGE_STORE_URL, EXTENSION_ZIP_URL } from '../lib/config';
+import { ROUTES, aroundSlot, richParts, siteTranslator } from '../i18n';
+import type { Lang } from '../i18n';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = siteTranslator(lang);
+
+const stores = [
+  { name: 'Chrome Web Store', url: CHROME_STORE_URL },
+  { name: 'Microsoft Edge Add-ons', url: EDGE_STORE_URL },
+];
+const [examplesBefore, examplesAfter] = aroundSlot(t.t('download.step2'), 'examples');
+const [accountBefore, accountAfter] = aroundSlot(t.t('download.step5'));
+---
+
+<Base lang={lang} route="download" title={t.t('download.title')} description={t.t('download.desc')}>
+  <PageHead kicker={t.t('download.kicker')} title={t.t('download.title')} jp="翻訳">
+    {t.t('download.lead')}
+  </PageHead>
+
+  <h2 class="section-title">{t.t('download.stores')}</h2>
+  <div class="stores-row">
+    <Lumi class="stores-lumi" pose="point" say={t.t('download.say')} />
+    <div class="stores">
+      {
+        stores.map((store) => (
+          <div class="panel store">
+            <h3>{store.name}</h3>
+            {store.url ? (
+              <a class="btn" href={store.url} rel="noopener">
+                {t.t('download.install')}
+              </a>
+            ) : (
+              <>
+                <a class="btn" href="#boutique-bientot" aria-disabled="true" data-placeholder="store">
+                  {t.t('download.soon')}
+                </a>
+                <p id="boutique-bientot">{t.t('download.soonNote')}</p>
+              </>
+            )}
+          </div>
+        ))
+      }
+    </div>
+  </div>
+
+  <h2 class="section-title">{t.t('download.manual')}</h2>
+  <p>
+    <a class="btn secondary" href={EXTENSION_ZIP_URL} download data-testid="zip-link">{t.t('download.zip')}</a>
+  </p>
+  <ol class="how">
+    <li>{t.t('download.step1')}</li>
+    <li>{examplesBefore}<code>chrome://extensions</code>, <code>edge://extensions</code>{examplesAfter}</li>
+    <li>{richParts(t.t('download.step3')).map((p) => (p.em ? <em>{p.text}</em> : p.text))}</li>
+    <li>{richParts(t.t('download.step4')).map((p) => (p.em ? <em>{p.text}</em> : p.text))}</li>
+    <li>{accountBefore}<a href={ROUTES.account[lang]}>{t.t('download.step5Link')}</a>{accountAfter}</li>
+  </ol>
+</Base>

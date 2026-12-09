@@ -7,14 +7,19 @@
   Décorative par défaut (aria-hidden) : le texte voisin porte l'information.
 */
 import HeroineHead from './HeroineHead.astro';
+import { siteTranslator } from '../i18n';
+import type { Lang } from '../i18n';
 interface Props {
   pose: 'hero' | 'peace' | 'point';
   label?: string;
   class?: string;
   /** Préfixe des identifiants internes (clip-path) : unique par instance sur la page. */
   uid?: string;
+  /** Langue de la bulle traduite de la pose `hero` (le japonais d'origine ne change pas). */
+  lang?: Lang;
 }
-const { pose, label, class: cls, uid = `y-${pose}` } = Astro.props;
+const { pose, label, class: cls, uid = `y-${pose}`, lang = 'fr' } = Astro.props;
+const hello = siteTranslator(lang).t('heroine.hello');
 const INK = '#120a1f';
 const SKIN = '#ffe5d4';
 const SKIN_SH = '#f2b8a8';
@@ -125,7 +130,7 @@ const dims = { hero: { w: 830, h: 690, dx: 0 }, peace: { w: 560, h: 600, dx: 0 }
             </g>
             <path d="M662 222 C660 192 690 176 735 176 C785 176 812 196 812 232 C812 268 782 288 738 288 C722 288 710 287 700 284 L676 312 L678 278 C668 268 664 246 662 222 Z" fill="#ffffff" stroke={INK} stroke-width="4.5"></path>
             <path d="M672 236 C672 212 688 196 712 190" fill="none" stroke="#e2d0cc" stroke-width="5"></path>
-            <text x="738" y="250" text-anchor="middle" font-family="'Caveat Brush', cursive" font-size="41" fill={RED_SH} stroke="none">Bonjour !</text>
+            <text x="738" y="250" text-anchor="middle" font-family="'Caveat Brush', cursive" font-size="41" fill={RED_SH} stroke="none">{hello}</text>
           </g>
           <g transform="translate(26 0)">
           <!-- manche et avant-bras -->

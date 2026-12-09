@@ -429,6 +429,8 @@ npm run e2e -w @manga/site       # build + Playwright (+ axe-core) sur le build 
 
 Les e2e utilisent `PW_CHROMIUM_PATH` (chemin d'un Chromium préinstallé) à la place du Chromium de Playwright, comme l'extension ; sinon `npx playwright install chromium`.
 
+Deux langues : le français est la langue par défaut (adresses à la racine) ; l'anglais vit sous `/en/` (`/en/`, `/en/features/`, `/en/pricing/`, `/en/download/`, `/en/account/`, `/en/404/`). Les pages sont partagées (`src/views/*.astro`, la langue est une prop) et tout le texte vient des dictionnaires `src/i18n/fr.ts` et `src/i18n/en.ts` (mêmes clés, vérifiées par le typage et par `test/i18n.test.ts`). Chaque page publique porte ses `hreflang` fr / en / x-default et un sélecteur de langue dans l'en-tête qui garde la même page. Les documents juridiques restent en français uniquement (les pages anglaises y renvoient avec la mention « Legal documents are available in French »). Les hébergeurs statiques ne servent en général qu'un `404.html` (français, avec un lien vers l'accueil anglais) ; `/en/404/` est la version anglaise, servie pour `/en/…` par `e2e/serve.mjs` et par tout hébergeur qui permet une 404 par langue.
+
 Variables de build (lues au `astro build`, publiques car embarquées dans le JS client) :
 
 | Variable | Défaut | Rôle |

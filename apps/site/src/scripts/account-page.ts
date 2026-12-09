@@ -2,7 +2,9 @@ import { AccountClient, ApiError, isPaymentsDisabled } from '../lib/account';
 import { buildBillingView } from '../lib/billing';
 import { buildKeyRows, revokeConfirmMessage } from '../lib/api-keys';
 import type { Usage } from '../lib/account';
-import { BETA_LANGUAGE_WARNING, isTargetLanguage, targetLanguageInfo } from '@manga/shared';
+import { LANGUAGE_MESSAGES, isTargetLanguage, targetLanguageInfo } from '@manga/shared';
+import { siteTranslator } from '../i18n';
+import type { Lang } from '../i18n';
 import type { BillingStatus } from '@manga/shared';
 import { API_URL } from '../lib/config';
 
@@ -13,6 +15,9 @@ function byId<T extends HTMLElement>(id: string): T {
 }
 
 export function initAccountPage(client = new AccountClient(API_URL)): void {
+  // La langue de l'interface est celle de la page (`<html lang>`) : le même script sert /compte/ et /en/account/.
+  const lang: Lang = document.documentElement.lang === 'en' ? 'en' : 'fr';
+  const t = siteTranslator(lang);
   const status = byId('status');
   const guest = byId('guest');
   const member = byId('member');
@@ -21,12 +26,19 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     status.textContent = msg;
     status.className = `status ${kind}`.trim();
   };
-  const fail = (err: unknown): void => say(err instanceof ApiError ? err.message : 'Une erreur est survenue.', 'error');
+  const fail = (err: unknown): void => {
+    if (err instanceof ApiError) {
+      // Les messages « réseau » et « CGU » sont produits côté client : on les traduit ; ceux du serveur restent tels quels.
+      if (err.code === 'NETWORK') say(t.t('account.error.network'), 'error');
+      else if (err.code === 'TERMS_REQUIRED') say(t.t('account.error.terms'), 'error');
+      else say(err.message, 'error');
+    } else say(t.t('account.error.generic'), 'error');
+  };
 
   function renderUsage(usage: Usage): void {
     const q = usage.quota;
     byId('plan').textContent = q.plan;
-    byId('quota-text').textContent = `${q.pagesUsed} / ${q.pagesPerPeriod} pages utilisées ce mois-ci, ${q.pagesRemaining} restantes. Crédits : ${q.credits}.`;
+    byId('quota-text').textContent = t.t('account.quota.text', { used: q.pagesUsed, total: q.pagesPerPeriod, remaining: q.pagesRemaining, credits: q.credits });
     const bar = byId<HTMLProgressElement>('quota-bar');
     bar.max = Math.max(q.pagesPerPeriod, 1);
     bar.value = Math.min(q.pagesUsed, bar.max);
@@ -37,7 +49,7 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
   const langWarning = byId('lang-warning');
   const showLanguageWarning = (code: string): void => {
     const beta = targetLanguageInfo(code)?.tier === 'beta';
-    langWarning.textContent = beta ? BETA_LANGUAGE_WARNING : '';
+    langWarning.textContent = beta ? LANGUAGE_MESSAGES[lang].betaWarning : '';
     langWarning.hidden = !beta;
   };
   byId<HTMLFormElement>('lang-form').addEventListener('submit', (e) => e.preventDefault());
@@ -47,7 +59,7 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     showLanguageWarning(code);
     client
       .setTargetLanguage(code)
-      .then(() => say('Langue de traduction enregistrée.', 'ok'))
+      .then(() => say(t.t('account.lang.saved'), 'ok'))
       .catch(fail);
   });
   async function renderLanguage(): Promise<void> {
@@ -65,7 +77,7 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     } catch (err) {
       if (!isPaymentsDisabled(err)) throw err;
     }
-    const view = buildBillingView(status);
+    const view = buildBillingView(status, undefined, lang);
     byId('billing-msg').textContent = view.message;
     byId<HTMLButtonElement>('subscribe-monthly').disabled = !view.subscribe.monthly;
     byId<HTMLButtonElement>('subscribe-annual').disabled = !view.subscribe.annual;
@@ -75,14 +87,14 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
 
   /** Redirige vers Stripe Checkout (le serveur choisit le prix ; aucun montant ne transite par le site). */
   const startCheckout = (input: Parameters<AccountClient['checkout']>[0]): void => {
-    say('Redirection vers le paiement…');
+    say(t.t('account.billing.redirect'));
     client
       .checkout(input)
       .then((url) => window.location.assign(url))
       .catch((err: unknown) => {
         if (isPaymentsDisabled(err)) {
           void renderBilling().catch(fail);
-          say('Le paiement n’est pas disponible pour le moment.', 'error');
+          say(t.t('account.billing.disabled'), 'error');
         } else fail(err);
       });
   };
@@ -106,7 +118,7 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
   }
 
   async function renderKeys(): Promise<void> {
-    const rows = buildKeyRows(await client.listApiKeys());
+    const rows = buildKeyRows(await client.listApiKeys(), lang);
     const body = byId('keys-body');
     body.replaceChildren();
     byId('keys-empty').hidden = rows.length > 0;
@@ -130,15 +142,15 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn danger';
-      btn.textContent = 'Révoquer';
+      btn.textContent = t.t('account.keys.revoke');
       btn.setAttribute('aria-label', row.revokeLabel);
       btn.addEventListener('click', () => {
-        if (!window.confirm(revokeConfirmMessage(row.name))) return;
+        if (!window.confirm(revokeConfirmMessage(row.name, lang))) return;
         client
           .revokeApiKey(row.id)
           .then(() => renderKeys())
           .then(() => {
-            say(`Clé « ${row.name} » révoquée.`, 'ok');
+            say(t.t('account.keys.revoked', { name: row.name }), 'ok');
             byId<HTMLFormElement>('key-form').querySelector('input')?.focus();
           })
           .catch(fail);
@@ -154,10 +166,10 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     const form = e.currentTarget as HTMLFormElement;
     const name = String(new FormData(form).get('name') ?? '').trim();
     if (name === '') {
-      say('Donnez un nom à la clé.', 'error');
+      say(t.t('account.keys.needName'), 'error');
       return;
     }
-    say('Création de la clé…');
+    say(t.t('account.keys.creating'));
     client
       .createApiKey(name)
       .then(async (created) => {
@@ -166,7 +178,7 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
         newKeyBox.hidden = false;
         newKeyValue.focus();
         newKeyValue.select();
-        say('Clé créée. Copiez-la maintenant : elle ne sera plus affichée.', 'ok');
+        say(t.t('account.keys.created'), 'ok');
         await renderKeys();
       })
       .catch(fail);
@@ -176,17 +188,17 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     const value = newKeyValue.value;
     navigator.clipboard
       .writeText(value)
-      .then(() => say('Clé copiée dans le presse-papiers.', 'ok'))
+      .then(() => say(t.t('account.keys.copied'), 'ok'))
       .catch(() => {
         newKeyValue.focus();
         newKeyValue.select();
-        say('Copie automatique impossible : la clé est sélectionnée, copiez-la avec Ctrl+C.', 'error');
+        say(t.t('account.keys.copyFailed'), 'error');
       });
   });
 
   byId('dismiss-key').addEventListener('click', () => {
     hideSecret();
-    say('Clé masquée.', 'ok');
+    say(t.t('account.keys.hidden'), 'ok');
     byId<HTMLFormElement>('key-form').querySelector('input')?.focus();
   });
 
@@ -209,11 +221,11 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
   byId<HTMLFormElement>('login-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget as HTMLFormElement);
-    say('Connexion…');
+    say(t.t('account.status.signingIn'));
     client
       .login(String(data.get('email')), String(data.get('password')))
       .then(() => {
-        say('Connecté.', 'ok');
+        say(t.t('account.status.signedIn'), 'ok');
         return showMember();
       })
       .catch(fail);
@@ -222,11 +234,11 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
   byId<HTMLFormElement>('register-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget as HTMLFormElement);
-    say('Création du compte…');
+    say(t.t('account.status.creating'));
     client
       .register(String(data.get('email')), String(data.get('password')), data.get('acceptTerms') === 'on')
       .then(() => {
-        say('Compte créé.', 'ok');
+        say(t.t('account.status.created'), 'ok');
         return showMember();
       })
       .catch(fail);
@@ -236,7 +248,7 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     client
       .logout()
       .then(() => {
-        say('Déconnecté.', 'ok');
+        say(t.t('account.status.signedOut'), 'ok');
         return showMember();
       })
       .catch(fail);
@@ -249,10 +261,10 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
         const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'mes-donnees.json';
+        a.download = t.t('account.data.exportFile');
         a.click();
         URL.revokeObjectURL(url);
-        say('Export téléchargé.', 'ok');
+        say(t.t('account.data.exported'), 'ok');
       })
       .catch(fail);
   });
@@ -260,11 +272,11 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
   byId<HTMLFormElement>('delete-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget as HTMLFormElement);
-    if (!window.confirm('Supprimer définitivement votre compte et vos données ?')) return;
+    if (!window.confirm(t.t('account.delete.confirm'))) return;
     client
       .deleteAccount(String(data.get('password')))
       .then(() => {
-        say('Compte supprimé.', 'ok');
+        say(t.t('account.delete.done'), 'ok');
         return showMember();
       })
       .catch(fail);

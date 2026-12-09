@@ -16,6 +16,8 @@ const PAGES = [
   '/cgv/',
 ];
 
+const EN_PAGES = ['/en/', '/en/features/', '/en/pricing/', '/en/download/', '/en/account/'];
+
 test('navigation principale et pied de page', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveTitle(new RegExp(PRODUCT_NAME));
@@ -220,12 +222,12 @@ test('aucun script tiers ni requête externe', async ({ page }) => {
   page.on('request', (req) => {
     if (!req.url().startsWith('http://127.0.0.1')) external.push(req.url());
   });
-  for (const path of PAGES) await page.goto(path);
+  for (const path of [...PAGES, ...EN_PAGES]) await page.goto(path);
   expect(external).toEqual([]);
 });
 
 test('axe-core : aucune violation sur les pages principales', async ({ page }) => {
-  for (const path of PAGES) {
+  for (const path of [...PAGES, ...EN_PAGES]) {
     await page.goto(path);
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(results.violations.map((v) => `${path}: ${v.id}`)).toEqual([]);
@@ -234,7 +236,7 @@ test('axe-core : aucune violation sur les pages principales', async ({ page }) =
 
 test('mobile : pas de défilement horizontal', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
-  for (const path of PAGES) {
+  for (const path of [...PAGES, ...EN_PAGES]) {
     await page.goto(path);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(overflow, path).toBe(false);
@@ -314,4 +316,113 @@ test('fonctionnalités et tarifs : mention honnête sur la qualité des langues'
     await page.goto(path);
     await expect(page.getByTestId('language-quality')).toContainText('Français et anglais : qualité optimale. Plus de 50 autres langues en bêta.');
   }
+});
+
+test('/en/ : l’accueil est en anglais, avec hreflang et note sur les documents juridiques', async ({ page }) => {
+  await page.goto('/en/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page).toHaveTitle(/Legal manga translation/);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Every bubble keeps its voice');
+  const main = page.getByRole('navigation', { name: 'Main navigation' });
+  for (const name of ['Home', 'Features', 'Pricing', 'Download', 'Account']) await expect(main.getByRole('link', { name })).toBeVisible();
+  await expect(page.getByTestId('legal-note')).toHaveText('Legal documents are available in French');
+  await expect(page.getByRole('navigation', { name: 'Legal information' }).getByRole('link', { name: 'CGV' })).toHaveAttribute('href', '/cgv/');
+  await expect(page.locator('link[rel="alternate"][hreflang="fr"]')).toHaveAttribute('href', '/');
+  await expect(page.locator('link[rel="alternate"][hreflang="en"]')).toHaveAttribute('href', '/en/');
+  await expect(page.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute('href', '/');
+  // Honnêteté : essai limité, légende de la ligne anglaise, aucun prix chiffré.
+  await expect(page.getByText('Trial on 3 chapters; pricing to come.')).toBeVisible();
+  await expect(page.locator('.trio-note')).toContainText('hand-written illustration, not tool output');
+  await page.goto('/en/pricing/');
+  const text = (await page.locator('main').innerText()).replace(/\s+/g, ' ');
+  expect(text).toMatch(/price to come/i);
+  expect(text).not.toMatch(/[€$£]/);
+  expect(text).toMatch(/no lifetime purchase/i);
+  await expect(page.getByTestId('language-quality')).toContainText('French and English: optimal quality.');
+  await expect(page.locator('[data-plan="monthly"]')).toContainText('300 pages per month');
+  await expect(page.locator('[data-pack="pack_1000"]')).toContainText('1,000');
+});
+
+test('/en/ : la bulle de l’héroïne passe du japonais à l’anglais', async ({ page }) => {
+  await page.goto('/en/');
+  await expect(page.locator('svg.hero-heroine text', { hasText: 'Hello!' })).toHaveCount(1);
+  await page.goto('/');
+  await expect(page.locator('svg.hero-heroine text', { hasText: 'Bonjour !' })).toHaveCount(1);
+});
+
+test('sélecteur de langue : FR ↔ EN garde la même page, dans les deux sens', async ({ page }) => {
+  await page.goto('/en/pricing/');
+  await page.locator('a[data-lang-switch="fr"]').click();
+  await expect(page).toHaveURL(/\/tarifs\/$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await page.locator('a[data-lang-switch="en"]').click();
+  await expect(page).toHaveURL(/\/en\/pricing\/$/);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('One ticket a month');
+  await page.goto('/telechargement/');
+  await page.locator('a[data-lang-switch="en"]').click();
+  await expect(page).toHaveURL(/\/en\/download\/$/);
+  await expect(page.getByText('Coming soon')).toHaveCount(2);
+  await page.locator('a[data-lang-switch="fr"]').click();
+  await expect(page).toHaveURL(/\/telechargement\/$/);
+  for (const [fr, en] of [['/', '/en/'], ['/fonctionnalites/', '/en/features/'], ['/compte/', '/en/account/']] as const) {
+    await page.goto(fr);
+    await page.locator('a[data-lang-switch="en"]').click();
+    await expect(page).toHaveURL(new RegExp(`${en}$`));
+  }
+  // Une page légale (française seulement) renvoie à l'accueil de l'autre langue.
+  await page.goto('/cgu/');
+  await page.locator('a[data-lang-switch="en"]').click();
+  await expect(page).toHaveURL(/\/en\/$/);
+});
+
+test('/en/ : mobile 390 px, pas de défilement horizontal', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of EN_PAGES) {
+    await page.goto(path);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(overflow, path).toBe(false);
+  }
+});
+
+test('/en/account : textes anglais, messages d’état traduits', async ({ page }) => {
+  await page.route('**/me', (route) => route.fulfill({ status: 401, json: { error: 'UNAUTHENTICATED', message: 'x' } }));
+  await page.route('**/auth/login', (route) => route.abort('failed'));
+  await page.goto('/en/account/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign up' })).toBeVisible();
+  await page.locator('#login-form input[type="email"]').fill('a@b.fr');
+  await page.locator('#login-form input[type="password"]').fill('0123456789ab');
+  await page.locator('#login-form button[type="submit"]').click();
+  await expect(page.locator('#status')).toContainText('Cannot reach the server');
+});
+
+test('/en/account : espace membre en anglais (quota, langue, paiement, clés)', async ({ page }) => {
+  await mockMember(page);
+  await page.route('**/billing/status', (route) => route.fulfill({ status: 503, json: { error: 'PAYMENTS_DISABLED', message: 'x' } }));
+  await page.route('**/me/preferences', (route) => route.fulfill({ json: { targetLanguage: 'fr' } }));
+  await page.route('**/me/api-keys', (route) => route.fulfill({ json: { apiKeys: [] } }));
+  await page.goto('/en/account/');
+  await expect(page.locator('#quota-text')).toContainText('0 / 10 pages used this month, 10 left.');
+  await expect(page.locator('#billing-msg')).toContainText('Payment is not open yet');
+  await expect(page.locator('#subscribe-monthly')).toHaveText('Subscribe (monthly)');
+  await expect(page.locator('#keys-empty')).toHaveText('No API keys yet.');
+  await expect(page.getByLabel('Translate into')).toHaveValue('fr');
+  await expect(page.locator('#target-language optgroup[label^="Recommended"] option')).toHaveCount(2);
+  await page.getByLabel('Translate into').selectOption('pt-BR');
+  await expect(page.locator('#lang-warning')).toContainText('Beta language');
+  await expect(page.locator('#billing')).not.toContainText(/[€$]/);
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test('404 en anglais sous /en/, 404 français ailleurs avec renvoi vers l’anglais', async ({ page }) => {
+  const res = await page.goto('/en/does-not-exist/');
+  expect(res?.status()).toBe(404);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to the home page' })).toHaveAttribute('href', '/en/');
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(axe.violations).toEqual([]);
+  await page.goto('/n-existe-pas/');
+  await expect(page.getByTestId('not-found-en').getByRole('link')).toHaveAttribute('href', '/en/');
 });

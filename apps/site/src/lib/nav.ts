@@ -1,18 +1,29 @@
 import { PRODUCT_NAME } from '@manga/shared';
+import { ROUTES, siteTranslator } from '../i18n';
+import type { Lang, RouteKey, SiteKey } from '../i18n';
 
 export interface NavItem {
   href: string;
   label: string;
 }
 
-export const MAIN_NAV: NavItem[] = [
-  { href: '/', label: 'Accueil' },
-  { href: '/fonctionnalites/', label: 'Fonctionnalités' },
-  { href: '/tarifs/', label: 'Tarifs' },
-  { href: '/telechargement/', label: 'Télécharger' },
-  { href: '/compte/', label: 'Compte' },
+const MAIN_ROUTES: ReadonlyArray<readonly [RouteKey, SiteKey]> = [
+  ['home', 'nav.home'],
+  ['features', 'nav.features'],
+  ['pricing', 'nav.pricing'],
+  ['download', 'nav.download'],
+  ['account', 'nav.account'],
 ];
 
+/** Navigation principale dans la langue de la page. */
+export function mainNav(lang: Lang): NavItem[] {
+  const t = siteTranslator(lang);
+  return MAIN_ROUTES.map(([route, key]) => ({ href: ROUTES[route][lang], label: t.t(key) }));
+}
+
+export const MAIN_NAV: NavItem[] = mainNav('fr');
+
+/** Pages légales : françaises uniquement (les pages anglaises y renvoient avec une mention). */
 export const LEGAL_NAV: NavItem[] = [
   { href: '/mentions-legales/', label: 'Mentions légales' },
   { href: '/confidentialite/', label: 'Politique de confidentialité' },
