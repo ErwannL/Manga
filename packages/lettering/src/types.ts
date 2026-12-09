@@ -57,6 +57,8 @@ export interface Surface {
   drawText(text: string, centerX: number, top: number, fontPx: number, color: Rgb): void;
   /** Choisit la police des mesures et dessins suivants (famille, graisse, italique). Absent : police unique. */
   useTextStyle?(style: TextStyle): void;
+  /** Direction du texte des mesures et dessins suivants (canvas : `ctx.direction`). Absent : direction par défaut. */
+  useTextDirection?(direction: 'ltr' | 'rtl'): void;
   /** Remplit une forme (ellipse, polygone…) ; absent : le rectangle englobant est rempli par `fillRect`. */
   fillShape?(shape: Shape, color: Rgb): void;
 }

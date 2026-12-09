@@ -15,6 +15,8 @@ export class PageRenderer {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly image: CanvasImageSource,
+    /** Langue cible (BCP-47) : pile de polices, césure et direction du texte. */
+    private readonly lang?: string,
   ) {
     const copy = document.createElement('canvas');
     copy.width = canvas.width;
@@ -32,6 +34,6 @@ export class PageRenderer {
     const { canvas, target } = this;
     target.clearRect(0, 0, canvas.width, canvas.height);
     target.drawImage(this.image, 0, 0, canvas.width, canvas.height);
-    return renderEditedPage(new LayerSurface(this.source, target, canvas.width, canvas.height), doc);
+    return renderEditedPage(new LayerSurface(this.source, target, canvas.width, canvas.height, this.lang), doc, this.lang);
   }
 }

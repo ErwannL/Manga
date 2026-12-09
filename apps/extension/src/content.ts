@@ -32,7 +32,8 @@ if (!g[GUARD]) {
       const image = await captureImage(img);
       // Réduction avant l'envoi (premier poste de coût IA) ; les bulles reviennent en coordonnées relatives (0..1),
       // donc valables telles quelles sur l'image d'origine pour l'overlay et l'éditeur.
-      const { maxImageLongSide } = await getSettings();
+      const { maxImageLongSide, targetLang } = await getSettings();
+      overlay.setLanguage(targetLang);
       const prepared = await prepareForUpload(image, maxImageLongSide, canvasRasterizer);
       const message: TranslateMessage = {
         type: 'translate',

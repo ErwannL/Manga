@@ -1,15 +1,16 @@
 import { renderShapedPage } from '@manga/lettering';
 import type { LetterStyle, Pixels, PxRect, Rgb, Shape, ShapedBubbleSpec, ShapedReport, Surface, TextStyle } from '@manga/lettering';
 import type { Bubble } from '@manga/shared';
-import { FONT_STACKS } from './font-stacks.js';
+import { fontStackFor } from './font-stacks.js';
+import { langRenderOptions } from './lang-render.js';
 
 /** Côté maximal de la couche de rendu (pixels) : borne la mémoire pour les très grandes pages. */
 export const MAX_LAYER_SIDE = 2400;
 
 const css = (c: Rgb): string => `rgb(${c.r}, ${c.g}, ${c.b})`;
 
-function font(style: TextStyle, px: number): string {
-  return `${style.italic ? 'italic ' : ''}${style.bold ? 700 : 400} ${px}px ${FONT_STACKS[style.family]}`;
+function font(style: TextStyle, px: number, lang: string | undefined): string {
+  return `${style.italic ? 'italic ' : ''}${style.bold ? 700 : 400} ${px}px ${fontStackFor(lang)[style.family]}`;
 }
 
 function shapePath(shape: Shape): Path2D {
@@ -38,6 +39,8 @@ export class LayerSurface implements Surface {
     private readonly target: CanvasRenderingContext2D,
     readonly width: number,
     readonly height: number,
+    /** Langue cible (BCP-47) : choisit la pile de polices de l'écriture. */
+    private readonly lang?: string,
   ) {}
 
   getPixels(rect: PxRect): Pixels {
@@ -62,13 +65,17 @@ export class LayerSurface implements Surface {
     this.style = style;
   }
 
+  useTextDirection(direction: 'ltr' | 'rtl'): void {
+    this.target.direction = direction;
+  }
+
   measureText(text: string, fontPx: number): number {
-    this.target.font = font(this.style, fontPx);
+    this.target.font = font(this.style, fontPx, this.lang);
     return this.target.measureText(text).width;
   }
 
   drawText(text: string, centerX: number, top: number, fontPx: number, color: Rgb): void {
-    this.target.font = font(this.style, fontPx);
+    this.target.font = font(this.style, fontPx, this.lang);
     this.target.textAlign = 'center';
     this.target.textBaseline = 'top';
     this.target.fillStyle = css(color);
@@ -97,7 +104,12 @@ export interface LayerRender {
  * Rend la couche de l'overlay à la résolution de la page (bornée à `MAX_LAYER_SIDE`) : pour chaque bulle,
  * nettoyage de sa forme à la couleur de fond échantillonnée, puis lettrage de la traduction dans sa forme.
  */
-export function renderLayer(source: ImageBitmap | undefined, natural: { width: number; height: number }, bubbles: readonly Bubble[]): LayerRender {
+export function renderLayer(
+  source: ImageBitmap | undefined,
+  natural: { width: number; height: number },
+  bubbles: readonly Bubble[],
+  lang?: string,
+): LayerRender {
   const scale = Math.min(1, MAX_LAYER_SIDE / Math.max(natural.width, natural.height, 1));
   const width = Math.max(1, Math.round(natural.width * scale));
   const height = Math.max(1, Math.round(natural.height * scale));
@@ -116,6 +128,6 @@ export function renderLayer(source: ImageBitmap | undefined, natural: { width: n
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas indisponible');
-  const reports = renderShapedPage(new LayerSurface(sourceCtx, ctx, width, height), toSpecs(bubbles));
+  const reports = renderShapedPage(new LayerSurface(sourceCtx, ctx, width, height, lang), toSpecs(bubbles), langRenderOptions(lang));
   return { canvas, reports };
 }

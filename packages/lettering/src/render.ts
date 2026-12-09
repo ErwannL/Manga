@@ -14,6 +14,10 @@ export interface RenderOptions {
   lineHeight?: number;
   /** Couleur du texte ; par défaut noir ou blanc selon le fond. */
   textColor?: Rgb;
+  /** Langue du texte lettré (BCP-47) : césure par mots/graphèmes selon l'écriture. */
+  lang?: string;
+  /** Écriture de droite à gauche (arabe, hébreu, persan, ourdou) : direction `rtl` sur la surface. */
+  rtl?: boolean;
 }
 
 export interface BubbleSpec {
@@ -75,6 +79,7 @@ export function letterBubbles(
   specs.forEach((spec, i) => {
     const plan = plans?.[i] ?? planBubble(surface, spec.bbox, options);
     if (!plan || spec.text.trim() === '') return;
+    surface.useTextDirection?.(options.rtl ? 'rtl' : 'ltr');
     const { textRect } = plan;
     const fit = fitText({
       text: spec.text,
@@ -85,6 +90,7 @@ export function letterBubbles(
       ...(options.maxFont !== undefined ? { maxFont: options.maxFont } : {}),
       ...(options.lineHeight !== undefined ? { lineHeight: options.lineHeight } : {}),
       ...(spec.fontSize ? { fontSize: spec.fontSize } : {}),
+      ...(options.lang ? { lang: options.lang } : {}),
     });
     const color = options.textColor ?? textColorFor(plan.background);
     const centerX = textRect.x + textRect.width / 2;
