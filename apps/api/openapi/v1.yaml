@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Manga — API publique éditeurs et studios
+  title: __PRODUCT_NAME__ — API publique éditeurs et studios
   version: 1.0.0
   description: |
     API serveur à serveur pour traduire des pages de manga **dont vous détenez les droits** et gérer la mémoire

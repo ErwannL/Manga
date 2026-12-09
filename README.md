@@ -1,7 +1,9 @@
-# Manga — backend
+# Lumiraw — backend
 
-Backend de l'outil d'aide à la traduction de mangas : comptes, plans, quotas de pages, journal des coûts IA.
+Backend de Lumiraw, l'outil d'aide à la traduction de mangas : comptes, plans, quotas de pages, journal des coûts IA.
 Monorepo npm workspaces : `packages/shared` (schémas zod et types partagés), `packages/pipeline` (pipeline de traduction) et `apps/api` (Fastify).
+
+Le nom commercial (**Lumiraw**) vient d'une seule source : `PRODUCT_NAME` dans `packages/shared/src/brand.ts` (site, manifest et pages de l'extension, spec OpenAPI). Les paquets `@manga/*`, le dépôt et les variables d'environnement gardent leur nom.
 
 ## Installation
 

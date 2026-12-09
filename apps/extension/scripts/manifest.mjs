@@ -1,5 +1,23 @@
 // Adapte le manifest source à l'URL d'API de production (variable de build MANGA_API_URL).
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const PRODUCT_NAME_TOKEN = '__PRODUCT_NAME__';
+
+/**
+ * Remplace le jeton `__PRODUCT_NAME__` (nom commercial, source unique : `PRODUCT_NAME` de @manga/shared)
+ * dans toutes les chaînes d'un objet JSON (manifest).
+ * @template T
+ * @param {T} value
+ * @param {string} productName
+ * @returns {T}
+ */
+export function applyProductName(value, productName) {
+  return JSON.parse(JSON.stringify(value).replaceAll(PRODUCT_NAME_TOKEN, JSON.stringify(productName).slice(1, -1)));
+}
+
+/** Idem pour un fichier texte (HTML). */
+export function applyProductNameText(text, productName) {
+  return text.replaceAll(PRODUCT_NAME_TOKEN, productName);
+}
 
 /**
  * Valide l'URL d'API de build : https obligatoire hors localhost, sans chemin ni identifiants.

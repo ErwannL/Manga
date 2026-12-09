@@ -3,7 +3,13 @@ import { build } from 'esbuild';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { buildManifest, parseBuildApiUrl } from './scripts/manifest.mjs';
+import { applyProductName, applyProductNameText, buildManifest, parseBuildApiUrl } from './scripts/manifest.mjs';
+
+// Nom commercial : source unique `PRODUCT_NAME` (packages/shared/src/brand.ts), chargé via esbuild.
+const brand = await build({
+  entryPoints: [fileURLToPath(new URL('../../packages/shared/src/brand.ts', import.meta.url))],
+  bundle: true, format: 'esm', write: false, logLevel: 'warning' });
+const { PRODUCT_NAME } = await import(`data:text/javascript;base64,${Buffer.from(brand.outputFiles[0].text).toString('base64')}`);
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const dist = `${root}dist`;
@@ -25,10 +31,11 @@ await build({ ...common, entryPoints: [`${root}src/editor/editor.ts`], outfile: 
 await build({ ...common, entryPoints: [`${root}src/popup/popup.ts`], outfile: `${dist}/popup.js`, format: 'iife' });
 
 const baseManifest = JSON.parse(readFileSync(`${root}manifest.json`, 'utf8'));
-writeFileSync(`${dist}/manifest.json`, `${JSON.stringify(buildManifest(baseManifest, apiOrigin), null, 2)}\n`);
-cpSync(`${root}src/popup/popup.html`, `${dist}/popup.html`);
+writeFileSync(`${dist}/manifest.json`, `${JSON.stringify(applyProductName(buildManifest(baseManifest, apiOrigin), PRODUCT_NAME), null, 2)}\n`);
+const copyHtml = (from, to) => writeFileSync(to, applyProductNameText(readFileSync(from, 'utf8'), PRODUCT_NAME));
+copyHtml(`${root}src/popup/popup.html`, `${dist}/popup.html`);
 cpSync(`${root}src/popup/popup.css`, `${dist}/popup.css`);
-cpSync(`${root}src/editor/editor.html`, `${dist}/editor.html`);
+copyHtml(`${root}src/editor/editor.html`, `${dist}/editor.html`);
 cpSync(`${root}src/editor/editor.css`, `${dist}/editor.css`);
 
 // Icônes générées (aucun fichier binaire versionné) : bulle blanche sur carré sombre.

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { CREDIT_PACKS, PLANS } from '@manga/shared';
+import { CREDIT_PACKS, PLANS, PRODUCT_NAME } from '@manga/shared';
 
 const PAGES = [
   '/',
@@ -18,6 +18,8 @@ const PAGES = [
 
 test('navigation principale et pied de page', async ({ page }) => {
   await page.goto('/');
+  await expect(page).toHaveTitle(new RegExp(PRODUCT_NAME));
+  await expect(page.getByRole('link', { name: PRODUCT_NAME })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const main = page.getByRole('navigation', { name: 'Navigation principale' });
   await main.getByRole('link', { name: 'Tarifs' }).click();

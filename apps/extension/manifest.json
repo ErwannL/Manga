@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Manga - traduction de pages",
+  "name": "__PRODUCT_NAME__ - traduction de pages",
   "version": "0.1.0",
   "description": "Traduit une image ou une page de manga que vous avez le droit de lire, avec un affichage superposé.",
   "minimum_chrome_version": "110",
@@ -9,7 +9,7 @@
   "optional_host_permissions": ["https://*/*", "http://127.0.0.1/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
-    "default_title": "Manga - traduction",
+    "default_title": "__PRODUCT_NAME__ - traduction",
     "default_popup": "popup.html",
     "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
   },
