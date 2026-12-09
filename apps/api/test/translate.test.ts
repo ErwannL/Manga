@@ -14,7 +14,7 @@ import { buildApp } from '../src/app.js';
 import type { PipelineFactory } from '../src/app.js';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { exhaustPlanQuota, makeApp, makeStore, postTranslate, register, testConfig, translate, translatePayload } from './helpers.js';
+import { exhaustPlanQuota, makeApp, png, makeStore, postTranslate, register, testConfig, translate, translatePayload } from './helpers.js';
 
 type App = Awaited<ReturnType<typeof makeApp>>;
 
@@ -400,5 +400,41 @@ describe('POST /pages/translate : contour et style de bulle (carte 243)', () => 
     // Bulle sans contour ni style : champs absents (dialogue, ellipse inscrite côté extension).
     expect(body.bubbles[1]).not.toHaveProperty('polygon');
     expect(body.bubbles[1]).not.toHaveProperty('style');
+  });
+});
+
+describe('POST /pages/translate : garde-fou de taille (carte 268)', () => {
+  it('répond 413 IMAGE_TOO_LARGE au-delà du plafond, sans consommer de quota ni appeler le pipeline', async () => {
+    const processPage = vi.fn();
+    const app = await appWith(() => ({ processPage, processChapter: () => Promise.reject(new Error('unused')) }), {
+      maxImageLongSidePx: 2000,
+    });
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie, { image: png(1600, 2400) });
+    expect(res.statusCode).toBe(413);
+    expect(res.json()).toMatchObject({ error: 'IMAGE_TOO_LARGE' });
+    expect(res.json<{ message: string }>().message).toContain('2000 px');
+    expect(processPage).not.toHaveBeenCalled();
+    expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+  });
+
+  it('accepte une image au plafond exact ; le défaut (4096) laisse passer une page de 1568 px', async () => {
+    const app = await makeApp({ maxImageLongSidePx: 2400 });
+    const { cookie } = await register(app);
+    expect((await postTranslate(app, cookie, { image: png(1600, 2400) })).statusCode).toBe(200);
+    expect((await postTranslate(app, cookie, { image: png(1000, 2401) })).statusCode).toBe(413);
+    const def = await makeApp();
+    const { cookie: c2 } = await register(def);
+    expect((await postTranslate(def, c2, { image: png(1045, 1568) })).statusCode).toBe(200);
+    expect((await postTranslate(def, c2, { image: png(800, 4097) })).statusCode).toBe(413);
+  });
+
+  it('accepte les dimensions d’origine déclarées par le client et garde des bulles relatives', async () => {
+    const app = await makeApp();
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie, { image: png(1045, 1568), originalSize: { width: 1600, height: 2400 } });
+    expect(res.statusCode).toBe(200);
+    expect(translatePageResponseSchema.parse(res.json()).bubbles.some((b) => Math.abs(b.bbox.x - 0.075) < 1e-3)).toBe(true);
+    expect((await postTranslate(app, cookie, { originalSize: { width: 0, height: 5 } })).statusCode).toBe(400);
   });
 });

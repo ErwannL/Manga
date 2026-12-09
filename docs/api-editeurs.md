@@ -119,6 +119,7 @@ Corps JSON `{ "error": "<CODE>", "message": "…" }` (+ `issues` pour une valida
 | 402 | `QUOTA_EXCEEDED` | Quota et crédits épuisés |
 | 403 | `FORBIDDEN`, `SERIES_LIMIT`, `SERIES_ENTRY_LIMIT` | Rôle insuffisant, plafond atteint |
 | 404 | `NOT_FOUND` | Ressource inexistante ou série non accessible |
+| 413 | `IMAGE_TOO_LARGE` | Côté long de l'image supérieur à `MAX_IMAGE_LONG_SIDE_PX` (4096 px par défaut) : réduisez l'image (au-delà d'environ 1568 px, l'IA ne voit pas plus de détail) |
 | 409 | `TERM_EXISTS` | Terme de glossaire en doublon |
 | 429 | `RATE_LIMITED` | Limite de débit de la clé |
 | 502 | `PIPELINE_FAILED` | Traduction indisponible (page remboursée) : réessayer avec un délai croissant |

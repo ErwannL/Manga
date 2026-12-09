@@ -47,6 +47,8 @@ const envSchema = z
     /** Routage par palier de langue (carte 266) ; le modèle doit figurer dans la table de tarifs (vérifié par parseModelRouting). */
     ...modelRoutingEnvSchema.shape,
     PIPELINE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(90_000),
+    /** Garde-fou de coût : côté long maximal (px) d'une image acceptée ; au-delà, 413 IMAGE_TOO_LARGE. */
+    MAX_IMAGE_LONG_SIDE_PX: z.coerce.number().int().min(256).max(65_535).default(4096),
     SERIES_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
     TERMS_VERSION: z.string().min(1).default('2026-12'),
     STRIPE_SECRET_KEY: z
@@ -141,6 +143,8 @@ export interface AppConfig {
   /** Clé du pipeline réel ; absente = pipeline factice. Serveur uniquement. */
   anthropicApiKey: string | undefined;
   pipelineTimeoutMs: number;
+  /** Côté long maximal (px) d'une image à traduire ; au-delà : 413. */
+  maxImageLongSidePx: number;
   /** Modèles IA par palier de langue (recommandées / bêta) et effort du palier bêta. */
   models: ModelRouting;
   /** Requêtes par minute et par IP sur les routes /series. */
@@ -194,6 +198,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     termsVersion: e.TERMS_VERSION,
     anthropicApiKey: e.ANTHROPIC_API_KEY,
     pipelineTimeoutMs: e.PIPELINE_TIMEOUT_MS,
+    maxImageLongSidePx: e.MAX_IMAGE_LONG_SIDE_PX,
     models,
     seriesRateLimitMax: e.SERIES_RATE_LIMIT_MAX,
     extensionOrigins: e.EXTENSION_ORIGINS,

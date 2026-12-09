@@ -67,6 +67,11 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: Côté long de l'image supérieur à `MAX_IMAGE_LONG_SIDE_PX` (4096 px par défaut) (`IMAGE_TOO_LARGE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '502':
           description: Service de traduction indisponible (`PIPELINE_FAILED`) ; la page est remboursée

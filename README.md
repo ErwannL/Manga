@@ -102,6 +102,7 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 | `ANTHROPIC_MODEL_RECOMMENDED` | `claude-sonnet-5-5` | modèle (vision + traduction) pour les langues cibles recommandées (fr, en) ; doit figurer dans la table de tarifs, sinon erreur au démarrage |
 | `ANTHROPIC_MODEL_BETA` | `claude-haiku-5-5` | modèle (vision + traduction) pour les langues bêta (toutes les autres), au coût minimal ; même validation |
 | `ANTHROPIC_EFFORT_BETA` | `low` | `output_config.effort` des appels du palier bêta (`low`, `medium`, `high`, `xhigh`, `max`) |
+| `MAX_IMAGE_LONG_SIDE_PX` | `4096` | côté long maximal (px) d'une image à traduire, lu dans l'en-tête PNG/JPEG/WebP ; au-delà : 413 `IMAGE_TOO_LARGE` (aucune page consommée). L'extension réduit l'image à 1568 px avant l'envoi |
 | `PIPELINE_TIMEOUT_MS` | `90000` | délai maximal d'une traduction de page (au-delà : l'appel IA en cours est annulé, 504 `PIPELINE_TIMEOUT` et page remboursée) |
 | `SERIES_RATE_LIMIT_MAX` | `60` | requêtes par minute et par IP sur les routes `/series` |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | absents | paiement Stripe (mode TEST) ; absents = routes `/billing/*` en 503 `PAYMENTS_DISABLED`. Une clé `sk_live_` est refusée au démarrage sans `STRIPE_ALLOW_LIVE=true` |
