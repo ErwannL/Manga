@@ -292,6 +292,45 @@ describe('POST /pages/translate : contexte de chapitre', () => {
   });
 });
 
+describe('POST /pages/translate : résultat partiel', () => {
+  // Traducteur « partiel » : la première bulle est traduite, les autres sont untranslated (texte d'origine).
+  const partialTranslator: Translator = {
+    translate: (req) =>
+      Promise.resolve(
+        req.items.map((i, n) =>
+          n === 0
+            ? { bubbleId: i.bubbleId, text: 'Traduit', targetLang: req.context.targetLang }
+            : { bubbleId: i.bubbleId, text: i.text, targetLang: req.context.targetLang, status: 'untranslated' as const },
+        ),
+      ),
+  };
+  const factory: PipelineFactory = () =>
+    new StagedPipeline({
+      detector: new FakeBubbleDetector(),
+      ocr: new FakeOcrEngine(),
+      translator: partialTranslator,
+      cleaner: new NoopCleaner(),
+      letterer: new NoopLetterer(),
+    });
+
+  it('renvoie status "untranslated" avec le texte d\'origine, sans marquer les bulles traduites', async () => {
+    const app = await appWith(factory);
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(200);
+    const body = translatePageResponseSchema.parse(res.json());
+    expect(body.bubbles.length).toBeGreaterThanOrEqual(2);
+    const [first, ...rest] = body.bubbles;
+    expect(first?.translatedText).toBe('Traduit');
+    expect(first?.status).toBeUndefined();
+    for (const b of rest) {
+      expect(b.status).toBe('untranslated');
+      expect(b.translatedText).toBe(b.sourceText);
+    }
+    expect(body.quota.pagesUsed).toBe(1);
+  });
+});
+
 describe('POST /pages/translate : mémoire de série', () => {
   // Traducteur « incohérent » : rend le terme du glossaire sous une forme proscrite.
   const inconsistent: Translator = {

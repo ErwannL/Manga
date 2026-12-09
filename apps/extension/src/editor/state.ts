@@ -14,6 +14,8 @@ export interface EditBubble {
   polygon?: RelPoint[] | undefined;
   /** Nature de la bulle (police, casse, italique) ; absent : dialogue. */
   style?: LetterStyle | undefined;
+  /** Bulle sans traduction de l'IA : `text` est le texte d'origine, à traduire à la main. Non persisté (repris de l'original). */
+  untranslated?: boolean | undefined;
 }
 
 export interface EditDoc {
@@ -52,6 +54,7 @@ export function docFromApi(bubbles: readonly Bubble[]): EditDoc {
       fontSize: null,
       polygon: b.polygon?.map((p) => ({ ...p })),
       style: b.style,
+      ...(b.status === 'untranslated' ? { untranslated: true } : {}),
     })),
   };
 }
@@ -66,7 +69,7 @@ export function mergeSaved(saved: EditDoc, original: EditDoc): EditDoc {
       const o = original.bubbles[i];
       if (!o) return b;
       const sameBox = b.bbox.x === o.bbox.x && b.bbox.y === o.bbox.y && b.bbox.w === o.bbox.w && b.bbox.h === o.bbox.h;
-      return { ...b, polygon: b.polygon ?? (sameBox ? o.polygon : undefined), style: b.style ?? o.style };
+      return { ...b, polygon: b.polygon ?? (sameBox ? o.polygon : undefined), style: b.style ?? o.style, untranslated: o.untranslated };
     }),
   };
 }

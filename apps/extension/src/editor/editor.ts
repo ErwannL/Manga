@@ -215,6 +215,13 @@ async function main(): Promise<void> {
     const height = numberInput(1, size.height);
     const font = numberInput(0, 200);
     fieldset.append(legend, source);
+    if (b.untranslated) {
+      const note = document.createElement('p');
+      note.className = 'warn';
+      note.textContent = "Non traduit : le texte d'origine est conservé, à traduire à la main.";
+      fieldset.setAttribute('aria-label', `Bulle ${i + 1}, non traduit`);
+      fieldset.append(note);
+    }
     makeField(fieldset, 'Texte traduit', text, `t-${b.id}`);
     // Région live permanente (vide tant que le texte tient) : le lecteur d'écran annonce l'alerte à son apparition.
     const warning = document.createElement('p');

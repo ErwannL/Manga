@@ -57,9 +57,13 @@ export function toResponseBubbles(
       ...(b.style ? { style: b.style } : {}),
       sourceText: ocr.text,
       translatedText: translation.text,
+      ...(translation.status === 'untranslated' ? { status: 'untranslated' as const } : {}),
     });
     bubbleIds.push(b.id);
-    entries.push({ source: ocr.text, translation: translation.text, sourceLang: ocr.sourceLang });
+    // Le texte d'origine n'est pas une traduction : il ne sert pas de contexte aux pages suivantes.
+    if (translation.status !== 'untranslated') {
+      entries.push({ source: ocr.text, translation: translation.text, sourceLang: ocr.sourceLang });
+    }
   }
   return { bubbles, bubbleIds, entries };
 }
@@ -256,7 +260,8 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
           request.log.error(err, 'chapter context save failed');
         }
       }
-      if (sharedKey && bubbles.length > 0) {
+      // Un résultat partiel n'est pas mis en cache partagé : il fixerait pour tous des bulles non traduites.
+      if (sharedKey && bubbles.length > 0 && bubbles.every((b) => b.status !== 'untranslated')) {
         try {
           await app.sharedCache.store.put(sharedKey, { bubbles });
         } catch (err) {

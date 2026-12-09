@@ -1,6 +1,6 @@
 import type { Bubble } from '@manga/shared';
 import { ensureFonts } from './fonts.js';
-import { computeOverlayLayout } from './overlay-layout.js';
+import { UNTRANSLATED_LABEL, computeOverlayLayout } from './overlay-layout.js';
 import type { OverlayLayout } from './overlay-layout.js';
 import { renderLayer } from './overlay-render.js';
 import type { LayerRender } from './overlay-render.js';
@@ -23,6 +23,11 @@ const STYLE = `
   padding: 3px; background: #ffffff; color: #111111; border: 1px solid #111111; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 600;
 }
+/* Bulle non traduite : texte d'origine de l'image visible, contour pointillé sombre doublé d'un liseré clair, lisible sur tout fond. */
+.bubble.untranslated {
+  outline: 2px dashed #111111; outline-offset: -2px; box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0.85);
+}
+.frame.no-canvas .bubble.untranslated { color: #111111; }
 .frame.hidden .bubble, .frame.hidden .layer { display: none; }
 .toolbar { position: absolute; right: 4px; display: flex; gap: 4px; align-items: center; pointer-events: auto; }
 .toolbar button {
@@ -182,6 +187,11 @@ export function createOverlay(
         const el = document.createElement('div');
         el.className = 'bubble';
         el.textContent = b.text;
+        if (b.untranslated) {
+          el.classList.add('untranslated');
+          el.setAttribute('role', 'group');
+          el.setAttribute('aria-label', `${UNTRANSLATED_LABEL} : ${b.text}`);
+        }
         el.style.cssText = `left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px;font-size:${b.fontSize}px;`;
         return el;
       }),

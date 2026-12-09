@@ -27,6 +27,14 @@ describe('toSpecs', () => {
   });
 });
 
+describe('toSpecs : bulles non traduites', () => {
+  it('ne nettoie ni ne reletter une bulle untranslated (le texte d\'origine reste dans l\'image)', () => {
+    const specs = toSpecs([{ ...bubble, status: 'untranslated' }, { ...bubble, translatedText: 'Salut' }]);
+    expect(specs).toHaveLength(1);
+    expect(specs[0]?.text).toBe('Salut');
+  });
+});
+
 describe('polices embarquées', () => {
   it('les familles ont un nom propre et un repli système', () => {
     expect(FONT_STACKS.comic).toContain(`"${COMIC_FAMILY}"`);

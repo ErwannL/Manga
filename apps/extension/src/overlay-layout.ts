@@ -12,9 +12,14 @@ export interface Viewport {
   height: number;
 }
 
+/** Libellé accessible d'une bulle sans traduction (texte d'origine conservé). */
+export const UNTRANSLATED_LABEL = 'non traduit';
+
 export interface BlockLayout extends Rect {
   text: string;
   fontSize: number;
+  /** Bulle non traduite : `text` est le texte d'origine ; marquée visuellement et pour les lecteurs d'écran. */
+  untranslated: boolean;
 }
 
 export interface OverlayLayout {
@@ -73,6 +78,7 @@ export function computeOverlayLayout(imageRect: Rect, bubbles: readonly Bubble[]
       width: bw,
       height: bh,
       text: b.translatedText,
+      untranslated: b.status === 'untranslated',
       fontSize: fitFontSize(b.translatedText, bw, bh),
     });
   }

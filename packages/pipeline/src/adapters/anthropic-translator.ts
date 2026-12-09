@@ -13,13 +13,14 @@ import {
 } from './anthropic-common.js';
 import { resolvePricing } from './pricing.js';
 
+export const translationItemSchema = z.object({
+  bubbleId: z.string().min(1),
+  text: z.string(),
+});
+
+/** Les éléments sont validés un par un : un élément invalide ne doit pas faire perdre les autres (coût déjà payé). */
 export const translationOutputSchema = z.object({
-  translations: z.array(
-    z.object({
-      bubbleId: z.string().min(1),
-      text: z.string(),
-    }),
-  ),
+  translations: z.array(z.unknown()),
 });
 
 export const TRANSLATOR_SYSTEM_PROMPT = [
@@ -91,18 +92,30 @@ export class AnthropicTranslator implements Translator {
       throw new PipelineOutputError(`Sortie de traduction invalide : ${parsed.error.message}`);
     }
     const expected = new Set(items.map((i) => i.bubbleId));
-    const seen = new Set<string>();
-    for (const t of parsed.data.translations) {
-      if (!expected.has(t.bubbleId) || seen.has(t.bubbleId)) {
-        throw new PipelineOutputError(`Sortie de traduction invalide : bubbleId inattendu ou dupliqué (${t.bubbleId})`);
+    const valid = new Map<string, string>();
+    const rejected = new Set<string>();
+    for (const raw of parsed.data.translations) {
+      const item = translationItemSchema.safeParse(raw);
+      if (!item.success || !expected.has(item.data.bubbleId)) continue; // invalide ou inconnu : ignoré
+      const { bubbleId, text } = item.data;
+      // Dupliqué : ambigu, aucune des deux versions n'est retenue.
+      if (valid.has(bubbleId) || rejected.has(bubbleId)) {
+        valid.delete(bubbleId);
+        rejected.add(bubbleId);
+        continue;
       }
-      seen.add(t.bubbleId);
+      valid.set(bubbleId, text);
     }
-    if (seen.size !== expected.size) {
-      throw new PipelineOutputError('Sortie de traduction invalide : bulles manquantes');
+    // Aucune bulle exploitable : échec comme avant (rien à sauver).
+    if (valid.size === 0) {
+      throw new PipelineOutputError('Sortie de traduction invalide : aucune bulle exploitable');
     }
-    // Ordre de l'entrée conservé.
-    const byId = new Map(parsed.data.translations.map((t) => [t.bubbleId, t.text]));
-    return items.map((i) => ({ bubbleId: i.bubbleId, text: byId.get(i.bubbleId) ?? '', targetLang }));
+    // Ordre de l'entrée conservé ; les bulles absentes ou invalides gardent leur texte d'origine (pas de nouvel appel : coût).
+    return items.map((i): Translation => {
+      const text = valid.get(i.bubbleId);
+      return text === undefined
+        ? { bubbleId: i.bubbleId, text: i.text, targetLang, status: 'untranslated' }
+        : { bubbleId: i.bubbleId, text, targetLang };
+    });
   }
 }

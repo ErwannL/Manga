@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bubble } from '@manga/shared';
-import { MAX_FONT_PX, MIN_FONT_PX, computeOverlayLayout, fitFontSize } from '../src/overlay-layout.js';
+import { MAX_FONT_PX, MIN_FONT_PX, UNTRANSLATED_LABEL, computeOverlayLayout, fitFontSize } from '../src/overlay-layout.js';
 
 const viewport = { width: 1000, height: 800 };
 const bubble = (x: number, y: number, w: number, h: number, text = 'Bonjour'): Bubble => ({
@@ -54,5 +54,17 @@ describe('fitFontSize', () => {
     expect(long).toBeLessThan(short);
     expect(long).toBeGreaterThanOrEqual(MIN_FONT_PX);
     expect(fitFontSize('x'.repeat(5000), 20, 20)).toBe(MIN_FONT_PX);
+  });
+});
+
+describe('bulles non traduites', () => {
+  const frame = { left: 0, top: 0, width: 400, height: 400 };
+
+  it('marque le bloc et garde le texte d\'origine', () => {
+    const untranslated: Bubble = { ...bubble(0.1, 0.1, 0.4, 0.2, '元気?'), status: 'untranslated' };
+    const layout = computeOverlayLayout(frame, [bubble(0.5, 0.5, 0.3, 0.2), untranslated], viewport);
+    expect(layout.blocks.map((b) => b.untranslated)).toEqual([false, true]);
+    expect(layout.blocks[1]?.text).toBe('元気?');
+    expect(UNTRANSLATED_LABEL).toBe('non traduit');
   });
 });
