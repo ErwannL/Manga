@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import { LANGUAGE_QUALITY_STATEMENT } from '@manga/shared';
 import { buildPackViews, buildPlanViews } from '../lib/pricing';
 
 const plans = buildPlanViews();
@@ -12,6 +13,8 @@ const packs = buildPackViews();
 >
   <h1>Tarifs</h1>
   <p class="lead">Un abonnement mensuel ou annuel, complété par des packs de crédits. Les prix ne sont pas encore fixés.</p>
+
+  <p data-testid="language-quality">{LANGUAGE_QUALITY_STATEMENT} Le prix et le quota de pages sont les mêmes quelle que soit la langue.</p>
 
   <h2>Abonnements</h2>
   <div class="grid" data-testid="plans">

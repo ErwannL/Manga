@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import { LANGUAGE_QUALITY_STATEMENT } from '@manga/shared';
 ---
 
 <Base
@@ -22,7 +23,8 @@ import Base from '../layouts/Base.astro';
     </div>
     <div class="card">
       <h2>Langues</h2>
-      <p>Lecture du japonais, du coréen, du chinois et de l’anglais ; traduction vers le français ou l’anglais.</p>
+      <p>Lecture du japonais, du coréen, du chinois et de l’anglais, puis traduction vers la langue de votre choix.</p>
+      <p data-testid="language-quality"><strong>{LANGUAGE_QUALITY_STATEMENT}</strong> La qualité des langues en bêta est variable.</p>
     </div>
     <div class="card">
       <h2>Quotas transparents</h2>

@@ -1,6 +1,8 @@
 ---
 import Base from '../layouts/Base.astro';
-import { CREDIT_PACKS } from '@manga/shared';
+import { CREDIT_PACKS, DEFAULT_TARGET_LANGUAGE, TARGET_LANGUAGE_GROUP_LABELS, groupTargetLanguages, targetLanguageOptionText } from '@manga/shared';
+
+const languageGroups = groupTargetLanguages();
 ---
 
 <Base
@@ -45,6 +47,22 @@ import { CREDIT_PACKS } from '@manga/shared';
       <h2 id="quota-title">Quota de pages</h2>
       <progress id="quota-bar" value="0" max="1" aria-labelledby="quota-title"></progress>
       <p id="quota-text"></p>
+    </section>
+    <section aria-labelledby="lang-title" id="language">
+      <h2 id="lang-title">Langue de traduction</h2>
+      <form id="lang-form">
+        <label for="target-language">Traduire vers</label>
+        <select id="target-language" name="targetLanguage" aria-describedby="lang-hint lang-warning">
+          <optgroup label={TARGET_LANGUAGE_GROUP_LABELS.recommended}>
+            {languageGroups.recommended.map((l) => <option value={l.code} selected={l.code === DEFAULT_TARGET_LANGUAGE} lang={l.code}>{targetLanguageOptionText(l)}</option>)}
+          </optgroup>
+          <optgroup label={TARGET_LANGUAGE_GROUP_LABELS.beta}>
+            {languageGroups.beta.map((l) => <option value={l.code} lang={l.code}>{targetLanguageOptionText(l)}</option>)}
+          </optgroup>
+        </select>
+        <span id="lang-hint" class="hint">Utilisée par l’extension et par l’API quand aucune langue n’est précisée. Le quota de pages est le même pour toutes les langues.</span>
+      </form>
+      <p id="lang-warning" class="notice" role="status" aria-live="polite" hidden></p>
     </section>
     <section aria-labelledby="billing-title" id="billing">
       <h2 id="billing-title">Abonnement et crédits</h2>

@@ -1,4 +1,4 @@
-import type { BillingStatus, CheckoutInput, QuotaStatus, UserPublic } from '@manga/shared';
+import type { BillingStatus, CheckoutInput, Preferences, QuotaStatus, TargetLanguageCode, UserPublic } from '@manga/shared';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -96,6 +96,16 @@ export class AccountClient {
   async usage(): Promise<Usage> {
     const res = await this.request('/me/usage');
     return (await res.json()) as Usage;
+  }
+
+  async preferences(): Promise<Preferences> {
+    const res = await this.request('/me/preferences');
+    return (await res.json()) as Preferences;
+  }
+
+  async setTargetLanguage(targetLanguage: TargetLanguageCode): Promise<Preferences> {
+    const res = await this.request('/me/preferences', { method: 'PATCH', body: JSON.stringify({ targetLanguage }) });
+    return (await res.json()) as Preferences;
   }
 
   /** Export RGPD : texte JSON brut, prêt à être téléchargé. */
