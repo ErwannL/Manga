@@ -22,10 +22,11 @@ const frDict = {
   'footer.about':
     '{brand} aide à traduire des contenus que vous avez le droit de traiter. Le service n’héberge ni ne diffuse aucune page ou image. Aucun traceur ni cookie publicitaire sur ce site.',
   'footer.legalNote': 'Documents juridiques en français',
-  'cast.lead.alt': 'Illustration de style anime : le héros du site, poing levé, prêt à traduire.',
-  'cast.mascot.alt': 'Illustration de style anime : la mascotte du site, qui montre du doigt les boutons.',
-  'cast.heroine.alt': 'Illustration de style anime : une jeune femme souriante aux longs cheveux lavande, qui fait le signe de la victoire.',
-  'cast.guide.alt': 'Illustration de style anime : une guide qui présente les atouts de l’outil.',
+  'cast.lead.alt': 'Illustration de style anime : une jeune femme aux longs cheveux bruns ondulés et aux lunettes rondes, qui montre l’extension sur son téléphone.',
+  'cast.mascot.alt': 'Illustration de style anime : la même jeune femme, de profil, qui montre du doigt les boutons.',
+  'cast.heroine.alt': 'Illustration de style anime : la même jeune femme, souriante, qui salue de la main.',
+  'cast.cheer.alt': 'Illustration de style anime : la même jeune femme, qui fait un clin d’œil et lève le pouce.',
+  'cast.guide.alt': 'Illustration de style anime : la même jeune femme, qui lit un livre, comme une guide qui présente les atouts de l’outil.',
 
   // --- Page introuvable --------------------------------------------------------------------------------
   'notFound.title': 'Page introuvable',

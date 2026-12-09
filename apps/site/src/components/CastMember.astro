@@ -11,18 +11,20 @@ interface Props {
   name: CastName;
   pose: string;
   side: 'left' | 'right';
+  /** Retourne l'image horizontalement (pour que la pose montre dans l'autre sens). */
+  flip?: boolean;
   alt: string;
   /** Image prioritaire (au-dessus de la ligne de flottaison). */
   priority?: boolean;
   class?: string;
 }
-const { name, pose, side, alt, priority = false, class: cls } = Astro.props;
+const { name, pose, side, alt, flip = false, priority = false, class: cls } = Astro.props;
 const img = castSources(name);
 ---
 
 {
   img && (
-    <div class:list={['cast', `cast-${name}`, `side-${side}`, cls]} data-cast data-pose={pose} style={`--ratio:${img.width} / ${img.height}`}>
+    <div class:list={['cast', `cast-${name}`, `side-${side}`, { 'is-flipped': flip }, cls]} data-cast data-pose={pose} style={`--ratio:${img.width} / ${img.height}`}>
       <picture class="cast-inner">
         <source type="image/webp" srcset={img.srcset} sizes="(min-width: 62rem) 40vw, 60vw" />
         <img

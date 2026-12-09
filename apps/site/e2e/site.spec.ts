@@ -493,9 +493,24 @@ for (const lang of ['fr', 'en'] as const) {
     expect(scroll).toBeLessThanOrEqual(client!);
   });
 
-  test(`accueil ${lang} : sans image de personnage livrée, aucun cadre ni placeholder n’est rendu`, async ({ page }) => {
+  test(`accueil ${lang} : les cinq poses de l’héroïne se chargent (WebP transparent, texte alternatif) sans masquer les boutons`, async ({ page }) => {
     await page.goto(DEMO[lang].path);
-    await expect(page.locator('[data-cast]')).toHaveCount(0);
-    await expect(page.locator('.heroine-photo')).toHaveCount(0);
+    const casts = page.locator('[data-cast]');
+    await expect(casts).toHaveCount(5);
+    await expect(page.locator('[data-cast] img[alt=""]')).toHaveCount(0);
+    for (const el of await casts.locator('img').all()) {
+      await el.evaluate((i: HTMLImageElement) => i.scrollIntoView({ block: 'center' }));
+      await expect.poll(() => el.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { timeout: 5000 }).toBe(true);
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // Aucun personnage ne recouvre un bouton d'action du hero.
+    const overlaps = await page.evaluate(() => {
+      const boxes = [...document.querySelectorAll('.hero .actions .btn')].map((b) => b.getBoundingClientRect());
+      return [...document.querySelectorAll('[data-cast]')].some((c) => {
+        const r = c.getBoundingClientRect();
+        return boxes.some((b) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
+      });
+    });
+    expect(overlaps).toBe(false);
   });
 }

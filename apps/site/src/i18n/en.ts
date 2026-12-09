@@ -24,10 +24,11 @@ export const en: Record<SiteKey, string> = {
   'footer.about':
     '{brand} helps you translate content you have the right to process. The service does not host or distribute any page or image. No trackers and no advertising cookies on this site.',
   'footer.legalNote': 'Legal documents are available in French',
-  'cast.lead.alt': 'Anime-style illustration: the site’s hero, fist raised, ready to translate.',
-  'cast.mascot.alt': 'Anime-style illustration: the site’s mascot, pointing at the buttons.',
-  'cast.heroine.alt': 'Anime-style illustration: a smiling young woman with long lavender hair, making a victory sign.',
-  'cast.guide.alt': 'Anime-style illustration: a guide presenting what the tool does.',
+  'cast.lead.alt': 'Anime-style illustration: a young woman with long wavy dark hair and round glasses, showing the extension on her phone.',
+  'cast.mascot.alt': 'Anime-style illustration: the same young woman, in profile, pointing at the buttons.',
+  'cast.heroine.alt': 'Anime-style illustration: the same young woman, smiling and waving.',
+  'cast.cheer.alt': 'Anime-style illustration: the same young woman, winking and giving a thumbs-up.',
+  'cast.guide.alt': 'Anime-style illustration: the same young woman, reading a book, like a guide presenting what the tool does.',
 
   // --- Page not found ----------------------------------------------------------------------------------
   'notFound.title': 'Page not found',

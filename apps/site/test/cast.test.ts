@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CAST_MANIFEST, castSources, hasCast } from '../src/data/cast';
@@ -33,12 +33,32 @@ describe('casting : manifeste des personnages', () => {
     for (const name of Object.keys(CAST_MANIFEST) as CastKey[]) expect(castSources(name, CAST_MANIFEST), name).not.toBeNull();
   });
 
+  it('les cinq poses livrées existent sur disque en 480 et 960 px, avec les dimensions déclarées', () => {
+    const names: CastKey[] = ['lead', 'mascot', 'cheer', 'guide', 'heroine'];
+    expect(Object.keys(CAST_MANIFEST).sort()).toEqual([...names].sort());
+    for (const name of names) {
+      for (const size of [480, 960]) {
+        const file = fileURLToPath(new URL(`../public/img/cast/${name}-${size}.webp`, import.meta.url));
+        expect(existsSync(file), `${name}-${size}.webp`).toBe(true);
+        const buf = readFileSync(file);
+        expect(buf.subarray(0, 4).toString('latin1')).toBe('RIFF');
+        expect(buf.subarray(8, 12).toString('latin1')).toBe('WEBP');
+      }
+      // VP8X (alpha) : la largeur 24 bits est stockée aux octets 24-26 (valeur - 1).
+      const big = readFileSync(fileURLToPath(new URL(`../public/img/cast/${name}-960.webp`, import.meta.url)));
+      expect(big.subarray(12, 16).toString('latin1'), `${name} : canal alpha`).toBe('VP8X');
+      expect(big.readUIntLE(24, 3) + 1, name).toBe(CAST_MANIFEST[name]?.width);
+      expect(big.readUIntLE(27, 3) + 1, name).toBe(CAST_MANIFEST[name]?.height);
+    }
+  });
+
   it('le composant ne rend rien sans source (pas de cadre vide) et coupe les mouvements si mouvement réduit', () => {
     expect(component).toMatch(/img\s*&&\s*\(/);
     expect(component).not.toMatch(/placeholder/i);
     expect(component).toContain('prefers-reduced-motion');
     expect(component).toContain('requestAnimationFrame');
     expect(component).toContain('IntersectionObserver');
+    expect(component).toContain('is-flipped');
   });
 });
 

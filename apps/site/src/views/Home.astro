@@ -71,7 +71,7 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
 
   <!-- ═══ Trois cases de travers : ce que fait l'outil ═══ -->
   <section class="wrap feat-wrap cast-host" aria-labelledby="atouts">
-    <CastMember name="guide" pose="explains" side="right" alt={t.t('cast.guide.alt')} />
+    <CastMember name="guide" pose="reads" side="right" alt={t.t('cast.guide.alt')} />
     <h2 id="atouts" class="sr-only">{t.t('home.atouts.title', { brand })}</h2>
     <div class="feat-row">
       <article class="slant tilt-l feat">
@@ -207,7 +207,7 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
     </div>
   </section>
 
-  <!-- ═══ Les langues : bande crème, héroïne qui fait le V ═══ -->
+  <!-- ═══ Les langues : bande crème, héroïne qui salue ═══ -->
   <section class="band cream torn" aria-labelledby="langues">
     <div class:list={['wrap lang-wrap', { 'has-cast': hasCast('heroine') }]}>
       <div class="lang-body">
@@ -238,7 +238,7 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
       {
         hasCast('heroine') && (
           <div class="lang-art">
-            <CastMember name="heroine" pose="peace-sign" side="right" alt={t.t('cast.heroine.alt')} />
+            <CastMember name="heroine" pose="waves" side="right" alt={t.t('cast.heroine.alt')} />
           </div>
         )
       }
@@ -302,7 +302,7 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
   <section class="finale speedlines" aria-labelledby="fin">
     <Scenery variant="day" class="finale-scene" />
     <div class="wrap finale-grid">
-      <CastMember name="mascot" pose="cheers" side="right" alt={t.t('cast.mascot.alt')} class="cast-finale" />
+      <CastMember name="cheer" pose="cheers" side="right" alt={t.t('cast.cheer.alt')} class="cast-finale" />
       <div class="finale-copy slant tilt-r">
         <div class="slant-in">
           <h2 id="fin">{t.t('home.end.title')}</h2>
