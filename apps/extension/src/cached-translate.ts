@@ -12,7 +12,12 @@ export interface CachedTranslateInput {
   client: TranslateClient;
   cache: Pick<TranslationCache, 'get' | 'put'>;
   versions: MemoryVersionTracker;
+  /** Image envoyée à l'API (éventuellement réduite). */
   image: { mimeType: ImageMimeType; data: string };
+  /** Octets d'origine si `image` a été réduite : la clé de cache est calculée dessus, pour rester stable (réglage ou algorithme de réduction changés). */
+  original?: { mimeType: ImageMimeType; data: string } | undefined;
+  /** Dimensions d'origine, transmises à l'API à titre informatif quand l'image a été réduite. */
+  originalSize?: { width: number; height: number } | undefined;
   /** Fait partie de la clé de cache : une langue différente ne réutilise jamais une traduction. */
   targetLang: TargetLanguageCode;
   user: string | undefined;
@@ -29,14 +34,19 @@ export async function translateWithCache(
   i: CachedTranslateInput,
 ): Promise<{ cached: true; result: CachedTranslation } | { cached: false; result: TranslatePageResponse }> {
   const { seriesId } = i;
-  const keyParts = { imageBytes: base64ToBytes(i.image.data), targetLang: i.targetLang, user: i.user, seriesId };
+  const keyParts = { imageBytes: base64ToBytes((i.original ?? i.image).data), targetLang: i.targetLang, user: i.user, seriesId };
   const usedVersion = seriesId ? await i.versions.current(seriesId, (id) => i.client.memoryVersion(id)) : undefined;
   const cacheKey = await buildCacheKey({ ...keyParts, memoryVersion: usedVersion }).catch(() => undefined);
   if (cacheKey) {
     const hit = await i.cache.get(cacheKey.key).catch(() => undefined);
     if (hit) return { cached: true, result: hit };
   }
-  const result = await i.client.translate({ image: i.image, targetLang: i.targetLang, ...(seriesId ? { seriesId } : {}) });
+  const result = await i.client.translate({
+    image: i.image,
+    targetLang: i.targetLang,
+    ...(i.originalSize ? { originalSize: i.originalSize } : {}),
+    ...(seriesId ? { seriesId } : {}),
+  });
   let writeKey = cacheKey;
   if (seriesId) {
     await i.versions.observe(seriesId, result.memoryVersion);

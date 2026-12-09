@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "package": "node scripts/package.mjs",
+    "measure:downscale": "node scripts/measure-downscale.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "e2e": "npm run build && playwright test"

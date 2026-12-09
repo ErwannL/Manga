@@ -109,6 +109,8 @@ export const translatePageRequestSchema = z.object({
       .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'base64 invalide'),
   }),
   sourceLang: z.enum(LANGS).default('ja'),
+  /** Dimensions de l'image d'origine quand le client l'a réduite avant l'envoi (informatif : les bulles restent relatives). */
+  originalSize: z.object({ width: z.number().int().min(1).max(65_535), height: z.number().int().min(1).max(65_535) }).optional(),
   /** Langue cible (liste fermée). Absente : la langue préférée du compte est utilisée. */
   targetLang: targetLanguageSchema.optional(),
   /** Série (mémoire de série : personnages, glossaire, expressions) à appliquer ; doit appartenir à l'utilisateur. */

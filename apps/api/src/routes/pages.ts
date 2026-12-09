@@ -91,6 +91,18 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         throw new AppError(400, 'INVALID_IMAGE', "Le contenu ne correspond pas au type d'image annoncé");
       }
 
+      // Garde-fou de coût : les tokens image croissent avec la surface ; l'extension réduit l'image avant l'envoi.
+      const declared = readImageSize(bytes, input.image.mimeType);
+      const maxSide = app.appConfig.maxImageLongSidePx;
+      if (declared && Math.max(declared.width, declared.height) > maxSide) {
+        throw new AppError(
+          413,
+          'IMAGE_TOO_LARGE',
+          `Image trop grande (${declared.width}×${declared.height} px) : le côté long ne doit pas dépasser ${maxSide} px. Réduisez l'image avant l'envoi.`,
+        );
+      }
+      if (input.originalSize) request.log.info({ originalSize: input.originalSize, sentSize: declared }, 'image downscaled by client');
+
       // Contrôle d'accès : la série doit appartenir à l'utilisateur (404 sinon, pour ne rien révéler).
       const { seriesId, chapterId } = input;
       // Traduire (et consommer du quota) est réservé au propriétaire et au traducteur de la série.
@@ -106,7 +118,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       const memVersion =
         seriesId !== undefined ? await memoryVersion(app.store.seriesMemory, seriesId) : NO_SERIES_MEMORY_VERSION;
       const apiKey = app.appConfig.anthropicApiKey;
-      const size = readImageSize(bytes, input.image.mimeType) ?? (apiKey ? undefined : FALLBACK_SIZE);
+      const size = declared ?? (apiKey ? undefined : FALLBACK_SIZE);
       if (!size) throw new AppError(400, 'INVALID_IMAGE', "Dimensions de l'image illisibles");
       const page: Page = {
         index: 0,

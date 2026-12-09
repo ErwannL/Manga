@@ -9,7 +9,12 @@ export interface StartSelectionMessage {
 /** Content script -> service worker : traduire l'image capturée. */
 export interface TranslateMessage {
   type: 'translate';
+  /** Image à envoyer (réduite par le content script). */
   image: { mimeType: ImageMimeType; data: string };
+  /** Octets d'origine, présents seulement si l'image a été réduite : la clé du cache local reste calculée dessus. */
+  original?: { mimeType: ImageMimeType; data: string };
+  /** Dimensions de l'image d'origine (px), si elle a été réduite. */
+  originalSize?: { width: number; height: number };
 }
 
 /** Content script -> service worker : télécharger une image (repli quand le content script ne le peut pas). */

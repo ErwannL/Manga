@@ -36,9 +36,12 @@ const THOUGHT = JSON.parse(readFileSync(join(FIXTURES_DIR, 'overlay-ko-thought.j
 
 /** Pipeline déterministe : deux bulles aux positions connues (le pipeline factice de l'API varie avec l'image). */
 let pipelineCalls = 0;
+/** Dernière page reçue par le pipeline : ce que l'API a réellement reçu de l'extension (dimensions, type, octets). */
+let lastPage: { width: number; height: number; mediaType: string; bytes: number } | undefined;
 const fixedPipeline: TranslationPipeline = {
   processPage(page): Promise<PipelineResult> {
     pipelineCalls++;
+    lastPage = { width: page.width, height: page.height, mediaType: page.mediaType, bytes: page.image.byteLength };
     if (page.width === THOUGHT.width && page.height === THOUGHT.height) {
       const bubbles = [{ id: 't1', bbox: THOUGHT.bbox, polygon: THOUGHT.polygon, style: 'thought' as const, readingOrder: 0 }];
       return Promise.resolve({
@@ -257,6 +260,71 @@ test.describe.serial('extension MV3', () => {
 
     await page.locator('[data-manga-overlay] button[aria-label="Fermer la traduction"]').click();
     await expect(page.locator('[data-manga-overlay]')).toHaveCount(0);
+    await page.close();
+  });
+
+  test('grande page 1600×2400 : l’image est réduite avant l’envoi (≤ 1568 px) et l’overlay reste bien placé', async () => {
+    const page = await context.newPage();
+    await page.goto(pageUrl.replace('index.html', 'large.html'));
+    const img = page.locator('#manga-page');
+    await expect(img).toBeVisible();
+    expect(await img.evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBe(1600);
+    const srcUrl = await img.evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(page.url());
+    await sw.evaluate(async () => chrome.storage.local.remove('maxImageLongSide'));
+    const before = pipelineCalls;
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+    const bubbles = page.locator('[data-manga-overlay] .bubble');
+    await expect(bubbles).toHaveCount(2);
+    expect(pipelineCalls).toBe(before + 1);
+
+    // Requête reçue par l'API : côté long <= 1568, ratio conservé (1600×2400 -> 1045×1568), PNG ou WebP.
+    expect(lastPage).toBeDefined();
+    expect(Math.max(lastPage!.width, lastPage!.height)).toBe(1568);
+    expect(lastPage!.width).toBe(1045);
+    expect(lastPage!.height).toBe(1568);
+    expect(['image/png', 'image/webp']).toContain(lastPage!.mediaType);
+
+    // Les bulles (relatives) sont placées sur l'image d'origine affichée, pas sur la taille envoyée.
+    const imgBox = (await img.boundingBox())!;
+    const b = (await bubbles.first().boundingBox())!;
+    expect(b.x - imgBox.x).toBeCloseTo(0.08 * imgBox.width, 0);
+    expect(b.y - imgBox.y).toBeCloseTo(0.06 * imgBox.height, 0);
+    expect(b.width).toBeCloseTo(0.34 * imgBox.width, 0);
+    expect(b.height).toBeCloseTo(0.18 * imgBox.height, 0);
+
+    // Cache local : clé calculée sur les octets d'ORIGINE, donc une deuxième traduction n'appelle plus l'API.
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+    await expect(page.locator('[data-manga-overlay] .status')).toContainText('depuis le cache local');
+    expect(pipelineCalls).toBe(before + 1);
+
+    // Réglage : plafond à 1000 px -> 667×1000.
+    await sw.evaluate(async () => chrome.storage.local.set({ maxImageLongSide: 1000 }));
+    const popup = await openPopup();
+    await popup.locator('summary').click();
+    await popup.locator('#clear-cache').click();
+    await expect(popup.locator('#message')).toContainText('Cache local vidé');
+    await popup.close();
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+    await expect.poll(() => lastPage?.height, { timeout: 10_000 }).toBe(1000);
+    expect(lastPage!.width).toBe(667);
+    await sw.evaluate(async () => chrome.storage.local.remove('maxImageLongSide'));
     await page.close();
   });
 
