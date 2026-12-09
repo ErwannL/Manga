@@ -8,3 +8,4 @@ export type SourceLang = (typeof SOURCE_LANGS)[number];
 
 /** Langues cibles : la liste fermée de `@manga/shared` (fr et en recommandées, le reste en bêta). */
 export type { TargetLanguageCode };
+export { isTargetLanguage } from '@manga/shared';

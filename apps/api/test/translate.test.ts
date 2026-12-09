@@ -189,6 +189,42 @@ describe('POST /pages/translate : coûts', () => {
     expect(usage.totalCostMicroEur).toBe(4200);
   });
 
+  describe('routage du modèle par langue (carte 266)', () => {
+    const vision = JSON.stringify({
+      bubbles: [{ id: 'b1', bbox: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 }, text: 'こんにちは', lang: 'ja', confidence: 0.9 }],
+    });
+    const translation = JSON.stringify({ translations: [{ bubbleId: 'b1', text: 'Hola' }] });
+
+    async function modelsOf(targetLang: string): Promise<{ called: string[]; logged: string[] }> {
+      const called: string[] = [];
+      const client = {
+        messages: {
+          create: (p: { model: string }) => {
+            called.push(p.model);
+            return Promise.resolve({
+              content: [{ type: 'text', text: called.length === 1 ? vision : translation }],
+              usage: { input_tokens: 100, output_tokens: 20 },
+            });
+          },
+        },
+      };
+      const app = await appWith((cfg) => createPipeline({ ...cfg, mode: 'real', client }));
+      const { cookie } = await register(app);
+      expect((await postTranslate(app, cookie, { targetLang })).statusCode).toBe(200);
+      return { called, logged: (await usageOf(app, cookie)).costLogs.map((c) => c.model) };
+    }
+
+    it('es (bêta) : Haiku appelé et journalisé', async () => {
+      const haiku = ['claude-haiku-5-5', 'claude-haiku-5-5'];
+      expect(await modelsOf('es')).toEqual({ called: haiku, logged: haiku });
+    });
+
+    it('fr (recommandé) : Sonnet appelé et journalisé', async () => {
+      const sonnet = ['claude-sonnet-5-5', 'claude-sonnet-5-5'];
+      expect(await modelsOf('fr')).toEqual({ called: sonnet, logged: sonnet });
+    });
+  });
+
   it('le coût d’un appel qui échoue ensuite reste journalisé, la page est remboursée', async () => {
     const app = await appWith((cfg) => ({
       processChapter: () => Promise.reject(new Error('unused')),

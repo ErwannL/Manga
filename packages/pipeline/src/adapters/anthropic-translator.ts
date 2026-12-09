@@ -6,6 +6,7 @@ import {
   PipelineOutputError,
   parseJsonResponse,
   reportCost,
+  systemFor,
   requestOptions,
   type AnthropicAdapterOptions,
   type Pricing,
@@ -75,8 +76,10 @@ export class AnthropicTranslator implements Translator {
     const response = await this.options.client.messages.create(
       {
         model: this.model,
-        max_tokens: 4096,
-        system: TRANSLATOR_SYSTEM_PROMPT,
+        // Mode lean : ~200 tokens de marge + ~150 par bulle (JSON + traduction), borné à 4096.
+        max_tokens: this.options.lean ? Math.min(4096, 200 + 150 * items.length) : 4096,
+        system: systemFor(TRANSLATOR_SYSTEM_PROMPT, this.options.lean),
+        ...(this.options.lean ? { output_config: { effort: this.options.lean.effort } } : {}),
         messages: [{ role: 'user', content: JSON.stringify(payload) }],
       },
       requestOptions(context.signal),

@@ -5,7 +5,10 @@ import {
   createPipeline,
   pngSize,
   resolvePricing,
-  DEFAULT_MODEL,
+  selectModel,
+  tierOf,
+  DEFAULT_MODEL_ROUTING,
+  type ModelRouting,
   PRICING_SOURCE_DATE,
   type ChapterContext,
   type CostReport,
@@ -13,6 +16,7 @@ import {
   type Page,
   type Pricing,
   type SeriesMemory,
+  type TargetLanguageCode,
   type TranslatedPage,
 } from '@manga/pipeline';
 import { InMemorySeriesMemoryStore, SeriesMemoryService, parseGlossaryEntry } from '@manga/series-memory';
@@ -35,6 +39,7 @@ export interface TrialChapterReport extends TrialChapterResult {
 export interface TrialReport {
   trial: 'memory-trial';
   targetLang: string;
+  tier?: string;
   model: string;
   pricing: Pricing & { sourceDate: string };
   maxCostMicroEur: number;
@@ -61,6 +66,9 @@ export interface TrialOptions {
   /** Client fournisseur (le vrai SDK en production, un mock en test). Jamais la clé. */
   client: MessagesClient;
   model?: string;
+  /** Langue cible (défaut `fr`) : choisit le modèle par palier si `model` est absent. */
+  targetLang?: TargetLanguageCode;
+  modelRouting?: ModelRouting;
   /** Plafond de coût en micro-EUR (1 EUR = 1 000 000). */
   maxCostMicroEur: number;
   /** Valeurs sensibles à masquer dans les messages d'erreur écrits (la clé). */
@@ -128,7 +136,9 @@ function redact(message: string, secrets: string[]): string {
  * réellement). Écrit `resultsFile` même en cas d'arrêt (erreur ou plafond de coût).
  */
 export async function runMemoryTrial(options: TrialOptions): Promise<TrialReport> {
-  const model = options.model ?? DEFAULT_MODEL;
+  const targetLang = options.targetLang ?? TARGET_LANG;
+  const routing = options.modelRouting ?? DEFAULT_MODEL_ROUTING;
+  const model = options.model ?? selectModel(targetLang, routing).model;
   const pricing = options.pricing ?? resolvePricing(model);
   const secrets = options.secrets ?? [];
   const chapters = await loadTrialChapters(options.fixturesDir);
@@ -154,6 +164,8 @@ export async function runMemoryTrial(options: TrialOptions): Promise<TrialReport
     mode: 'real',
     client: guarded,
     model,
+    targetLang,
+    modelRouting: routing,
     pricing,
     onCost: meter.onCost,
     series,
@@ -177,7 +189,7 @@ export async function runMemoryTrial(options: TrialOptions): Promise<TrialReport
       const done: TrialPage[] = [];
       let chapterError: string | undefined;
       for (const [pi, { name, page }] of chapter.pages.entries()) {
-        const context: ChapterContext = { targetLang: TARGET_LANG, chapterId: chapter.chapterId, previousPages: [...previousPages], series };
+        const context: ChapterContext = { targetLang, chapterId: chapter.chapterId, previousPages: [...previousPages], series };
         try {
           const result = await pipeline.processPage(page, context);
           const sourceById = new Map(result.ocr.map((r) => [r.bubbleId, r]));
@@ -205,11 +217,12 @@ export async function runMemoryTrial(options: TrialOptions): Promise<TrialReport
     }
   }
 
-  const verdict = await computeVerdict(glossary, TARGET_LANG, reports, chapterIds);
+  const verdict = await computeVerdict(glossary, targetLang, reports, chapterIds);
   const totals = { ...sum(allCosts), pages: reports.reduce((n, r) => n + r.pages.length, 0) };
   const report: TrialReport = {
     trial: 'memory-trial',
-    targetLang: TARGET_LANG,
+    targetLang,
+    tier: tierOf(targetLang),
     model,
     pricing: { ...pricing, sourceDate: PRICING_SOURCE_DATE },
     maxCostMicroEur: options.maxCostMicroEur,

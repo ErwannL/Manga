@@ -71,6 +71,9 @@ describe('CLI : arguments et clé', () => {
     expect(parseCliArgs(['--max-cost-microeur', '250000']).maxCostMicroEur).toBe(250_000);
     expect(() => parseCliArgs(['--max-cost-microeur', '1000001'])).toThrow(RangeError);
     expect(() => parseCliArgs(['--max-cost-microeur', 'abc'])).toThrow(RangeError);
+    expect(parseCliArgs([]).target).toBe('fr');
+    expect(parseCliArgs(['--target', 'es']).target).toBe('es');
+    expect(() => parseCliArgs(['--target', 'xx'])).toThrow(RangeError);
   });
 
   it('--base-url, --model, --dry-run', () => {

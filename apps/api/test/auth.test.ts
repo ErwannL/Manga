@@ -104,6 +104,22 @@ describe('auth', () => {
   });
 });
 
+describe('config : routage des modèles IA (carte 266)', () => {
+  const base = { NODE_ENV: 'test', SESSION_SECRET: 'x'.repeat(40) };
+  it('défauts Sonnet / Haiku (effort low) et surcharges', () => {
+    expect(loadConfig(base).models).toEqual({ recommended: 'claude-sonnet-5-5', beta: 'claude-haiku-5-5', effortBeta: 'low' });
+    expect(loadConfig({ ...base, ANTHROPIC_MODEL_BETA: 'claude-opus-5-5', ANTHROPIC_EFFORT_BETA: 'medium' }).models).toMatchObject({
+      beta: 'claude-opus-5-5',
+      effortBeta: 'medium',
+    });
+  });
+  it('modèle absent de la table de tarifs ou effort invalide : erreur au démarrage', () => {
+    expect(() => loadConfig({ ...base, ANTHROPIC_MODEL_BETA: 'claude-inconnu' })).toThrow(/ANTHROPIC_MODEL_BETA/);
+    expect(() => loadConfig({ ...base, ANTHROPIC_MODEL_RECOMMENDED: 'gpt-x' })).toThrow(/ANTHROPIC_MODEL_RECOMMENDED/);
+    expect(() => loadConfig({ ...base, ANTHROPIC_EFFORT_BETA: 'turbo' })).toThrow(/ANTHROPIC_EFFORT_BETA/);
+  });
+});
+
 describe('config', () => {
   it('refuse un SESSION_SECRET absent ou trop court', () => {
     expect(() => loadConfig({ NODE_ENV: 'test' })).toThrow(/SESSION_SECRET/);
