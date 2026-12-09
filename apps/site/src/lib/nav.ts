@@ -1,3 +1,5 @@
+import { PRODUCT_NAME } from '@manga/shared';
+
 export interface NavItem {
   href: string;
   label: string;
@@ -18,7 +20,7 @@ export const LEGAL_NAV: NavItem[] = [
   { href: '/cgv/', label: 'CGV' },
 ];
 
-export const SITE_NAME = 'Manga Traduction';
+export const SITE_NAME = PRODUCT_NAME;
 
 /** Compare sans tenir compte du slash final. */
 export function isCurrent(href: string, path: string): boolean {

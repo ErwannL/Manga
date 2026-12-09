@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import LegalNotice from '../components/LegalNotice.astro';
+import { SITE_NAME } from '../lib/nav';
 ---
 
 <Base title="Conditions générales d’utilisation" description="Conditions générales d’utilisation du service : usage autorisé, droits sur les contenus, responsabilités.">
@@ -10,7 +11,7 @@ import LegalNotice from '../components/LegalNotice.astro';
 
     <h2>1. Objet</h2>
     <p>
-      Les présentes CGU encadrent l’usage du site et de l’extension de <span class="placeholder">[Raison sociale]</span> (le « Service »), outil
+      Les présentes CGU encadrent l’usage du site et de l’extension {SITE_NAME}, édités par Erwann Laplante, personne physique, en nom propre (l’« Éditeur », le « Service »), outil
       d’aide à la traduction et à la localisation de bandes dessinées.
     </p>
 

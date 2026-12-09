@@ -1,12 +1,16 @@
 ---
 import Base from '../layouts/Base.astro';
 import LegalNotice from '../components/LegalNotice.astro';
+import { SITE_NAME } from '../lib/nav';
 ---
 
 <Base title="Conditions générales de vente" description="Conditions générales de vente : abonnements mensuel et annuel, packs de crédits, rétractation, résiliation. Pas d’achat à vie avec traductions illimitées.">
   <div class="legal">
     <h1>Conditions générales de vente (CGV)</h1>
     <LegalNotice />
+
+    <h2>Vendeur</h2>
+    <p>Le Service {SITE_NAME} est vendu par Erwann Laplante, personne physique, en nom propre (l’« Éditeur »).</p>
 
     <h2>1. Offres</h2>
     <p>
@@ -33,7 +37,7 @@ import LegalNotice from '../components/LegalNotice.astro';
     <p>L’abonnement peut être résilié à tout moment, avec effet à la fin de la période en cours. <span class="placeholder">[Procédure et remboursement éventuel]</span></p>
 
     <h2>6. Réclamations et médiation</h2>
-    <p>Contact : <span class="placeholder">[E-mail de contact]</span>. Médiateur de la consommation : <span class="placeholder">[Médiateur]</span>.</p>
+    <p>Contact : <span class="placeholder">À compléter</span>. Médiateur de la consommation : <span class="placeholder">[Médiateur]</span>.</p>
 
     <h2>7. Droit applicable</h2>
     <p>Droit français. <span class="placeholder">[Juridiction]</span>.</p>

@@ -5,6 +5,7 @@ import { parse } from 'yaml';
 import { Validator } from '@seriousme/openapi-schema-validator';
 import { buildApp } from '../src/app.js';
 import type { PipelineFactory } from '../src/app.js';
+import { PRODUCT_NAME, PRODUCT_NAME_TOKEN } from '@manga/shared';
 import { OPENAPI_PATH } from '../src/routes/v1.js';
 import { MAX_ACTIVE_API_KEYS } from '../src/services/api-keys.js';
 import { PASSWORD, exhaustPlanQuota, makeStore, register, testConfig, translatePayload, png } from './helpers.js';
@@ -338,8 +339,10 @@ describe('documentation OpenAPI', () => {
     expect(verdict.errors).toBeUndefined();
     expect(verdict.valid).toBe(true);
 
-    const fromFile = parse(readFileSync(OPENAPI_PATH, 'utf8')) as Spec;
+    const fromFile = parse(readFileSync(OPENAPI_PATH, 'utf8').replaceAll(PRODUCT_NAME_TOKEN, PRODUCT_NAME)) as Spec;
     expect(spec).toEqual(fromFile);
+    expect(JSON.stringify(spec)).not.toContain(PRODUCT_NAME_TOKEN);
+    expect((spec as unknown as { info: { title: string } }).info.title.startsWith(PRODUCT_NAME)).toBe(true);
     expect((await a.inject({ method: 'GET', url: '/v1/openapi.yaml' })).headers['content-type']).toContain('yaml');
 
     const v1 = routes.filter((r) => r.url.startsWith('/v1/'));

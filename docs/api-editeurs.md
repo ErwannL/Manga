@@ -137,7 +137,7 @@ explicitement des origines avec `V1_CORS_ORIGINS` (sans cookies).
   front-end ou un journal.
 - Une clé par système (production, préproduction, outil interne) et un nom explicite ; révoquez à la moindre fuite
   suspectée puis créez-en une autre. Faites tourner les clés régulièrement.
-- Côté Manga, les clés n'apparaissent dans aucun journal (en-têtes `Authorization` et `X-Api-Key` masqués) ni
+- Côté Lumiraw, les clés n'apparaissent dans aucun journal (en-têtes `Authorization` et `X-Api-Key` masqués) ni
   message d'erreur. Faites de même dans vos journaux et proxys.
 - Gérez le 429 (respectez `Retry-After`) et le 502 (réessai avec délai exponentiel borné) ; ne rejouez pas un 4xx.
 - Utilisez HTTPS uniquement.

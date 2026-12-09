@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
+import { PRODUCT_NAME, PRODUCT_NAME_TOKEN } from '@manga/shared';
 import { parse } from 'yaml';
 import { AppError } from '../errors.js';
 import { registerPageRoutes } from './pages.js';
@@ -16,7 +17,7 @@ export const OPENAPI_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.
  * propriétaire de la clé. Les routes réutilisent celles de l'extension (mêmes contrôles d'accès, quota et journal des coûts).
  */
 export function registerV1Routes(app: FastifyInstance): void {
-  const yamlSource = readFileSync(OPENAPI_PATH, 'utf8');
+  const yamlSource = readFileSync(OPENAPI_PATH, 'utf8').replaceAll(PRODUCT_NAME_TOKEN, PRODUCT_NAME);
   const spec: unknown = parse(yamlSource);
 
   void app.register(
