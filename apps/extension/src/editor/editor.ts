@@ -2,10 +2,12 @@ import { bubbleSchema } from '@manga/shared';
 import { z } from 'zod';
 import { base64ToBlob } from '../image-capture.js';
 import type { FetchImageReply } from '../messages.js';
-import { renderPage } from './canvas-surface.js';
+import { ensureFonts } from '../fonts.js';
+import { PageRenderer } from './canvas-surface.js';
+import { overflowingIds } from './page-render.js';
 import { initWorkflow } from './workflow.js';
 import { clearEdits, loadEdits, saveEdits } from './storage.js';
-import { boxToPx, docFromApi, History, normalizeFontSize, setBoxPx, updateBubble } from './state.js';
+import { boxToPx, docFromApi, History, mergeSaved, normalizeFontSize, setBoxPx, updateBubble } from './state.js';
 import type { EditBubble, EditDoc } from './state.js';
 
 const sessionSchema = z.object({ imageUrl: z.string(), bubbles: z.array(bubbleSchema) });
@@ -60,6 +62,7 @@ function fileName(imageUrl: string): string {
 
 interface Controls {
   fieldset: HTMLFieldSetElement;
+  warning: HTMLElement;
   text: HTMLTextAreaElement;
   x: HTMLInputElement;
   y: HTMLInputElement;
@@ -90,7 +93,9 @@ async function main(): Promise<void> {
   const original = docFromApi(session.data.bubbles);
   const saved = await loadEdits(imageUrl);
   // Les corrections locales ne valent que si elles décrivent le même nombre de bulles.
-  const initial = saved && saved.bubbles.length === original.bubbles.length ? saved : original;
+  const initial = saved && saved.bubbles.length === original.bubbles.length ? mergeSaved(saved, original) : original;
+  await ensureFonts(); // polices BD embarquées : mesures et dessin identiques à l'overlay
+  const renderer = new PageRenderer(canvas, image);
   const history = new History<EditDoc>(initial);
   const controls = new Map<string, Controls>();
   let selected: string | undefined;
@@ -105,13 +110,33 @@ async function main(): Promise<void> {
     selection.style.height = `${b.bbox.h * 100}%`;
   };
 
+  /** Rend la page et signale les bulles dont le texte ne tient pas (indicateur visuel + aria). */
+  const render = (): void => {
+    const doc = history.present;
+    const overflow = overflowingIds(doc, renderer.render(doc));
+    for (const b of doc.bubbles) {
+      const c = controls.get(b.id);
+      if (!c) continue;
+      const tooLong = overflow.has(b.id);
+      c.fieldset.classList.toggle('overflow', tooLong);
+      if (tooLong) c.text.setAttribute('aria-invalid', 'true');
+      else c.text.removeAttribute('aria-invalid');
+      c.warning.textContent = tooLong
+        ? b.fontSize
+          ? 'Texte trop long pour cette taille de police : réduisez le texte, la police ou agrandissez la bulle.'
+          : 'Texte trop long : il ne tient pas dans la bulle, même à la taille minimale. Raccourcissez-le ou agrandissez la bulle.'
+        : '';
+    }
+    canvas.dataset['overflow'] = String(overflow.size);
+  };
+
   let raf = 0;
   let saveTimer = 0;
   const redraw = (): void => {
     if (raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
-      renderPage(canvas, image, history.present);
+      render();
       drawSelection();
     });
   };
@@ -191,7 +216,13 @@ async function main(): Promise<void> {
     const font = numberInput(0, 200);
     fieldset.append(legend, source);
     makeField(fieldset, 'Texte traduit', text, `t-${b.id}`);
-    fieldset.append(grid);
+    // Région live permanente (vide tant que le texte tient) : le lecteur d'écran annonce l'alerte à son apparition.
+    const warning = document.createElement('p');
+    warning.className = 'warn';
+    warning.id = `warn-${b.id}`;
+    warning.setAttribute('role', 'status');
+    text.setAttribute('aria-describedby', warning.id);
+    fieldset.append(warning, grid);
     makeField(grid, 'X (px)', x, `x-${b.id}`);
     makeField(grid, 'Y (px)', y, `y-${b.id}`);
     makeField(grid, 'Largeur (px)', width, `w-${b.id}`);
@@ -199,7 +230,7 @@ async function main(): Promise<void> {
     makeField(grid, 'Police (px, 0 = auto)', font, `f-${b.id}`);
     li.append(fieldset);
     list.append(li);
-    controls.set(b.id, { fieldset, text, x, y, width, height, font });
+    controls.set(b.id, { fieldset, warning, text, x, y, width, height, font });
 
     const select = (): void => {
       selected = b.id;
@@ -254,7 +285,7 @@ async function main(): Promise<void> {
   exportBtn.addEventListener('click', () => {
     exportBtn.disabled = true;
     // Rendu frais et synchrone, puis encodage PNG de la page entière à la taille de l'image d'origine.
-    renderPage(canvas, image, history.present);
+    render();
     canvas.toBlob((blob) => {
       exportBtn.disabled = false;
       if (!blob) return setStatus("L'export PNG a échoué", true);
@@ -272,7 +303,7 @@ async function main(): Promise<void> {
 
   syncFields();
   syncButtons();
-  renderPage(canvas, image, history.present);
+  render();
   exportBtn.disabled = false;
   const n = history.present.bubbles.length;
   setStatus(n === 0 ? 'Aucune bulle à éditer' : `${n} bulle${n > 1 ? 's' : ''} à éditer`);

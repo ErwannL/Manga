@@ -1,5 +1,5 @@
 import type { Bubble } from '@manga/shared';
-import type { RelBox } from '@manga/lettering';
+import type { LetterStyle, RelBox, RelPoint } from '@manga/lettering';
 import { z } from 'zod';
 
 /** Bulle en cours d'édition : bbox relative (0..1), texte corrigeable, taille de police optionnelle. */
@@ -10,6 +10,10 @@ export interface EditBubble {
   sourceText: string;
   /** null = automatique (la plus grande taille qui tient). */
   fontSize: number | null;
+  /** Contour de la bulle (relatif à l'image) ; absent : ellipse inscrite dans `bbox`. Suit la bbox quand elle bouge. */
+  polygon?: RelPoint[] | undefined;
+  /** Nature de la bulle (police, casse, italique) ; absent : dialogue. */
+  style?: LetterStyle | undefined;
 }
 
 export interface EditDoc {
@@ -30,6 +34,8 @@ export const storedEditsSchema = z.object({
         text: z.string().max(5000),
         sourceText: z.string().max(5000),
         fontSize: z.number().min(1).max(MAX_FONT_SIZE).nullable(),
+        polygon: z.array(z.object({ x: z.number(), y: z.number() })).min(3).max(256).optional(),
+        style: z.enum(['speech', 'thought', 'shout', 'sfx', 'narration']).optional(),
       }),
     )
     .max(200),
@@ -44,14 +50,46 @@ export function docFromApi(bubbles: readonly Bubble[]): EditDoc {
       text: b.translatedText,
       sourceText: b.sourceText,
       fontSize: null,
+      polygon: b.polygon?.map((p) => ({ ...p })),
+      style: b.style,
     })),
+  };
+}
+
+/**
+ * Corrections enregistrées avant l'ajout du contour et du style : on les complète depuis l'original,
+ * le contour seulement si la bbox n'a pas bougé (sinon il ne correspondrait plus).
+ */
+export function mergeSaved(saved: EditDoc, original: EditDoc): EditDoc {
+  return {
+    bubbles: saved.bubbles.map((b, i) => {
+      const o = original.bubbles[i];
+      if (!o) return b;
+      const sameBox = b.bbox.x === o.bbox.x && b.bbox.y === o.bbox.y && b.bbox.w === o.bbox.w && b.bbox.h === o.bbox.h;
+      return { ...b, polygon: b.polygon ?? (sameBox ? o.polygon : undefined), style: b.style ?? o.style };
+    }),
   };
 }
 
 export type BubblePatch = Partial<Pick<EditBubble, 'text' | 'fontSize' | 'bbox'>>;
 
 export function updateBubble(doc: EditDoc, id: string, patch: BubblePatch): EditDoc {
-  return { bubbles: doc.bubbles.map((b) => (b.id === id ? { ...b, ...patch } : b)) };
+  return {
+    bubbles: doc.bubbles.map((b) => {
+      if (b.id !== id) return b;
+      const next = { ...b, ...patch };
+      // Le contour suit la bbox : déplacement et redimensionnement s'appliquent aussi au polygone.
+      if (patch.bbox && b.polygon) next.polygon = mapPolygon(b.polygon, b.bbox, patch.bbox);
+      return next;
+    }),
+  };
+}
+
+/** Transforme un contour d'une bbox vers une autre (translation + mise à l'échelle). */
+export function mapPolygon(points: readonly RelPoint[], from: RelBox, to: RelBox): RelPoint[] {
+  const fx = from.w > 0 ? to.w / from.w : 1;
+  const fy = from.h > 0 ? to.h / from.h : 1;
+  return points.map((p) => ({ x: to.x + (p.x - from.x) * fx, y: to.y + (p.y - from.y) * fy }));
 }
 
 export interface ImageSize {

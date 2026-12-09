@@ -40,3 +40,9 @@ h3 { font-size: 14px; margin: 12px 0 4px; }
 #wf-state { margin: 8px 0; font-weight: 600; }
 #wf-state.error { color: #b00020; }
 .wf-history { max-height: 160px; overflow: auto; font-size: 13px; gap: 4px; }
+/* Texte trop long : bordure rouge pleine + message (jamais la couleur seule). #b00020 sur blanc ~7:1. */
+.warn { margin: 4px 0 0; color: #b00020; font-weight: 700; font-size: 13px; }
+.warn:empty { display: none; }
+.warn:not(:empty)::before { content: "\26A0\FE0E "; }
+textarea[aria-invalid="true"] { border: 3px solid #b00020; padding: 3px 4px; }
+fieldset.overflow { border-color: #b00020; }

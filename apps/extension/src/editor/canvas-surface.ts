@@ -1,53 +1,37 @@
-import { renderLocalizedPage } from '@manga/lettering';
-import type { BubbleReport, Pixels, PxRect, Rgb, Surface } from '@manga/lettering';
+import type { ShapedReport } from '@manga/lettering';
+import { LayerSurface } from '../overlay-render.js';
+import { renderEditedPage } from './page-render.js';
 import type { EditDoc } from './state.js';
 
-const FONT_FAMILY = '"Comic Neue", "Segoe UI", Arial, "Helvetica Neue", sans-serif';
-const font = (px: number): string => `700 ${px}px ${FONT_FAMILY}`;
-const css = (c: Rgb): string => `rgb(${c.r}, ${c.g}, ${c.b})`;
+/**
+ * Rendu canvas de la page éditée : mêmes surface (`LayerSurface`), polices embarquées et fonctions de forme
+ * que l'overlay. Les pixels d'origine sont lus dans une copie intacte de l'image, jamais dans le canvas affiché :
+ * un re-rendu (correction de texte) ne ré-échantillonne donc pas un fond déjà nettoyé.
+ */
+export class PageRenderer {
+  private readonly source: CanvasRenderingContext2D;
+  private readonly target: CanvasRenderingContext2D;
 
-/** Implémentation canvas 2D de la surface du cœur de lettrage. */
-export class CanvasSurface implements Surface {
-  readonly width: number;
-  readonly height: number;
-
-  constructor(private readonly ctx: CanvasRenderingContext2D) {
-    this.width = ctx.canvas.width;
-    this.height = ctx.canvas.height;
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly image: CanvasImageSource,
+  ) {
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const source = copy.getContext('2d', { willReadFrequently: true });
+    const target = canvas.getContext('2d');
+    if (!source || !target) throw new Error('Canvas indisponible');
+    source.drawImage(image, 0, 0, canvas.width, canvas.height);
+    this.source = source;
+    this.target = target;
   }
 
-  getPixels(rect: PxRect): Pixels {
-    const data = this.ctx.getImageData(rect.x, rect.y, rect.width, rect.height);
-    return { width: data.width, height: data.height, data: data.data };
+  /** Dessine l'image d'origine puis nettoie et lettre toutes les bulles ; retourne le rapport de chaque bulle lettrée. */
+  render(doc: EditDoc): ShapedReport[] {
+    const { canvas, target } = this;
+    target.clearRect(0, 0, canvas.width, canvas.height);
+    target.drawImage(this.image, 0, 0, canvas.width, canvas.height);
+    return renderEditedPage(new LayerSurface(this.source, target, canvas.width, canvas.height), doc);
   }
-
-  fillRect(rect: PxRect, color: Rgb): void {
-    this.ctx.fillStyle = css(color);
-    this.ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
-  }
-
-  measureText(text: string, fontPx: number): number {
-    this.ctx.font = font(fontPx);
-    return this.ctx.measureText(text).width;
-  }
-
-  drawText(text: string, centerX: number, top: number, fontPx: number, color: Rgb): void {
-    this.ctx.font = font(fontPx);
-    this.ctx.textAlign = 'center';
-    this.ctx.textBaseline = 'top';
-    this.ctx.fillStyle = css(color);
-    this.ctx.fillText(text, centerX, top);
-  }
-}
-
-/** Dessine l'image d'origine puis applique nettoyage et lettrage de toutes les bulles. */
-export function renderPage(canvas: HTMLCanvasElement, image: CanvasImageSource, doc: EditDoc): BubbleReport[] {
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new Error('Canvas indisponible');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return renderLocalizedPage(
-    new CanvasSurface(ctx),
-    doc.bubbles.map((b) => ({ bbox: b.bbox, text: b.text, fontSize: b.fontSize })),
-  );
 }
