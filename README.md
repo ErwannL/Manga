@@ -86,6 +86,7 @@ Mots de passe : argon2id (`@node-rs/argon2`).
 API publique versionnée, serveur à serveur, authentifiée par **clé d'API par client** (`Authorization: Bearer mk_…` ou `X-Api-Key`) :
 
 - Clés : `POST/GET /me/api-keys`, `DELETE /me/api-keys/:id` (session requise ; 10 clés actives max ; la clé n'est affichée qu'une fois, seule son empreinte SHA-256 est stockée ; incluses, sans secret, dans `GET /me/export` et supprimées avec le compte).
+- Interface : la page Compte du site (`apps/site/src/pages/compte.astro`, section « Clés d’API ») crée (nom), liste (nom, préfixe, création, dernière utilisation) et révoque (avec confirmation) les clés ; le secret n’est affiché qu’une fois, avec bouton copier, et n’est jamais relu ni stocké côté navigateur. E2E : `apps/site/e2e/site.spec.ts`.
 - `POST /v1/pages/translate`, `GET /v1/usage`, `/v1/series` (+ `characters`, `glossary`, `expressions`) : mêmes services que l'extension ; la clé agit comme son propriétaire (quota, crédits, journal des coûts, contrôle d'accès aux séries).
 - Limite de débit par clé, aucune origine CORS par défaut, clés masquées dans les journaux.
 - Spécification OpenAPI 3.1 : `apps/api/openapi/v1.yaml`, servie en `GET /v1/openapi.json` et `/v1/openapi.yaml`.

@@ -13,6 +13,22 @@ export class ApiError extends Error {
   }
 }
 
+/** Clé d'API éditeurs telle que listée par l'API (jamais de secret). */
+export interface ApiKeyInfo {
+  id: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface CreatedApiKey {
+  apiKey: ApiKeyInfo;
+  /** Secret complet : renvoyé une seule fois par l'API. */
+  key: string;
+}
+
 export interface Usage {
   quota: QuotaStatus;
   totalCostMicroEur: number;
@@ -90,6 +106,21 @@ export class AccountClient {
 
   async deleteAccount(password: string): Promise<void> {
     await this.request('/me', { method: 'DELETE', body: JSON.stringify({ password }) });
+  }
+
+  /** Clés d'API actives du compte (les clés révoquées sont écartées). */
+  async listApiKeys(): Promise<ApiKeyInfo[]> {
+    const res = await this.request('/me/api-keys');
+    return ((await res.json()) as { apiKeys: ApiKeyInfo[] }).apiKeys.filter((k) => k.revokedAt === null);
+  }
+
+  async createApiKey(name: string): Promise<CreatedApiKey> {
+    const res = await this.request('/me/api-keys', { method: 'POST', body: JSON.stringify({ name }) });
+    return (await res.json()) as CreatedApiKey;
+  }
+
+  async revokeApiKey(id: string): Promise<void> {
+    await this.request(`/me/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
   /** 503 `PAYMENTS_DISABLED` : paiement non configuré côté serveur (voir `isPaymentsDisabled`). */

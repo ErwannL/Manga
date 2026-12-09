@@ -63,4 +63,24 @@ describe('AccountClient', () => {
     expect(init?.method).toBe('DELETE');
     expect(JSON.parse(String(init?.body))).toEqual({ password: 'secret' });
   });
+
+  it("gère les clés d'API : liste (sans les révoquées), création avec secret, révocation", async () => {
+    const key = { id: 'k1', name: 'Prod', prefix: 'mk_test_0123456789abcdef', createdAt: '2026-12-01T10:00:00.000Z', lastUsedAt: null, revokedAt: null };
+    const revoked = { ...key, id: 'k2', revokedAt: '2026-12-02T00:00:00.000Z' };
+    const list = setup(json(200, { apiKeys: [key, revoked] }));
+    await expect(list.client.listApiKeys()).resolves.toEqual([key]);
+    expect(list.fetchFn.mock.calls[0]?.[0]).toBe('https://api.test/me/api-keys');
+
+    const created = setup(json(201, { apiKey: key, key: 'mk_test_secret' }));
+    await expect(created.client.createApiKey('Prod')).resolves.toMatchObject({ key: 'mk_test_secret' });
+    const init = created.fetchFn.mock.calls[0]?.[1];
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('include');
+    expect(JSON.parse(String(init?.body))).toEqual({ name: 'Prod' });
+
+    const del = setup(new Response(null, { status: 204 }));
+    await del.client.revokeApiKey('k/1');
+    expect(del.fetchFn.mock.calls[0]?.[0]).toBe('https://api.test/me/api-keys/k%2F1');
+    expect(del.fetchFn.mock.calls[0]?.[1]?.method).toBe('DELETE');
+  });
 });

@@ -123,6 +123,90 @@ test('compte : parcours de paiement (mode test simulé) -> redirection Checkout 
   await expect(page.getByText('Paiement annulé')).toBeVisible();
 });
 
+test('compte : clés d’API — création, secret affiché une seule fois, disparition au rechargement, révocation', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await mockMember(page);
+  await page.route('**/billing/status', (route) => route.fulfill({ status: 503, json: { error: 'PAYMENTS_DISABLED', message: 'x' } }));
+  const SECRET = 'mk_test_0123456789abcdef_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  type Key = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null };
+  const keys: Key[] = [];
+  let createBody: unknown;
+  await page.route('**/me/api-keys', (route) => {
+    if (route.request().method() === 'POST') {
+      createBody = route.request().postDataJSON();
+      const apiKey: Key = {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: (createBody as { name: string }).name,
+        prefix: 'mk_test_0123456789abcdef',
+        createdAt: '2026-12-09T10:00:00.000Z',
+        lastUsedAt: null,
+        revokedAt: null,
+      };
+      keys.push(apiKey);
+      return route.fulfill({ status: 201, json: { apiKey, key: SECRET } });
+    }
+    return route.fulfill({ json: { apiKeys: keys } });
+  });
+  let revokedId = '';
+  await page.route('**/me/api-keys/*', (route) => {
+    revokedId = route.request().url().split('/').pop() ?? '';
+    keys.length = 0;
+    return route.fulfill({ status: 204, body: '' });
+  });
+
+  await page.goto('/compte/');
+  await expect(page.locator('#keys-empty')).toBeVisible();
+  await expect(page.locator('#new-key')).toBeHidden();
+
+  // Création au clavier : le nom, puis Entrée.
+  await page.getByLabel('Nom de la nouvelle clé').fill('Studio prod');
+  await page.getByLabel('Nom de la nouvelle clé').press('Enter');
+  expect(createBody).toEqual({ name: 'Studio prod' });
+  await expect(page.locator('#new-key')).toBeVisible();
+  await expect(page.getByLabel('Votre nouvelle clé')).toHaveValue(SECRET);
+  await expect(page.getByLabel('Votre nouvelle clé')).toBeFocused();
+  await expect(page.locator('#new-key')).toContainText('ne sera plus jamais affichée');
+  await expect(page.locator('#status')).toHaveAttribute('aria-live', 'polite');
+  await expect(page.locator('#status')).toContainText('Clé créée');
+
+  // Copie dans le presse-papiers.
+  await page.getByRole('button', { name: 'Copier la clé' }).click();
+  await expect(page.locator('#status')).toContainText('Clé copiée');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(SECRET);
+
+  // La liste ne montre que nom, préfixe et dates : jamais le secret complet.
+  const row = page.locator('#keys-body tr');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Studio prod');
+  await expect(row).toContainText('mk_test_0123456789abcdef');
+  await expect(row).toContainText('Jamais utilisée');
+  await expect(page.locator('#keys-table')).not.toContainText(SECRET);
+
+  // Rechargement : la clé reste listée, le secret a disparu.
+  await page.reload();
+  await expect(page.locator('#keys-body tr')).toHaveCount(1);
+  await expect(page.locator('#new-key')).toBeHidden();
+  await expect(page.getByLabel('Votre nouvelle clé')).toHaveValue('');
+  expect(await page.content()).not.toContain(SECRET);
+
+  // Révocation avec confirmation : refuser ne change rien, accepter révoque.
+  page.once('dialog', (d) => void d.dismiss());
+  await page.getByRole('button', { name: 'Révoquer la clé Studio prod' }).click();
+  await expect(page.locator('#keys-body tr')).toHaveCount(1);
+  expect(revokedId).toBe('');
+  page.once('dialog', (d) => {
+    expect(d.message()).toContain('Studio prod');
+    void d.accept();
+  });
+  await page.getByRole('button', { name: 'Révoquer la clé Studio prod' }).click();
+  await expect(page.locator('#status')).toContainText('révoquée');
+  await expect(page.locator('#keys-empty')).toBeVisible();
+  expect(revokedId).toBe('11111111-1111-4111-8111-111111111111');
+
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations).toEqual([]);
+});
+
 test('404', async ({ page }) => {
   const res = await page.goto('/n-existe-pas/');
   expect(res?.status()).toBe(404);
