@@ -81,6 +81,23 @@ describe('ApiClient', () => {
     expect(init.method).toBe('GET');
   });
 
+  it('commentWorkPage : POST .../comments avec le texte et l’indice de bulle, réponse validée', async () => {
+    const event = {
+      id: 'e1', seriesId: 's', chapterId: 'c 1', pageIndex: 2, type: 'comment', authorId: null, authorLabel: 'Alice',
+      authorRole: 'proofreader', createdAt: '2026-12-08T10:00:00.000Z', bubbleIndex: 1, before: null, after: null,
+      fromStatus: null, toStatus: null, comment: 'Trop littéral',
+    };
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json(201, { event })));
+    const client = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock });
+    expect(await client.commentWorkPage('s', 'c 1', 2, 'Trop littéral', 1)).toMatchObject({ bubbleIndex: 1, comment: 'Trop littéral' });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://x.test/series/s/chapters/c%201/pages/2/comments');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ text: 'Trop littéral', bubbleIndex: 1 });
+    await client.commentWorkPage('s', 'c 1', 2, 'Général');
+    expect(JSON.parse((fetchMock.mock.calls[1] as [string, RequestInit])[1].body as string)).toEqual({ text: 'Général' });
+  });
+
   it('traduit les erreurs HTTP, réseau et les réponses invalides en ApiError', async () => {
     const quotaErr = new ApiClient({
       baseUrl: 'http://x.test',

@@ -36,6 +36,7 @@ const baseManifest = JSON.parse(readFileSync(`${root}manifest.json`, 'utf8'));
 writeFileSync(`${dist}/manifest.json`, `${JSON.stringify(applyProductName(buildManifest(baseManifest, apiOrigin), PRODUCT_NAME), null, 2)}\n`);
 const copyHtml = (from, to) => writeFileSync(to, applyProductNameText(readFileSync(from, 'utf8'), PRODUCT_NAME));
 copyHtml(`${root}src/popup/popup.html`, `${dist}/popup.html`);
+cpSync(`${root}src/theme.css`, `${dist}/theme.css`);
 cpSync(`${root}src/popup/popup.css`, `${dist}/popup.css`);
 // Fontes OFL et leurs licences, aussi livrées en clair dans le paquet (redistribution conforme à l'OFL).
 cpSync(`${root}assets/fonts`, `${dist}/fonts`, { recursive: true });

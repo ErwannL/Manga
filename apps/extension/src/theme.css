@@ -1,0 +1,132 @@
+/* « Encre & papier » : papier chaud, encre sumi, un seul accent vermillon.
+   Polices libres (OFL) embarquées dans l'extension (fonts/) : aucun chargement distant (CSP MV3).
+   Contrastes AA vérifiés : encre #16140f sur papier #f4efe6 ~15:1 ; texte secondaire #5a5346 sur papier ~6,3:1 ;
+   blanc sur vermillon #c8361d ~5,2:1 ; vermillon foncé #a92c16 sur papier ~5,7:1 ; mode sombre : encre #f1ebdf sur #14120e ~15:1,
+   vermillon clair #ff8a70 sur #14120e ~8:1. Grille de 8 px, rayon 10 px. */
+@font-face {
+  font-family: 'Inter UI';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(fonts/inter-var-latin.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Fraunces Heading';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(fonts/fraunces-var-latin.woff2) format('woff2');
+}
+
+:root {
+  color-scheme: light dark;
+  --paper: #f4efe6;
+  --surface: #fbf8f2;
+  --sunken: #ebe5d8;
+  --ink: #16140f;
+  --ink-2: #5a5346;
+  --line: #d9d1c0;
+  --line-strong: #8f8670;
+  --accent: #c8361d;
+  --accent-ink: #a92c16;
+  --accent-text: #ffffff;
+  --accent-soft: #f6dfd7;
+  --ok: #2c6a4b;
+  --ok-soft: #dcebe1;
+  --warn-soft: #f3e6bf;
+  --warn-ink: #6b4c00;
+  --ins-bg: #d7ead9;
+  --ins-ink: #1c4d34;
+  --del-bg: #f6d9d1;
+  --del-ink: #8a2512;
+  --focus: #16140f;
+  --focus-halo: #fbf8f2;
+  --r: 10px;
+  --shadow-1: 0 1px 0 rgb(22 20 15 / 4%), 0 1px 2px rgb(22 20 15 / 8%);
+  --shadow-2: 0 1px 2px rgb(22 20 15 / 6%), 0 4px 8px rgb(22 20 15 / 8%), 0 12px 24px rgb(22 20 15 / 8%);
+  --sans: 'Inter UI', system-ui, 'Segoe UI', sans-serif;
+  --serif: 'Fraunces Heading', Georgia, 'Times New Roman', serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #14120e;
+    --surface: #1d1a15;
+    --sunken: #0f0d0a;
+    --ink: #f1ebdf;
+    --ink-2: #b8afa0;
+    --line: #36312a;
+    --line-strong: #7d7565;
+    --accent: #c8361d;
+    --accent-ink: #ff8a70;
+    --accent-soft: #3a1c15;
+    --ok: #7fcaa0;
+    --ok-soft: #1b3025;
+    --warn-soft: #3a2f10;
+    --warn-ink: #f0cf7a;
+    --ins-bg: #1d3a2a;
+    --ins-ink: #a9e2c0;
+    --del-bg: #43211a;
+    --del-ink: #ffb4a3;
+    --focus: #f1ebdf;
+    --focus-halo: #14120e;
+    --shadow-1: 0 1px 0 rgb(0 0 0 / 30%), 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-2: 0 1px 2px rgb(0 0 0 / 40%), 0 4px 8px rgb(0 0 0 / 35%), 0 12px 24px rgb(0 0 0 / 35%);
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font: 400 14px/1.5 var(--sans); color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, .serif { font-family: var(--serif); font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.muted { color: var(--ink-2); font-weight: 400; }
+
+/* Focus toujours visible : anneau encre + liseré papier (visible sur clair, sombre et sur l'accent). */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 4px var(--focus-halo); border-radius: 6px; }
+
+button { font: 600 13px/1 var(--sans); display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: var(--r); border: 1px solid var(--ink); color: var(--paper); background: var(--ink); cursor: pointer; box-shadow: var(--shadow-1); transition: background-color .12s, border-color .12s, transform .12s; }
+button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button:hover:not(:disabled) { background: var(--ink-2); border-color: var(--ink-2); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.primary:hover:not(:disabled) { background: var(--accent-ink); border-color: var(--accent-ink); color: #fff; }
+button.secondary { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
+button.secondary:hover:not(:disabled) { background: var(--sunken); border-color: var(--ink); color: var(--ink); }
+button.ghost { background: transparent; color: var(--ink); border-color: transparent; box-shadow: none; }
+button.ghost:hover:not(:disabled) { background: var(--sunken); border-color: transparent; color: var(--ink); }
+button.sm { height: 32px; padding: 0 12px; }
+button.icon { width: 40px; padding: 0; font-size: 16px; border-color: var(--line-strong); }
+button:disabled { color: var(--ink-2); background: var(--sunken); border-color: var(--line); box-shadow: none; cursor: not-allowed; opacity: .75; }
+
+label { display: block; font-weight: 600; font-size: 12px; margin: 16px 0 4px; }
+input, select, textarea { width: 100%; font: 400 14px/1.5 var(--sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r); padding: 8px 12px; }
+input, select { height: 40px; }
+textarea { resize: vertical; }
+input::placeholder, textarea::placeholder { color: var(--ink-2); }
+
+.badge { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 999px; font: 600 12px/1 var(--sans); background: var(--ink); color: var(--paper); white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; font: 600 12px/1 var(--sans); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); white-space: nowrap; }
+.chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid currentColor; flex: none; }
+.chip[data-status="translated"] { color: var(--ink); }
+.chip[data-status="translated"]::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.chip[data-status="review"], .chip[data-status="in_review"], .chip[data-status="changes_requested"] { background: var(--accent-soft); border-color: var(--accent-ink); color: var(--accent-ink); }
+.chip[data-status="review"]::before, .chip[data-status="in_review"]::before, .chip[data-status="changes_requested"]::before { background: currentColor; border-radius: 2px; transform: rotate(45deg) scale(.8); }
+.chip[data-status="validated"], .chip[data-status="approved"] { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.chip[data-status="validated"]::before, .chip[data-status="approved"]::before { background: currentColor; }
+.chip[data-status="untranslated"] { background: var(--warn-soft); border-color: var(--warn-ink); color: var(--warn-ink); border-style: dashed; }
+.chip[data-status="untranslated"]::before { border-radius: 2px; }
+.chip[data-status="todo"], .chip[data-status="draft"] { color: var(--ink-2); }
+
+dialog { border: 1px solid var(--line); border-radius: 16px; padding: 0; color: var(--ink); background: var(--surface); box-shadow: var(--shadow-2); width: min(480px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgb(22 20 15 / 55%); }
+.dialog-body { padding: 24px; }
+.dialog-body h2 { font-size: 24px; margin-bottom: 8px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+@media (forced-colors: active) {
+  button, .chip, .badge { border: 1px solid ButtonText; }
+  :focus-visible { outline: 2px solid Highlight; }
+}
