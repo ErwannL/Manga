@@ -1,0 +1,335 @@
+{
+  "trial": "formats-haiku",
+  "date": "2026-12-09",
+  "targetLang": "fr",
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "maxRetries": 0,
+  "hardCapMicroEur": 20000,
+  "totals": {
+    "calls": 18,
+    "inputTokens": 30850,
+    "outputTokens": 7115,
+    "costMicroEur": 6120
+  },
+  "formats": [
+    {
+      "name": "format-webtoon-ko",
+      "format": "webtoon",
+      "sourceLang": "ko",
+      "size": {
+        "width": 800,
+        "height": 6000
+      },
+      "tiles": [
+        {
+          "y": 0,
+          "height": 1120
+        },
+        {
+          "y": 976,
+          "height": 1120
+        },
+        {
+          "y": 1952,
+          "height": 1120
+        },
+        {
+          "y": 2928,
+          "height": 1120
+        },
+        {
+          "y": 3904,
+          "height": 1120
+        },
+        {
+          "y": 4880,
+          "height": 1120
+        }
+      ],
+      "processed": true,
+      "expectedBubbles": 6,
+      "detected": [
+        {
+          "bbox": {
+            "x": 150,
+            "y": 310,
+            "width": 500,
+            "height": 180
+          },
+          "sourceText": "안녕! 오늘 날씨가 좋네.",
+          "translatedText": "Salut ! Il fait beau aujourd'hui, dis donc."
+        },
+        {
+          "bbox": {
+            "x": 290,
+            "y": 960,
+            "width": 460,
+            "height": 169
+          },
+          "sourceText": "응, 공원에 가자!",
+          "translatedText": "Ouais, on va au parc !"
+        },
+        {
+          "bbox": {
+            "x": 61,
+            "y": 2200,
+            "width": 478,
+            "height": 198
+          },
+          "sourceText": "도시락도 챙겼어.",
+          "translatedText": "J'ai aussi pris le casse-croûte."
+        },
+        {
+          "bbox": {
+            "x": 180,
+            "y": 2905,
+            "width": 500,
+            "height": 189
+          },
+          "sourceText": "정말? 고마워!",
+          "translatedText": "Vraiment ? Merci !"
+        },
+        {
+          "bbox": {
+            "x": 300,
+            "y": 4200,
+            "width": 440,
+            "height": 200
+          },
+          "sourceText": "저기 봐, 벚꽃이 폈어.",
+          "translatedText": "Eh, regarde ! Les cerisiers sont en fleurs."
+        },
+        {
+          "bbox": {
+            "x": 91,
+            "y": 5311,
+            "width": 478,
+            "height": 177
+          },
+          "sourceText": "내년에도 또 오자.",
+          "translatedText": "On revient l'an prochain, hein ?"
+        }
+      ],
+      "usage": {
+        "calls": 12,
+        "inputTokens": 20760,
+        "outputTokens": 4332,
+        "costMicroEur": 3908
+      },
+      "metrics": {
+        "expected": 6,
+        "detected": 6,
+        "matched": 6,
+        "extra": 0,
+        "ocrExact": 6,
+        "ocrExactRate": 1,
+        "readingOrderCorrect": true
+      }
+    },
+    {
+      "name": "format-manga-ja-vertical",
+      "format": "manga",
+      "sourceLang": "ja",
+      "size": {
+        "width": 800,
+        "height": 1200
+      },
+      "processed": true,
+      "expectedBubbles": 4,
+      "detected": [
+        {
+          "bbox": {
+            "x": 535,
+            "y": 50,
+            "width": 210,
+            "height": 340
+          },
+          "sourceText": "おはよう！今日はいい天気だね。",
+          "translatedText": "Salut ! Il fait beau aujourd'hui, hein ?"
+        },
+        {
+          "bbox": {
+            "x": 110,
+            "y": 150,
+            "width": 180,
+            "height": 260
+          },
+          "sourceText": "うん、公園に行こう！",
+          "translatedText": "Ouais, allons au parc !"
+        },
+        {
+          "bbox": {
+            "x": 530,
+            "y": 690,
+            "width": 180,
+            "height": 260
+          },
+          "sourceText": "お弁当も持っていくよ。",
+          "translatedText": "Je prends le bento aussi."
+        },
+        {
+          "bbox": {
+            "x": 100,
+            "y": 790,
+            "width": 200,
+            "height": 300
+          },
+          "sourceText": "ありがとう！楽しみだな。",
+          "translatedText": "Merci ! J'ai hâte, moi."
+        }
+      ],
+      "usage": {
+        "calls": 2,
+        "inputTokens": 3372,
+        "outputTokens": 1016,
+        "costMicroEur": 779
+      },
+      "metrics": {
+        "expected": 4,
+        "detected": 4,
+        "matched": 4,
+        "extra": 0,
+        "ocrExact": 4,
+        "ocrExactRate": 1,
+        "readingOrderCorrect": true
+      }
+    },
+    {
+      "name": "format-manhua-zh",
+      "format": "manhua",
+      "sourceLang": "zh",
+      "size": {
+        "width": 800,
+        "height": 1200
+      },
+      "processed": true,
+      "expectedBubbles": 4,
+      "detected": [
+        {
+          "bbox": {
+            "x": 60,
+            "y": 105,
+            "width": 380,
+            "height": 170
+          },
+          "sourceText": "早上好！今天天气真好。",
+          "translatedText": "Bonjour ! Il fait un temps magnifique aujourd'hui."
+        },
+        {
+          "bbox": {
+            "x": 510,
+            "y": 220,
+            "width": 180,
+            "height": 280
+          },
+          "sourceText": "是啊，我们去公园吧！",
+          "translatedText": "Ouais, allons au parc !"
+        },
+        {
+          "bbox": {
+            "x": 60,
+            "y": 775,
+            "width": 300,
+            "height": 170
+          },
+          "sourceText": "我还带了便当。",
+          "translatedText": "J'ai aussi emporté un bento."
+        },
+        {
+          "bbox": {
+            "x": 440,
+            "y": 795,
+            "width": 300,
+            "height": 170
+          },
+          "sourceText": "太好了！我饿了。",
+          "translatedText": "Super ! J'ai faim."
+        }
+      ],
+      "usage": {
+        "calls": 2,
+        "inputTokens": 3361,
+        "outputTokens": 930,
+        "costMicroEur": 738
+      },
+      "metrics": {
+        "expected": 4,
+        "detected": 4,
+        "matched": 4,
+        "extra": 0,
+        "ocrExact": 4,
+        "ocrExactRate": 1,
+        "readingOrderCorrect": true
+      }
+    },
+    {
+      "name": "format-comics-en",
+      "format": "comics",
+      "sourceLang": "en",
+      "size": {
+        "width": 800,
+        "height": 1200
+      },
+      "processed": true,
+      "expectedBubbles": 4,
+      "detected": [
+        {
+          "bbox": {
+            "x": 50,
+            "y": 90,
+            "width": 399,
+            "height": 159
+          },
+          "sourceText": "Good morning! Nice weather today.",
+          "translatedText": "Bonjour ! Il fait beau aujourd'hui."
+        },
+        {
+          "bbox": {
+            "x": 61,
+            "y": 521,
+            "width": 297,
+            "height": 157
+          },
+          "sourceText": "Yes, let's go to the park!",
+          "translatedText": "Oui, allons au parc !"
+        },
+        {
+          "bbox": {
+            "x": 441,
+            "y": 521,
+            "width": 297,
+            "height": 157
+          },
+          "sourceText": "I packed a lunch too.",
+          "translatedText": "J'ai aussi préparé un pique-nique."
+        },
+        {
+          "bbox": {
+            "x": 261,
+            "y": 907,
+            "width": 437,
+            "height": 166
+          },
+          "sourceText": "You're the best! Race you there?",
+          "translatedText": "T'es le meilleur ! On fait la course jusqu'là-bas ?"
+        }
+      ],
+      "usage": {
+        "calls": 2,
+        "inputTokens": 3357,
+        "outputTokens": 837,
+        "costMicroEur": 695
+      },
+      "metrics": {
+        "expected": 4,
+        "detected": 4,
+        "matched": 4,
+        "extra": 0,
+        "ocrExact": 4,
+        "ocrExactRate": 1,
+        "readingOrderCorrect": true
+      }
+    }
+  ]
+}
