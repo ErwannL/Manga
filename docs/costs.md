@@ -43,3 +43,32 @@ Même essai (`@manga/memory-trial`, 3 chapitres CC0, 6 pages, 12 appels, un seul
 | claude-haiku-5-5 | 11 648 / 7 261 | 4 420 µ€ (0,0044 €) | oui (3/3) | exact | 2 écarts : Kotetsu tutoie une fois (ch. 1), une réplique de Mio prend le registre de Kotetsu (ch. 2) |
 
 Haiku coûte environ 10 fois moins. La différence de sortie vient de la réflexion adaptative, active par défaut sur Haiku 5.5. La qualité est un peu en retrait sur la cohérence de voix des personnages, qui est notre différenciateur. Résultats bruts : `packages/memory-trial/fixtures/results/memory-trial-haiku.json`. Le modèle par défaut reste Sonnet tant que Fable n'a pas tranché.
+
+## Réduction de l'image avant envoi (carte 268)
+
+Les tokens image représentent le premier poste de coût d'entrée : environ largeur × hauteur / 750, plafonnés côté API
+au-delà d'environ 1568 px de côté long (le fournisseur réduit lui-même, mais on a alors déjà payé l'envoi, le décodage et la latence).
+L'extension réduit donc l'image dans le navigateur (`OffscreenCanvas`, content script) **avant** l'appel :
+
+- côté long <= `maxImageLongSide` (réglage `chrome.storage.local`, défaut **1568**, borné entre 256 et 4096) ; ratio conservé ; jamais d'agrandissement
+  (une image déjà assez petite part avec ses octets d'origine) ;
+- format : le plus léger entre PNG et WebP (qualité 0,9), ou JPEG (0,9) si le navigateur ne sait pas encoder en WebP ;
+- la clé du cache local reste calculée sur les octets d'**origine** (stable quel que soit le réglage) ;
+- les bulles et polygones renvoyés sont relatifs (0..1) : l'overlay et l'éditeur les appliquent tels quels à l'image d'origine ;
+- les dimensions d'origine sont envoyées à l'API (`originalSize`, informatif, journalisé) ;
+- garde-fou API : au-delà de `MAX_IMAGE_LONG_SIDE_PX` (défaut 4096, `.env.example`), `413 IMAGE_TOO_LARGE`, sans quota consommé ni appel IA.
+
+Mesure : `npm run measure:downscale -w @manga/extension` (Chromium Playwright, aucun appel IA ; vrai code de l'extension, pages synthétiques
+CC0 générées par le script : cases, trame de points, bulles). Relevé du 2026-12-09 :
+
+| Page générée | Avant : octets | Avant : tokens (formule brute) | Avant : tokens (plafonnés côté API) | Après : dimensions | Après : octets | Après : tokens | Format | Gain octets |
+|---|---|---|---|---|---|---|---|---|
+| 1600×2400 PNG | 1 025 868 | 5 120 | 2 185 | 1045×1568 | 462 140 | 2 185 | WebP | 55 % |
+| 2400×3600 PNG | 1 843 459 | 11 520 | 2 185 | 1045×1568 | 470 098 | 2 185 | WebP | 74 % |
+| 800×1200 PNG | 216 683 | 1 280 | 1 280 | 800×1200 | 216 683 | 1 280 | PNG (inchangée) | 0 % |
+
+Lecture honnête : face au plafond côté API, le nombre de tokens facturés est le même (2 185) ; le gain réel est sur les **octets** envoyés
+(-55 % à -74 %, donc latence et marge sous la limite de 8 Mo) et sur la **formule brute** si un fournisseur ou un modèle ne réduisait pas
+lui-même (5 120 -> 2 185 tokens, soit -57 % pour une page 1600×2400). En euros d'entrée image seule (taux 0,92) : Sonnet 5.5 (2 $/M)
+9 421 µ€ -> 4 021 µ€ par page en formule brute ; Haiku 5.5 (0,10 $/M) 471 µ€ -> 201 µ€. Le total d'une page (texte, sortie) est dans les tableaux ci-dessus.
+Les tokens image estimés sont une formule, pas une facture : les vrais tokens sont journalisés par le journal des coûts IA.
