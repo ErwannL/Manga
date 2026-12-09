@@ -1,0 +1,217 @@
+{
+  "trial": "memory-trial",
+  "targetLang": "fr",
+  "model": "claude-sonnet-5-5",
+  "pricing": {
+    "inputMicroEurPerMTok": 1840000,
+    "outputMicroEurPerMTok": 9200000,
+    "sourceDate": "2026-12-09"
+  },
+  "maxCostMicroEur": 1000000,
+  "estimate": {
+    "calls": 12,
+    "inputTokens": 13890,
+    "outputTokens": 1860,
+    "costMicroEur": 42670
+  },
+  "totals": {
+    "calls": 12,
+    "inputTokens": 11652,
+    "outputTokens": 2282,
+    "costMicroEur": 42439,
+    "pages": 6
+  },
+  "chapters": [
+    {
+      "chapterId": "chapitre-1",
+      "pages": [
+        {
+          "name": "ch1-p1",
+          "pageIndex": 0,
+          "bubbles": [
+            {
+              "bubbleId": "b1",
+              "source": "小鉄、今日こそ\n月影の刃を見せてくれ！",
+              "translation": "Kotetsu, aujourd'hui, montre-moi enfin la Lame d'Ombre-Lune !"
+            },
+            {
+              "bubbleId": "b2",
+              "source": "よかろう。\n拙者の月影の刃、\nとくと見るで\nござる！",
+              "translation": "Soit. Contemplez donc ma Lame d'Ombre-Lune tout à votre aise, il vous sied de la voir !"
+            },
+            {
+              "bubbleId": "b3",
+              "source": "その刃は村を\n守るための\nものでござる。",
+              "translation": "Cette lame n'existe que pour protéger le village, voyez-vous."
+            }
+          ]
+        },
+        {
+          "name": "ch1-p2",
+          "pageIndex": 1,
+          "bubbles": [
+            {
+              "bubbleId": "b1",
+              "source": "すごい！これが月影の刃なのね。",
+              "translation": "Incroyable ! C'est donc ça, la Lame d'Ombre-Lune !"
+            },
+            {
+              "bubbleId": "b2",
+              "source": "まだ序の口でござるよ。",
+              "translation": "Ce n'est encore qu'un commencement, voyez-vous."
+            },
+            {
+              "bubbleId": "b3",
+              "source": "じゃあ、次の村へ行こう！",
+              "translation": "Alors, allons au prochain village !"
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "calls": 4,
+        "inputTokens": 3927,
+        "outputTokens": 797,
+        "costMicroEur": 14560
+      }
+    },
+    {
+      "chapterId": "chapitre-2",
+      "pages": [
+        {
+          "name": "ch2-p1",
+          "pageIndex": 0,
+          "bubbles": [
+            {
+              "bubbleId": "b1",
+              "source": "森の奥に\n妖が出るでござる。",
+              "translation": "Un démon hante les profondeurs de la forêt, ma foi."
+            },
+            {
+              "bubbleId": "b2",
+              "source": "大丈夫、\n月影の刃があるもの！",
+              "translation": "Ce n'est rien, j'ai la Lame d'Ombre-Lune avec moi !"
+            },
+            {
+              "bubbleId": "b3",
+              "source": "油断は\n禁物でござるぞ。",
+              "translation": "Point de relâchement, je vous le dis."
+            }
+          ]
+        },
+        {
+          "name": "ch2-p2",
+          "pageIndex": 1,
+          "bubbles": [
+            {
+              "bubbleId": "b1",
+              "source": "わあ、\n妖が逃げていく！",
+              "translation": "Oh, le démon prend la fuite !"
+            },
+            {
+              "bubbleId": "b2",
+              "source": "これが\n月影の刃の\n力でござる。",
+              "translation": "Telle est la puissance de la Lame d'Ombre-Lune, ma foi."
+            },
+            {
+              "bubbleId": "b3",
+              "source": "やったね、小鉄！",
+              "translation": "Bravo, Kotetsu !"
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "calls": 4,
+        "inputTokens": 3716,
+        "outputTokens": 724,
+        "costMicroEur": 13500
+      }
+    },
+    {
+      "chapterId": "chapitre-3",
+      "pages": [
+        {
+          "name": "ch3-p1",
+          "pageIndex": 0,
+          "bubbles": [
+            {
+              "bubbleId": "b1",
+              "source": "小鉄、どうして\n刀に名前を\nつけたの？",
+              "translation": "Kotetsu, pourquoi as-tu donné un nom à ton sabre ?"
+            },
+            {
+              "bubbleId": "b2",
+              "source": "月影の刃は\n師匠の形見\nでござる。",
+              "translation": "La Lame d'Ombre-Lune est le legs de mon maître, en vérité."
+            },
+            {
+              "bubbleId": "b3",
+              "source": "そっか。\n大事に\nしなきゃね。",
+              "translation": "Ah, d'accord. Alors il faut en prendre grand soin."
+            }
+          ]
+        },
+        {
+          "name": "ch3-p2",
+          "pageIndex": 1,
+          "bubbles": [
+            {
+              "bubbleId": "b1",
+              "source": "いざ、月影の刃を\n抜くでござる！",
+              "translation": "Allons, je m'en vais dégainer la Lame d'Ombre-Lune !"
+            },
+            {
+              "bubbleId": "b2",
+              "source": "がんばって、小鉄！",
+              "translation": "Courage, Kotetsu !"
+            },
+            {
+              "bubbleId": "b3",
+              "source": "拙者に\nお任せあれ\nでござる。",
+              "translation": "Laissez-moi faire, je m'en charge, en vérité."
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "calls": 4,
+        "inputTokens": 4009,
+        "outputTokens": 761,
+        "costMicroEur": 14379
+      }
+    }
+  ],
+  "skipped": [],
+  "verdict": {
+    "verdict": "oui",
+    "terms": [
+      {
+        "term": "月影の刃",
+        "expected": "Lame d'Ombre-Lune",
+        "chapters": [
+          {
+            "chapterId": "chapitre-1",
+            "occurrences": 3,
+            "conforming": 3,
+            "gaps": []
+          },
+          {
+            "chapterId": "chapitre-2",
+            "occurrences": 2,
+            "conforming": 2,
+            "gaps": []
+          },
+          {
+            "chapterId": "chapitre-3",
+            "occurrences": 2,
+            "conforming": 2,
+            "gaps": []
+          }
+        ],
+        "success": true,
+        "reason": "« Lame d'Ombre-Lune » présent et identique dans les 3 chapitres"
+      }
+    ]
+  }
+}
