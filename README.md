@@ -1,7 +1,7 @@
 # Lumiraw — backend
 
 Backend de Lumiraw, l'outil d'aide à la traduction de mangas : comptes, plans, quotas de pages, journal des coûts IA.
-Monorepo npm workspaces : `packages/shared` (schémas zod et types partagés), `packages/pipeline` (pipeline de traduction) et `apps/api` (Fastify).
+Monorepo npm workspaces : `packages/shared` (schémas zod et types partagés), `packages/client-core` (`@manga/client-core` : code client sans `chrome.*` partagé par l'extension et la PWA mobile), `packages/pipeline` (pipeline de traduction) et `apps/api` (Fastify).
 
 Le nom commercial (**Lumiraw**) vient d'une seule source : `PRODUCT_NAME` dans `packages/shared/src/brand.ts` (site, manifest et pages de l'extension, spec OpenAPI). Les paquets `@manga/*`, le dépôt et les variables d'environnement gardent leur nom.
 
@@ -442,7 +442,7 @@ npm run e2e -w @manga/mobile       # build + Playwright (Pixel 7 et iPhone 14 é
 Points à connaître :
 
 - **CORS** : ajouter l'origine de la PWA (`https://<hôte>`, sans chemin) à `SITE_ORIGINS` de l'API. L'authentification par jeton Bearer ne dépend pas du cookie `sameSite=strict` : la PWA peut être sur un autre domaine que l'API.
-- **Réutilisation** : le client d'API, la réduction avant envoi (côté long <= 1568 px, PNG ou WebP), le calcul de disposition et le rendu de l'overlay (`@manga/lettering` via `renderLayer`) sont importés tels quels de `apps/extension/src` (modules sans dépendance à `chrome.*`). Seuls l'écran, le service worker et la rastérisation (`OffscreenCanvas`) sont propres à la PWA.
+- **Réutilisation** : le client d'API, la réduction avant envoi (côté long <= 1568 px, PNG ou WebP), le calcul de disposition et le rendu de l'overlay (`@manga/lettering` via `renderLayer`) sont importés tels quels de `packages/client-core` (`@manga/client-core`, sans dépendance à `chrome.*`, partagé avec l'extension). Seuls l'écran, le service worker et la rastérisation (`OffscreenCanvas`) sont propres à la PWA.
 - **Service worker** (`sw.js`, généré au build) : ne met en cache que la coquille de l'application (HTML, JS, CSS, polices, icônes, manifeste). Les images choisies restent en mémoire (URL `blob:`), les réponses de l'API ne sont jamais stockées, aucune page n'est hébergée.
 - **Session** : jeton et e-mail dans `sessionStorage` (effacés à la fermeture) ; « Se déconnecter » appelle `POST /auth/logout`.
 - **HEIC** (photos d'iPhone) : converties en JPEG via le décodeur du navigateur avant envoi.

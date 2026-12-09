@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Bubble } from '@manga/shared';
 import { markUntranslated } from '../src/editor/untranslated.js';
-import { UNTRANSLATED_CLASS, UNTRANSLATED_CSS, createBubbleElement } from '../src/overlay-bubble.js';
-import { computeOverlayLayout } from '../src/overlay-layout.js';
+import { UNTRANSLATED_CLASS, UNTRANSLATED_CSS, createBubbleElement } from '@manga/client-core';
+import { computeOverlayLayout } from '@manga/client-core';
 
 const bubbles: Bubble[] = [
   { bbox: { x: 0.1, y: 0.1, w: 0.4, h: 0.2 }, sourceText: 'こんにちは', translatedText: 'Bonjour' },

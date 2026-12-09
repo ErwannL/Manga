@@ -48,6 +48,7 @@ export default defineConfig(({ mode }) => {
       alias: {
         '@manga/shared': fileURLToPath(new URL('../../packages/shared/src/index.ts', import.meta.url)),
         '@manga/lettering': fileURLToPath(new URL('../../packages/lettering/src/index.ts', import.meta.url)),
+        '@manga/client-core': fileURLToPath(new URL('../../packages/client-core/src/index.ts', import.meta.url)),
       },
     },
     build: { target: 'es2022', sourcemap: false },

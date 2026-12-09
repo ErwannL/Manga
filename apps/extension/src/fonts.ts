@@ -1,10 +1,10 @@
 import bangers from '../assets/fonts/bangers-400.woff2';
 import comicBold from '../assets/fonts/comic-neue-700.woff2';
 import comicBoldItalic from '../assets/fonts/comic-neue-700-italic.woff2';
-import { COMIC_FAMILY, DISPLAY_FAMILY } from './font-stacks.js';
+import { COMIC_FAMILY, DISPLAY_FAMILY } from '@manga/client-core';
 
 /** `fontStackFor` vit dans `font-stacks.ts` (module pur, testable sans les woff2) et est réexportée ici. */
-export { fontStackFor } from './font-stacks.js';
+export { fontStackFor } from '@manga/client-core';
 
 /**
  * Polices BD libres (SIL OFL 1.1, voir assets/fonts/OFL-*.txt) embarquées dans le content script :

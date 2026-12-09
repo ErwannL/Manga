@@ -1,5 +1,5 @@
 import { base64ToBlob, blobToBase64 } from './image-capture.js';
-import type { Candidate, Rasterizer } from './downscale.js';
+import type { Candidate, Rasterizer } from '@manga/client-core';
 
 /** Rendu réel : `OffscreenCanvas` (content script comme service worker), sans toucher au DOM de la page. */
 export const canvasRasterizer: Rasterizer = {

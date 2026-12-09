@@ -1,4 +1,4 @@
-import { normalizeApiUrl } from '../../extension/src/api-url.js';
+import { normalizeApiUrl } from '@manga/client-core';
 
 /** Remplacé au build par Vite (`VITE_API_URL`, voir `.env.example`) ; localhost par défaut en développement. */
 const raw: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';

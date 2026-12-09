@@ -1,7 +1,7 @@
 import bangers from '../../extension/assets/fonts/bangers-400.woff2?url';
 import comicBold from '../../extension/assets/fonts/comic-neue-700.woff2?url';
 import comicBoldItalic from '../../extension/assets/fonts/comic-neue-700-italic.woff2?url';
-import { COMIC_FAMILY, DISPLAY_FAMILY } from '../../extension/src/font-stacks.js';
+import { COMIC_FAMILY, DISPLAY_FAMILY } from '@manga/client-core';
 
 let loading: Promise<void> | undefined;
 

@@ -1,6 +1,6 @@
 import { renderShapedPage } from '@manga/lettering';
 import type { ShapedBubbleSpec, ShapedReport, Surface } from '@manga/lettering';
-import { langRenderOptions } from '../lang-render.js';
+import { langRenderOptions } from '@manga/client-core';
 import type { EditDoc } from './state.js';
 
 /** Bulles éditées vers entrées du lettrage en forme (mêmes règles que l'overlay : contour, style, taille imposée). */

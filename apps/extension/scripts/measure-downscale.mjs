@@ -2,7 +2,7 @@
 // Usage : npm run measure:downscale -w @manga/extension   (Chromium de Playwright requis ; aucun appel IA)
 //
 // La page de test est générée ici (cases, bulles, texte, trame de points façon manga) : CC0, créée par le projet, aucun scan.
-// La réduction mesurée est le vrai code de l'extension (`src/downscale.ts` + `src/raster.ts`), exécuté dans Chromium.
+// La réduction mesurée est le vrai code de l'extension (`packages/client-core/src/downscale.ts` + `src/raster.ts`), exécuté dans Chromium.
 /* global window, FileReader, OffscreenCanvas, performance -- le code de page.evaluate s'exécute dans Chromium */
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
@@ -17,7 +17,7 @@ const SIZES = [
 
 const bundle = await build({
   stdin: {
-    contents: "export * from './src/downscale.ts'; export { canvasRasterizer } from './src/raster.ts';",
+    contents: "export * from '@manga/client-core'; export { canvasRasterizer } from './src/raster.ts';",
     resolveDir: root,
     loader: 'ts',
   },

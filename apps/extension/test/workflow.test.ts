@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { HistoryEvent } from '@manga/shared';
-import { ApiClient } from '../src/api-client.js';
+import { ApiClient } from '@manga/client-core';
 import { describeEvent, workflowView } from '../src/editor/workflow-model.js';
 
 const json = (status: number, body: unknown): Response =>

@@ -8,6 +8,7 @@
     "types": ["chrome", "node"],
     "paths": { "@manga/shared": ["../../packages/shared/src/index.ts"],
       "@manga/lettering": ["../../packages/lettering/src/index.ts"],
+      "@manga/client-core": ["../../packages/client-core/src/index.ts"],
       "@manga/pipeline": ["../../packages/pipeline/src/index.ts"],
       "@manga/series-memory": ["../../packages/series-memory/src/index.ts"] }
   },

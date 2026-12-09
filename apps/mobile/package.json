@@ -13,13 +13,12 @@
     "e2e": "npm run build && playwright test"
   },
   "dependencies": {
-    "@manga/shared": "^0.1.0",
-    "zod": "^4.6.7"
+    "@manga/client-core": "^0.1.0",
+    "@manga/shared": "^0.1.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.2",
-    "jsdom": "^31.0.1",
     "vite": "^8.4.2"
   }
 }

@@ -1,6 +1,6 @@
 import { bubbleSchema } from '@manga/shared';
 import { z } from 'zod';
-import { ApiClient, ApiError } from './api-client.js';
+import { ApiClient, ApiError } from '@manga/client-core';
 import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateMessage, TranslateReply } from './messages.js';
 import { getEmail, getSettings, getToken } from './settings.js';
 import { translateWithCache } from './cached-translate.js';
