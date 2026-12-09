@@ -607,6 +607,15 @@ export function createPostgresStore(connectionString: string): Store {
         );
         return rows.map(toWorkPage);
       },
+      async listPagesForUser(userId) {
+        const { rows } = await pool.query<WorkPageRow>(
+          `SELECT * FROM work_pages
+           WHERE created_by = $1 OR series_id IN (SELECT series_id FROM series_owners WHERE user_id = $1)
+           ORDER BY series_id, chapter_id, page_index`,
+          [userId],
+        );
+        return rows.map(toWorkPage);
+      },
       async commit(change) {
         const client = await pool.connect();
         try {

@@ -180,6 +180,12 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
         : undefined,
     ),
   });
+  // Réponses d'API : jamais mises en cache (données personnelles) et jamais « devinées » par le navigateur.
+  app.addHook('onSend', (_request, reply, payload, done) => {
+    if (!reply.hasHeader('cache-control')) void reply.header('Cache-Control', 'no-store');
+    void reply.header('X-Content-Type-Options', 'nosniff');
+    done(null, payload);
+  });
   app.decorateRequest('user', null);
   app.decorateRequest('sessionToken', null);
 

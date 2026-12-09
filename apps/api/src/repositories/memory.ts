@@ -329,6 +329,13 @@ export class MemoryStore implements Store {
           .sort((a, b) => a.pageIndex - b.pageIndex)
           .map(copyPage),
       ),
+    listPagesForUser: (userId) =>
+      Promise.resolve(
+        this.workPages
+          .filter((p) => p.createdBy === userId || this.owners.get(p.seriesId) === userId)
+          .sort((a, b) => a.seriesId.localeCompare(b.seriesId) || a.chapterId.localeCompare(b.chapterId) || a.pageIndex - b.pageIndex)
+          .map(copyPage),
+      ),
     commit: (change) => {
       const existing = this.workPages.find(
         (p) => p.seriesId === change.seriesId && p.chapterId === change.chapterId && p.pageIndex === change.pageIndex,
