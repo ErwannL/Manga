@@ -3,6 +3,7 @@ export * from './api-client.js';
 export * from './api-url.js';
 export * from './batch-queue.js';
 export * from './downscale.js';
+export * from './eco.js';
 export * from './font-stacks.js';
 export * from './i18n/index.js';
 export * from './lang-render.js';

@@ -118,6 +118,7 @@ async function render(): Promise<void> {
   $<HTMLSelectElement>('target-lang').value = settings.targetLang;
   $<HTMLSelectElement>('reading-mode').value = settings.readingMode;
   showLanguageWarning(settings.targetLang);
+  $<HTMLInputElement>('eco-mode').checked = settings.ecoMode;
   const loggedIn = token !== undefined;
   $('login-view').hidden = loggedIn;
   $('main-view').hidden = !loggedIn;
@@ -186,6 +187,10 @@ $<HTMLSelectElement>('reading-mode').addEventListener('change', (ev) => {
   const value = (ev.target as HTMLSelectElement).value;
   const mode = READING_MODES.find((m) => m === value);
   if (mode) void saveSettings({ readingMode: mode });
+});
+
+$<HTMLInputElement>('eco-mode').addEventListener('change', (ev) => {
+  void saveSettings({ ecoMode: (ev.target as HTMLInputElement).checked });
 });
 
 $<HTMLSelectElement>('series').addEventListener('change', (ev) => {

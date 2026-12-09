@@ -17,6 +17,8 @@ export interface Settings {
   readingMode: ReadingMode;
   /** « Langue de l'interface » : `auto` (défaut, suit `navigator.language`), `fr` ou `en`. */
   uiLang: UiLanguagePref;
+  /** « Mode éco (sur l'appareil) » : traduction locale du texte lu, si le navigateur le permet ; désactivé par défaut. */
+  ecoMode: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,13 +29,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * non exposé aux content scripts par défaut).
  */
 export async function getSettings(): Promise<Settings> {
-  const raw = (await chrome.storage.local.get(['apiUrl', 'targetLang', 'seriesId', 'maxImageLongSide', 'readingMode', 'uiLang'])) as {
+  const raw = (await chrome.storage.local.get(['apiUrl', 'targetLang', 'seriesId', 'maxImageLongSide', 'readingMode', 'uiLang', 'ecoMode'])) as {
     apiUrl?: unknown;
     targetLang?: unknown;
     seriesId?: unknown;
     maxImageLongSide?: unknown;
     readingMode?: unknown;
     uiLang?: unknown;
+    ecoMode?: unknown;
   };
   let apiUrl = DEFAULT_API_URL;
   if (typeof raw.apiUrl === 'string') {
@@ -47,7 +50,7 @@ export async function getSettings(): Promise<Settings> {
   const maxImageLongSide = raw.maxImageLongSide === undefined ? DEFAULT_MAX_IMAGE_LONG_SIDE : sanitizeMaxLongSide(raw.maxImageLongSide);
   const readingMode = (READING_MODES as readonly unknown[]).includes(raw.readingMode) ? (raw.readingMode as ReadingMode) : 'auto';
   const uiLang = isUiLanguagePref(raw.uiLang) ? raw.uiLang : 'auto';
-  return { apiUrl, targetLang: isTargetLanguage(raw.targetLang) ? raw.targetLang : DEFAULT_TARGET_LANGUAGE, seriesId, maxImageLongSide, readingMode, uiLang };
+  return { apiUrl, targetLang: isTargetLanguage(raw.targetLang) ? raw.targetLang : DEFAULT_TARGET_LANGUAGE, seriesId, maxImageLongSide, readingMode, uiLang, ecoMode: raw.ecoMode === true };
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {

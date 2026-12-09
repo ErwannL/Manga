@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { StagedPipeline } from '../src/pipeline.js';
 import { FakeBubbleDetector, FakeOcrEngine, FakeTranslator } from '../src/adapters/fake.js';
 import { NoopCleaner, NoopLetterer } from '../src/adapters/noop.js';
@@ -187,5 +187,25 @@ describe('StagedPipeline : annulation', () => {
       pipeline.processPage(makePage(2), { targetLang: 'fr', previousPages: [], signal: controller.signal }),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(detects).toBe(1);
+  });
+});
+
+describe('StagedPipeline : skipTranslation (mode éco)', () => {
+  it('n’appelle pas le traducteur et rend les bulles `untranslated` avec le texte source', async () => {
+    const translate = vi.fn<Translator['translate']>(() => Promise.resolve([]));
+    const pipeline = new StagedPipeline({
+      detector: new FakeBubbleDetector(),
+      ocr: new FakeOcrEngine(),
+      translator: { translate },
+      cleaner: new NoopCleaner(),
+      letterer: new NoopLetterer(),
+    });
+    const result = await pipeline.processPage(makePage(0, { sourceLang: 'ja' }), { targetLang: 'fr', previousPages: [], skipTranslation: true });
+    expect(translate).not.toHaveBeenCalled();
+    expect(result.translations.length).toBeGreaterThan(0);
+    for (const t of result.translations) {
+      expect(t.status).toBe('untranslated');
+      expect(result.ocr.find((o) => o.bubbleId === t.bubbleId)?.text).toBe(t.text);
+    }
   });
 });

@@ -39,6 +39,15 @@ export class ApiError extends Error {
 
 const usageSchema = z.object({ quota: quotaStatusSchema });
 const seriesListSchema = z.object({ series: z.array(z.object({ id: z.string(), name: z.string(), role: seriesRoleSchema })) });
+const glossaryResponseSchema = z.object({
+  glossary: z.array(
+    z.object({
+      sourceTerm: z.string(),
+      translations: z.record(z.string(), z.string()),
+      avoid: z.record(z.string(), z.array(z.string())).optional(),
+    }),
+  ),
+});
 const seriesRoleResponseSchema = z.object({ role: seriesRoleSchema });
 const pageResponseSchema = z.object({ page: workPageSchema });
 const historyResponseSchema = z.object({ history: z.array(historyEventSchema) });
@@ -133,6 +142,16 @@ export class ApiClient {
   async memoryVersion(seriesId: string): Promise<string> {
     const path = `/series/${encodeURIComponent(seriesId)}/memory-version`;
     return (await this.request('GET', path, memoryVersionResponseSchema)).memoryVersion;
+  }
+
+  /** Glossaire de la série pour une langue cible (termes ayant une traduction imposée dans cette langue). */
+  async glossary(seriesId: string, targetLang: string): Promise<Array<{ source: string; target: string; avoid?: string[] }>> {
+    const { glossary } = await this.request('GET', `/series/${encodeURIComponent(seriesId)}/glossary`, glossaryResponseSchema);
+    return glossary.flatMap((g) => {
+      const target = g.translations[targetLang];
+      const avoid = g.avoid?.[targetLang];
+      return target ? [{ source: g.sourceTerm, target, ...(avoid && avoid.length > 0 ? { avoid } : {}) }] : [];
+    });
   }
 
   private pagePath(seriesId: string, chapterId: string, pageIndex: number): string {

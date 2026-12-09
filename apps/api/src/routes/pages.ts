@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SeriesMemoryService } from '@manga/series-memory';
 import type { Lang, Page, PipelineResult, TranslatedPage } from '@manga/pipeline';
-import { MAX_IMAGE_BASE64_LENGTH, NO_SERIES_MEMORY_VERSION, translatePageRequestSchema } from '@manga/shared';
+import { ECO_PAGE_COST_FACTOR, ECO_QUOTA_PAGES, LANGS, MAX_IMAGE_BASE64_LENGTH, NO_SERIES_MEMORY_VERSION, translatePageRequestSchema } from '@manga/shared';
 import type { Bubble, ImageMimeType, SeriesWarningDto, TranslatePageResponse } from '@manga/shared';
 import { AppError } from '../errors.js';
 import { readImageSize } from '../services/image-size.js';
@@ -22,6 +22,7 @@ const SIGNATURES: Record<ImageMimeType, (b: Buffer) => boolean> = {
   'image/webp': (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
 };
 
+const isLang = (l: string): l is (typeof LANGS)[number] => (LANGS as readonly string[]).includes(l);
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
 
 /** Sans fuite d'information : rien du message ou de la pile de l'erreur n'est renvoyé. */
@@ -153,6 +154,9 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         }));
       }
 
+      // Mode éco : la détection et l'OCR restent côté serveur, la traduction est faite sur l'appareil.
+      const eco = !input.translate;
+      if (eco) request.log.info({ ecoQuotaPages: ECO_QUOTA_PAGES, translationCostFactor: ECO_PAGE_COST_FACTOR }, 'eco page (client-side translation)');
       const reservation = await app.services.quota.reserve(user);
       if (!reservation) {
         throw new AppError(402, 'QUOTA_EXCEEDED', 'Quota de pages épuisé : passez à un plan supérieur ou achetez des crédits');
@@ -162,7 +166,8 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       // pour cette œuvre et cette langue). Par défaut elle refuse toujours : le store n'est alors jamais appelé.
       let sharedKey: SharedTranslationKey | undefined;
       try {
-        if (seriesId !== undefined && (await app.sharedCache.policy.isSharingAllowed({ workId: seriesId, targetLang }))) {
+        // Pas de cache partagé en mode éco : il ne contient que des pages traduites par le serveur.
+        if (!eco && seriesId !== undefined && (await app.sharedCache.policy.isSharingAllowed({ workId: seriesId, targetLang }))) {
           sharedKey = {
             imageHash: imageHash(bytes),
             targetLang,
@@ -241,6 +246,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
           previousPages,
           signal: controller.signal,
           ...(readingMode ? { readingMode } : {}),
+          ...(eco ? { skipTranslation: true } : {}),
           ...(chapterId !== undefined ? { chapterId } : {}),
           ...(series ? { series } : {}),
         });
@@ -262,6 +268,24 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       }
 
       const { bubbles, bubbleIds, entries } = toResponseBubbles(result, size);
+      if (eco) {
+        // Journal des coûts : l'étape de traduction n'a coûté aucun appel fournisseur (facteur éco = 0), on le trace.
+        try {
+          await app.services.costs.record({
+            userId: user.id,
+            provider: 'on-device',
+            model: 'translator-api',
+            inputUnits: 0,
+            outputUnits: 0,
+            costMicroEur: 0, // = coût de traduction normal x ECO_PAGE_COST_FACTOR (0)
+          });
+        } catch (err) {
+          request.log.error(err, 'eco cost log failed');
+        }
+      }
+      const langCounts = new Map<string, number>();
+      for (const o of result.ocr) langCounts.set(o.sourceLang, (langCounts.get(o.sourceLang) ?? 0) + 1);
+      const readLang = [...langCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
       if (chapterId !== undefined && entries.length > 0) {
         try {
           await app.store.chapterPages.append(user.id, scope, chapterId, entries, new Date());
@@ -295,6 +319,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         bubbles,
         quota,
         memoryVersion: memVersion,
+        ...(eco ? { translated: false, ...(readLang && isLang(readLang) ? { sourceLang: readLang } : {}) } : {}),
         ...(warnings ? { warnings } : {}),
       };
       return reply.status(200).send(body);

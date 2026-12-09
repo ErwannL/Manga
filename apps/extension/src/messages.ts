@@ -17,6 +17,8 @@ export interface TranslateMessage {
   originalSize?: { width: number; height: number };
   /** Sens de lecture explicite (le service worker lit lui-même le réglage ; ici, la valeur résolue par le content script, ex. `webtoon` pour une bande). */
   readingMode?: ReadingMode;
+  /** Mode éco : le serveur ne traduit pas (`translate: false`) ; le content script traduit sur l'appareil. */
+  eco?: boolean;
   /** Présent quand l'image est une tranche d'une bande verticale. */
   tile?: { index: number; count: number; chapterId: string };
 }
@@ -46,7 +48,13 @@ export type BackgroundMessage = StartSelectionMessage | StartBatchMessage | Tran
 export type ContentMessage = { type: 'start-selection' } | { type: 'translate-all' } | { type: 'translate-image'; srcUrl: string };
 
 export type TranslateReply =
-  | { ok: true; cached: boolean; result: Pick<TranslatePageResponse, 'bubbles' | 'warnings'> }
+  | {
+      ok: true;
+      cached: boolean;
+      result: Pick<TranslatePageResponse, 'bubbles' | 'warnings'>;
+      /** Mode éco : langue lue par l'OCR et termes du glossaire de la série (langue cible) pour la traduction locale. */
+      eco?: { sourceLang: string | undefined; glossary: Array<{ source: string; target: string; avoid?: string[] }> };
+    }
   | { ok: false; code: string; message: string };
 
 export type FetchImageReply =

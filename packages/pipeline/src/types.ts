@@ -116,6 +116,8 @@ export interface ChapterContext {
   series?: SeriesMemory;
   /** Sens de lecture demandé (`auto` ou absent : déduit de la langue et des proportions de la page). */
   readingMode?: ReadingMode;
+  /** Saute l'étape de traduction (mode éco : le client traduit sur l'appareil) : les bulles sont rendues `untranslated`. */
+  skipTranslation?: boolean;
   /** Annule le traitement en cours : propagé à chaque étape puis jusqu'à l'appel fournisseur. */
   signal?: AbortSignal;
 }
