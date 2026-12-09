@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   historyEventSchema,
+  memoryVersionResponseSchema,
   quotaStatusSchema,
   seriesRoleSchema,
   tokenResponseSchema,
@@ -102,6 +103,12 @@ export class ApiClient {
 
   async seriesRole(seriesId: string): Promise<SeriesRole> {
     return (await this.request('GET', `/series/${encodeURIComponent(seriesId)}`, seriesRoleResponseSchema)).role;
+  }
+
+  /** Empreinte légère de la mémoire de série (change dès que le glossaire, un personnage ou une expression change). */
+  async memoryVersion(seriesId: string): Promise<string> {
+    const path = `/series/${encodeURIComponent(seriesId)}/memory-version`;
+    return (await this.request('GET', path, memoryVersionResponseSchema)).memoryVersion;
   }
 
   private pagePath(seriesId: string, chapterId: string, pageIndex: number): string {

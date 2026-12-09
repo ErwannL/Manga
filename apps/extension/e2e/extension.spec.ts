@@ -380,6 +380,78 @@ test.describe.serial('extension MV3', () => {
     await page.close();
   });
 
+  test('mémoire de série : modifier le glossaire invalide le cache local et déclenche un nouvel appel', async () => {
+    const auth = await fetch(`${apiUrl}/auth/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
+    });
+    const { token } = (await auth.json()) as { token: string };
+    const call = (method: string, path: string, body?: unknown): Promise<Response> =>
+      fetch(`${apiUrl}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+    const created = await call('POST', '/series', { name: 'Série e2e', sourceLang: 'ja' });
+    expect(created.status).toBe(201);
+    const seriesId = ((await created.json()) as { series: { id: string } }).series.id;
+
+    // Connexion + choix de la série dans la popup ; cache mémoire de la version réduit à 0 (réglage avancé de test).
+    await sw.evaluate(() => chrome.storage.local.set({ memoryVersionTtlMs: 0 }));
+    const popup = await openPopup();
+    await popup.locator('summary').click();
+    await popup.locator('#api-url').fill(apiUrl);
+    await popup.locator('#settings-form button').click();
+    await popup.locator('#email').fill(EMAIL);
+    await popup.locator('#password').fill(PASSWORD);
+    await popup.locator('#login-form button').click();
+    await expect(popup.locator('#user-email')).toHaveText(EMAIL);
+    await popup.locator('#series').selectOption({ label: 'Série e2e' });
+    await popup.locator('#clear-cache').click();
+    await expect(popup.locator('#message')).toContainText('Cache local vidé');
+    await popup.close();
+
+    const page = await context.newPage();
+    await page.goto(pageUrl);
+    const srcUrl = await page.locator('#manga-page').evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(pageUrl);
+    const translate = async (): Promise<void> => {
+      await sw.evaluate(
+        async ({ tabId: id, srcUrl: url }) => {
+          await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+          await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+        },
+        { tabId, srcUrl },
+      );
+    };
+    const status = page.locator('[data-manga-overlay] .status');
+    const bubbles = page.locator('[data-manga-overlay] .bubble');
+    const before = pipelineCalls;
+
+    await translate();
+    await expect(bubbles).toHaveCount(2);
+    expect(pipelineCalls).toBe(before + 1);
+
+    await translate(); // mémoire inchangée : cache local
+    await expect(status).toContainText('depuis le cache local');
+    expect(pipelineCalls).toBe(before + 1);
+
+    // Un terme est ajouté au glossaire : la version de la mémoire change, le cache est contourné.
+    expect((await call('POST', `/series/${seriesId}/glossary`, { sourceTerm: '霊力', translations: { fr: 'puissance spirituelle' } })).status).toBe(201);
+    await translate();
+    await expect(status).not.toContainText('cache');
+    await expect(bubbles).toHaveCount(2);
+    expect(pipelineCalls).toBe(before + 2);
+
+    await translate(); // nouvelle version désormais en cache
+    await expect(status).toContainText('depuis le cache local');
+    expect(pipelineCalls).toBe(before + 2);
+
+    await sw.evaluate(() => chrome.storage.local.remove(['seriesId', 'memoryVersionTtlMs']));
+    await page.close();
+  });
+
   test('sans connexion, l’overlay affiche un message au lieu d’échouer silencieusement', async () => {
     const popup = await openPopup();
     await popup.locator('#logout').click();

@@ -1,3 +1,4 @@
+import { NO_SERIES_MEMORY_VERSION } from '@manga/shared';
 import type { Bubble, SeriesWarningDto } from '@manga/shared';
 
 /**
@@ -9,13 +10,12 @@ import type { Bubble, SeriesWarningDto } from '@manga/shared';
  */
 
 /**
- * Version de la mémoire de série.
- * L'API n'expose aujourd'hui AUCUNE version de la mémoire (la réponse de `POST /pages/translate` n'en porte pas) et
- * l'extension n'envoie pas encore de `seriesId`. Tant que ce n'est pas le cas, la clé utilise cette constante
- * documentée : incrémentez-la pour invalider tous les caches (changement de pipeline, de prompt, de format).
- * Quand l'API renverra une version (ou que l'extension enverra un `seriesId`), passez-les à `buildCacheKey`.
+ * Repli de la version de mémoire dans la clé : sans série choisie, ou série dont la version est injoignable et
+ * jamais vue. C'est la constante de l'API (`NO_SERIES_MEMORY_VERSION`) ; son suffixe s'incrémente pour invalider
+ * tous les caches (changement de pipeline, de prompt, de format). Avec une série, `buildCacheKey` reçoit la
+ * version renvoyée par l'API (voir `memory-version.ts`).
  */
-export const MEMORY_VERSION_FALLBACK = 'no-series-memory:v1';
+export const MEMORY_VERSION_FALLBACK = NO_SERIES_MEMORY_VERSION;
 
 export const DEFAULT_MAX_ENTRIES = 500;
 export const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;

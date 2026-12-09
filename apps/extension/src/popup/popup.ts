@@ -41,6 +41,20 @@ async function refreshQuota(apiUrl: string, token: string): Promise<void> {
   }
 }
 
+/** Remplit le sélecteur de série (séries accessibles) ; une série devenue inaccessible est désélectionnée. */
+async function refreshSeries(apiUrl: string, token: string, selected: string | undefined): Promise<void> {
+  const select = $<HTMLSelectElement>('series');
+  try {
+    const list = await new ApiClient({ baseUrl: apiUrl, token }).listSeries();
+    select.replaceChildren(new Option('Aucune série', ''));
+    for (const s of list) select.append(new Option(s.name, s.id));
+    if (selected !== undefined && !list.some((s) => s.id === selected)) await saveSettings({ seriesId: undefined });
+    select.value = selected !== undefined && list.some((s) => s.id === selected) ? selected : '';
+  } catch {
+    select.value = selected ?? ''; // API injoignable : on garde le choix enregistré
+  }
+}
+
 async function render(): Promise<void> {
   const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
   $<HTMLInputElement>('api-url').value = settings.apiUrl;
@@ -51,6 +65,7 @@ async function render(): Promise<void> {
   if (loggedIn) {
     $('user-email').textContent = email ?? '';
     await refreshQuota(settings.apiUrl, token);
+    await refreshSeries(settings.apiUrl, token, settings.seriesId);
   }
 }
 
@@ -93,6 +108,11 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', (ev) => {
 $<HTMLSelectElement>('target-lang').addEventListener('change', (ev) => {
   const value = (ev.target as HTMLSelectElement).value;
   void saveSettings({ targetLang: (value === 'en' ? 'en' : 'fr') satisfies TargetLang });
+});
+
+$<HTMLSelectElement>('series').addEventListener('change', (ev) => {
+  const value = (ev.target as HTMLSelectElement).value;
+  void saveSettings({ seriesId: value === '' ? undefined : value });
 });
 
 $('clear-cache').addEventListener('click', () => {

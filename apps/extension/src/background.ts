@@ -4,7 +4,9 @@ import { z } from 'zod';
 import { ApiClient, ApiError } from './api-client.js';
 import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateReply } from './messages.js';
 import { getEmail, getSettings, getToken } from './settings.js';
-import { TranslationCache, base64ToBytes, buildCacheKey } from './translation-cache.js';
+import { translateWithCache } from './cached-translate.js';
+import { MEMORY_VERSION_TTL_MS, MemoryVersionTracker, chromeMemoryVersionStorage } from './memory-version.js';
+import { TranslationCache } from './translation-cache.js';
 
 const MENU_ID = 'manga-translate-image';
 
@@ -30,25 +32,30 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 });
 
 const cache = new TranslationCache();
+const memoryVersions = new MemoryVersionTracker({
+  storage: chromeMemoryVersionStorage(chrome.storage.local),
+  // Réglage avancé (utilisé par les tests e2e) : durée en ms du cache mémoire de la version, entre 0 et 5 min.
+  ttlMs: async () => {
+    const raw = (await chrome.storage.local.get('memoryVersionTtlMs')) as { memoryVersionTtlMs?: unknown };
+    const v = raw.memoryVersionTtlMs;
+    return typeof v === 'number' && Number.isFinite(v) ? Math.min(300_000, Math.max(0, v)) : MEMORY_VERSION_TTL_MS;
+  },
+});
 
 async function translate(image: { mimeType: ImageMimeType; data: string }): Promise<TranslateReply> {
   const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
   if (!token) return { ok: false, code: 'NOT_LOGGED_IN', message: "Connectez-vous depuis la popup de l'extension" };
-  // Le cache ne doit jamais empêcher de traduire : toute erreur IndexedDB est ignorée (appel API normal).
-  const cacheKey = await buildCacheKey({
-    imageBytes: base64ToBytes(image.data),
-    targetLang: settings.targetLang,
-    user: email,
-  }).catch(() => undefined);
-  if (cacheKey) {
-    const hit = await cache.get(cacheKey.key).catch(() => undefined);
-    if (hit) return { ok: true, cached: true, result: hit };
-  }
   try {
-    const client = new ApiClient({ baseUrl: settings.apiUrl, token });
-    const result = await client.translate({ image, targetLang: settings.targetLang });
-    if (cacheKey) await cache.put(cacheKey, { bubbles: result.bubbles, warnings: result.warnings }).catch(() => undefined);
-    return { ok: true, cached: false, result };
+    const out = await translateWithCache({
+      client: new ApiClient({ baseUrl: settings.apiUrl, token }),
+      cache,
+      versions: memoryVersions,
+      image,
+      targetLang: settings.targetLang,
+      user: email,
+      seriesId: settings.seriesId,
+    });
+    return { ok: true, cached: out.cached, result: out.result };
   } catch (e) {
     if (e instanceof ApiError) return { ok: false, code: e.code, message: e.message };
     return { ok: false, code: 'UNKNOWN', message: 'Erreur inattendue' };

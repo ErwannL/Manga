@@ -48,6 +48,7 @@ describe('ApiClient', () => {
         jobId: 'j1',
         source: 'plan',
         quota,
+        memoryVersion: 'no-series-memory:v1',
         bubbles: [{ bbox: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, sourceText: 'a', translatedText: 'b' }],
       }),
     );
@@ -56,6 +57,15 @@ describe('ApiClient', () => {
     expect(res.bubbles[0]?.translatedText).toBe('b');
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(init.body as string)).toMatchObject({ targetLang: 'fr', image: { mimeType: 'image/png' } });
+  });
+
+  it('memoryVersion : GET /series/:id/memory-version', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json(200, { memoryVersion: 'abc123' }));
+    const client = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock });
+    expect(await client.memoryVersion('s 1')).toBe('abc123');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://x.test/series/s%201/memory-version');
+    expect(init.method).toBe('GET');
   });
 
   it('traduit les erreurs HTTP, réseau et les réponses invalides en ApiError', async () => {

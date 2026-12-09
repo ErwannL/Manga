@@ -5,7 +5,11 @@ export type TargetLang = 'fr' | 'en';
 export interface Settings {
   apiUrl: string;
   targetLang: TargetLang;
+  /** Série (mémoire de série) à appliquer aux traductions ; absente = traduction sans mémoire. */
+  seriesId?: string | undefined;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Réglages non sensibles : chrome.storage.local.
@@ -13,7 +17,11 @@ export interface Settings {
  * non exposé aux content scripts par défaut).
  */
 export async function getSettings(): Promise<Settings> {
-  const raw = (await chrome.storage.local.get(['apiUrl', 'targetLang'])) as { apiUrl?: unknown; targetLang?: unknown };
+  const raw = (await chrome.storage.local.get(['apiUrl', 'targetLang', 'seriesId'])) as {
+    apiUrl?: unknown;
+    targetLang?: unknown;
+    seriesId?: unknown;
+  };
   let apiUrl = DEFAULT_API_URL;
   if (typeof raw.apiUrl === 'string') {
     try {
@@ -22,11 +30,17 @@ export async function getSettings(): Promise<Settings> {
       /* valeur corrompue : retour au défaut */
     }
   }
-  return { apiUrl, targetLang: raw.targetLang === 'en' ? 'en' : 'fr' };
+  const seriesId = typeof raw.seriesId === 'string' && UUID.test(raw.seriesId) ? raw.seriesId : undefined;
+  return { apiUrl, targetLang: raw.targetLang === 'en' ? 'en' : 'fr', seriesId };
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {
-  await chrome.storage.local.set(patch);
+  const { seriesId, ...rest } = patch;
+  await chrome.storage.local.set(rest);
+  if ('seriesId' in patch) {
+    if (seriesId) await chrome.storage.local.set({ seriesId });
+    else await chrome.storage.local.remove('seriesId');
+  }
 }
 
 export async function getToken(): Promise<string | undefined> {
