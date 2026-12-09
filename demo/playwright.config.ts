@@ -3,6 +3,7 @@ import { defineConfig } from '@playwright/test';
 const PORT = 4322;
 
 // Config dédiée à la démo : vidéo 1280×720, captures dans demo/output (ignoré par git).
+// La vidéo MP4 unique est assemblée ensuite par `npm run demo:video` (demo/make-video.mjs).
 export default defineConfig({
   testDir: '.',
   testMatch: 'demo.spec.ts',
