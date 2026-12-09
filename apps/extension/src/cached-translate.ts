@@ -1,0 +1,48 @@
+import type { ImageMimeType, TranslatePageRequest, TranslatePageResponse } from '@manga/shared';
+import type { MemoryVersionTracker } from './memory-version.js';
+import { base64ToBytes, buildCacheKey } from './translation-cache.js';
+import type { CachedTranslation, TranslationCache } from './translation-cache.js';
+
+export interface TranslateClient {
+  translate(req: TranslatePageRequest): Promise<TranslatePageResponse>;
+  memoryVersion(seriesId: string): Promise<string>;
+}
+
+export interface CachedTranslateInput {
+  client: TranslateClient;
+  cache: Pick<TranslationCache, 'get' | 'put'>;
+  versions: MemoryVersionTracker;
+  image: { mimeType: ImageMimeType; data: string };
+  targetLang: 'fr' | 'en';
+  user: string | undefined;
+  seriesId: string | undefined;
+}
+
+/**
+ * Cherche dans le cache local (clé = image, langue, compte, série, version de la mémoire), sinon appelle l'API.
+ * La version utilisée pour la recherche vient du suiveur (60 s de cache mémoire, sinon `GET /series/:id/memory-version`,
+ * sinon dernière version connue) ; si la réponse en porte une autre, la traduction est écrite sous la nouvelle clé.
+ * Le cache ne doit jamais empêcher de traduire : toute erreur de cache est ignorée.
+ */
+export async function translateWithCache(
+  i: CachedTranslateInput,
+): Promise<{ cached: true; result: CachedTranslation } | { cached: false; result: TranslatePageResponse }> {
+  const { seriesId } = i;
+  const keyParts = { imageBytes: base64ToBytes(i.image.data), targetLang: i.targetLang, user: i.user, seriesId };
+  const usedVersion = seriesId ? await i.versions.current(seriesId, (id) => i.client.memoryVersion(id)) : undefined;
+  const cacheKey = await buildCacheKey({ ...keyParts, memoryVersion: usedVersion }).catch(() => undefined);
+  if (cacheKey) {
+    const hit = await i.cache.get(cacheKey.key).catch(() => undefined);
+    if (hit) return { cached: true, result: hit };
+  }
+  const result = await i.client.translate({ image: i.image, targetLang: i.targetLang, ...(seriesId ? { seriesId } : {}) });
+  let writeKey = cacheKey;
+  if (seriesId) {
+    await i.versions.observe(seriesId, result.memoryVersion);
+    if (result.memoryVersion !== usedVersion) {
+      writeKey = await buildCacheKey({ ...keyParts, memoryVersion: result.memoryVersion }).catch(() => undefined);
+    }
+  }
+  if (writeKey) await i.cache.put(writeKey, { bubbles: result.bubbles, warnings: result.warnings }).catch(() => undefined);
+  return { cached: false, result };
+}

@@ -196,6 +196,27 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series/{id}/memory-version:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+    get:
+      tags: [Séries]
+      operationId: getSeriesMemoryVersion
+      summary: Empreinte de la mémoire de série
+      description: Change dès qu'un personnage, un terme du glossaire ou une expression change. Lecture seule.
+      responses:
+        '200':
+          description: Empreinte courante
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memoryVersion]
+                properties:
+                  memoryVersion: { type: string, description: SHA-256 hexadécimal }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /v1/series/{id}/characters:
     parameters:
       - $ref: '#/components/parameters/SeriesId'
@@ -608,7 +629,7 @@ components:
         resolution: { type: string, enum: [warned, retranslated, replaced, unresolved] }
     TranslateResponse:
       type: object
-      required: [jobId, source, bubbles, quota]
+      required: [jobId, source, bubbles, quota, memoryVersion]
       properties:
         jobId: { type: string }
         source: { type: string, enum: [plan, credit], description: Origine de la page consommée }
@@ -616,6 +637,11 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Bubble' }
         quota: { $ref: '#/components/schemas/Quota' }
+        memoryVersion:
+          type: string
+          description: >-
+            Empreinte SHA-256 (hex) de la mémoire de série utilisée ; valeur fixe `no-series-memory:v1` sans `seriesId`.
+            Sert de composante de clé aux caches clients.
         warnings:
           type: array
           description: Présent uniquement quand `seriesId` est fourni

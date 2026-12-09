@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SeriesMemoryService } from '@manga/series-memory';
 import type { Lang, Page, PipelineResult, TranslatedPage } from '@manga/pipeline';
-import { MAX_IMAGE_BASE64_LENGTH, translatePageRequestSchema } from '@manga/shared';
+import { MAX_IMAGE_BASE64_LENGTH, NO_SERIES_MEMORY_VERSION, translatePageRequestSchema } from '@manga/shared';
 import type { Bubble, ImageMimeType, SeriesWarningDto, TranslatePageResponse } from '@manga/shared';
 import { AppError } from '../errors.js';
 import { readImageSize } from '../services/image-size.js';
@@ -96,6 +96,9 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
           throw err;
         }
       }
+      // Empreinte de la mémoire telle qu'elle est AVANT la traduction (celle que le pipeline va utiliser).
+      const memVersion =
+        seriesId !== undefined ? await memoryVersion(app.store.seriesMemory, seriesId) : NO_SERIES_MEMORY_VERSION;
       const apiKey = app.appConfig.anthropicApiKey;
       const size = readImageSize(bytes, input.image.mimeType) ?? (apiKey ? undefined : FALLBACK_SIZE);
       if (!size) throw new AppError(400, 'INVALID_IMAGE', "Dimensions de l'image illisibles");
@@ -132,7 +135,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
           sharedKey = {
             imageHash: imageHash(bytes),
             targetLang: input.targetLang,
-            memoryVersion: await memoryVersion(app.store.seriesMemory, seriesId),
+            memoryVersion: memVersion,
             workId: seriesId,
           };
           const hit = await app.sharedCache.store.get(sharedKey);
@@ -142,6 +145,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
               jobId: randomUUID(),
               source: reservation.source,
               bubbles: hit.bubbles,
+              memoryVersion: memVersion,
               quota: await app.services.quota.status(user.id),
             };
             return reply.status(200).send(hitBody);
@@ -255,6 +259,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         source: reservation.source,
         bubbles,
         quota,
+        memoryVersion: memVersion,
         ...(warnings ? { warnings } : {}),
       };
       return reply.status(200).send(body);
