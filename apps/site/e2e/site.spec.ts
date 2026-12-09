@@ -461,3 +461,18 @@ test('404 en anglais sous /en/, 404 français ailleurs avec renvoi vers l’angl
   await page.goto('/n-existe-pas/');
   await expect(page.getByTestId('not-found-en').getByRole('link')).toHaveAttribute('href', '/en/');
 });
+
+for (const [path, lang] of [['/', 'fr'], ['/en/', 'en']] as const) {
+  test(`accueil ${lang} : l’illustration de l’héroïne se charge (naturalWidth > 0), attributs de performance`, async ({ page }) => {
+    await page.goto(path);
+    const img = page.locator('.hero-stage picture.hero-photo img');
+    await expect(img).toBeVisible();
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0);
+    await expect(img).toHaveAttribute('width', '1408');
+    await expect(img).toHaveAttribute('height', '1408');
+    await expect(img).toHaveAttribute('loading', 'eager');
+    await expect(img).toHaveAttribute('fetchpriority', 'high');
+    expect(((await img.getAttribute('alt')) ?? '').length).toBeGreaterThan(30);
+    await expect(page.locator('.hero-stage picture source')).toHaveAttribute('srcset', /heroine-480\.webp 480w.*heroine-1408\.webp 1408w/);
+  });
+}
