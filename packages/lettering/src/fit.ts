@@ -13,6 +13,8 @@ export interface FitInput {
   lineHeight?: number;
   /** Impose une taille (correction manuelle) : pas de recherche. */
   fontSize?: number;
+  /** Langue du texte (BCP-47) : active la césure par mots des écritures sans espaces. */
+  lang?: string;
 }
 
 export interface FitResult {
@@ -34,7 +36,7 @@ export const DEFAULT_LINE_HEIGHT = 1.15;
 
 function layoutAt(input: FitInput, fontSize: number): FitResult {
   const lineHeight = input.lineHeight ?? DEFAULT_LINE_HEIGHT;
-  const lines = wrapText(input.text, input.width, (s) => input.measureText(s, fontSize));
+  const lines = wrapText(input.text, input.width, (s) => input.measureText(s, fontSize), input.lang);
   const lineHeightPx = fontSize * lineHeight;
   const blockHeight = lines.length * lineHeightPx;
   const widest = lines.reduce((m, l) => Math.max(m, input.measureText(l, fontSize)), 0);

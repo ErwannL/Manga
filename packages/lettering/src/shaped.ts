@@ -120,6 +120,7 @@ export function letterShapedBubbles(
     if (!plan || spec.text.trim() === '') return;
     const textStyle = textStyleFor(spec.style);
     surface.useTextStyle?.(textStyle);
+    surface.useTextDirection?.(options.rtl ? 'rtl' : 'ltr');
     const text = applyCase(spec.text, spec.style);
     const fit = fitInShape({
       shape: plan.textShape,
@@ -129,6 +130,7 @@ export function letterShapedBubbles(
       ...(options.maxFont !== undefined ? { maxFont: options.maxFont } : {}),
       ...(options.lineHeight !== undefined ? { lineHeight: options.lineHeight } : {}),
       ...(spec.fontSize ? { fontSize: spec.fontSize } : {}),
+      ...(options.lang ? { lang: options.lang } : {}),
     });
     const color = options.textColor ?? textColorFor(plan.background);
     for (const line of fit.lines) surface.drawText(line.text, line.centerX, line.top, fit.fontSize, color);

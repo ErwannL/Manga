@@ -1,5 +1,6 @@
 import { fitText } from './fit.js';
 import { DEFAULT_LINE_HEIGHT } from './fit.js';
+import { isSpacelessLang, splitWords } from './wrap.js';
 import { chordAt, shapeBounds, shapeCenter } from './shape.js';
 import type { Chord, Shape } from './shape.js';
 
@@ -16,6 +17,8 @@ export interface ShapeFitInput {
   lineHeight?: number;
   /** Impose une taille (correction manuelle) : pas de recherche. */
   fontSize?: number;
+  /** Langue du texte (BCP-47) : césure par mots (thaï, khmer, japonais…) et par graphème. */
+  lang?: string;
 }
 
 export interface PlacedLine {
@@ -49,10 +52,14 @@ interface Token {
  * (« peut-être » → « peut- » / « être »). Les espaces insécables (U+00A0, U+202F) ne coupent pas :
  * « bon ! » et « Quoi ? » restent d'un bloc. Les retours à la ligne du texte source sont des espaces.
  */
-export function tokenize(text: string): Token[] {
+export function tokenize(text: string, lang?: string): Token[] {
   const out: Token[] = [];
   for (const word of text.split(/[ \t\r\n]+/)) {
     if (word === '') continue;
+    if (isSpacelessLang(lang)) {
+      splitWords(word, lang).forEach((part, i) => out.push({ text: part, glue: i > 0 }));
+      continue;
+    }
     word.split(/(?<=[-‐–])(?=[^-‐–])/).forEach((part, i) => out.push({ text: part, glue: i > 0 }));
   }
   return out;
@@ -157,6 +164,7 @@ function fallback(input: ShapeFitInput, lineHeight: number): ShapeFitResult {
     minFont: input.fontSize ?? input.minFont ?? SHAPE_MIN_FONT,
     maxFont: input.fontSize ?? input.minFont ?? SHAPE_MIN_FONT,
     lineHeight,
+    ...(input.lang ? { lang: input.lang } : {}),
   });
   const top = c.y - height / 2 + r.offsetY;
   return {
@@ -180,7 +188,7 @@ function fallback(input: ShapeFitInput, lineHeight: number): ShapeFitResult {
  */
 export function fitInShape(input: ShapeFitInput): ShapeFitResult {
   const lineHeight = input.lineHeight ?? DEFAULT_LINE_HEIGHT;
-  const tokens = tokenize(input.text);
+  const tokens = tokenize(input.text, input.lang);
   if (tokens.length === 0) return { fontSize: input.minFont ?? SHAPE_MIN_FONT, lines: [], lineHeightPx: 0, fits: true };
 
   if (input.fontSize !== undefined && input.fontSize > 0) {
