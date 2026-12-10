@@ -178,3 +178,41 @@ describe('URL de l\'API', () => {
     expect(hostPermissionPattern('https://api.example.com')).toBe('https://api.example.com/*');
   });
 });
+
+describe('ApiClient : mémoire de série (application mobile)', () => {
+  const SID = '3f0f7d0e-3c1a-4a54-9f55-0a2d2f1d9c11';
+
+  it('createSeries : POST /series avec le nom', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json(201, { series: { id: SID, name: 'Ma série' } }));
+    const created = await new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock }).createSeries('Ma série');
+    expect(created).toEqual({ id: SID, name: 'Ma série' });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://x.test/series');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ name: 'Ma série' });
+  });
+
+  it('glossaire : liste, ajout et suppression (204 sans corps)', async () => {
+    const entry = { id: 'e1', sourceTerm: '剣', translations: { fr: 'épée' }, locked: false };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, { glossary: [entry] }))
+      .mockResolvedValueOnce(json(201, { entry }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const client = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock });
+    expect(await client.listGlossaryEntries(SID)).toEqual([entry]);
+    expect((await client.addGlossaryEntry(SID, '剣', { fr: 'épée' })).id).toBe('e1');
+    await expect(client.deleteGlossaryEntry(SID, 'e1')).resolves.toBeUndefined();
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls[1]?.[0]).toBe(`http://x.test/series/${SID}/glossary`);
+    expect(JSON.parse(calls[1]?.[1].body as string)).toEqual({ sourceTerm: '剣', translations: { fr: 'épée' } });
+    expect(calls[2]?.[0]).toBe(`http://x.test/series/${SID}/glossary/e1`);
+    expect(calls[2]?.[1].method).toBe('DELETE');
+  });
+
+  it('personnages : lecture', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json(200, { characters: [{ id: 'c1', sourceName: 'レン', names: { fr: 'Ren' } }] }));
+    const list = await new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock }).listCharacters(SID);
+    expect(list[0]?.names?.['fr']).toBe('Ren');
+  });
+});

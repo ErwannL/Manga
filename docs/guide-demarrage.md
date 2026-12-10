@@ -122,7 +122,7 @@ en échec est remboursée. Une tranche déjà en cache ne coûte rien.
 
 Un prototype d'application web installable (`apps/mobile`) : connexion avec le même compte, choix d'une image dans la galerie ou
 photo, envoi, traduction superposée, mêmes quotas que l'extension. La mention « uniquement des images que vous avez le droit de
-traiter » s'affiche avant l'envoi. Limites du prototype : pas d'export PNG, pas de mémoire de série, pas de choix de la langue
+traiter » s'affiche avant l'envoi. Limites du prototype : pas d'export PNG, pas de choix de la langue
 cible dans l'application (à faire sur le compte), pas de publication sur un store.
 
 **Ouvrir un fichier que vous possédez** : « Ouvrir un fichier (CBZ, PDF, images) », ou glissez-déposez. Ouvrez les fichiers que vous
@@ -131,6 +131,20 @@ seule la page que vous traduisez est envoyée (même quota qu'une image). Limite
 sont pas pris en charge : convertissez-les en CBZ. Le lecteur offre la liste des pages, « Traduire cette page », « Traduire tout »
 (arrêt possible, interrompu si le quota est épuisé) et le sens de lecture (manga, occidental, webtoon). Un sélecteur de langue de l'interface
 (Automatique, Français, English) est disponible.
+
+**Mémoire de série sur mobile** : sous les boutons de choix d'image, et dans le lecteur, le sélecteur « Série (mémoire de série) » liste
+les séries de votre compte ; vous pouvez en créer une par son nom. Le numéro de chapitre est facultatif : les pages d'un même chapitre
+se servent de contexte. La série et le chapitre sont mémorisés **par nom de fichier** sur l'appareil (stockage local, rien d'autre) et
+partent avec chaque traduction, comme dans l'extension : glossaire et personnages sont appliqués. Le panneau « Mémoire de la série »
+affiche le glossaire (dans la langue cible du compte) et les personnages en lecture seule. Si votre rôle le permet (propriétaire ou
+traducteur), vous pouvez ajouter ou supprimer un terme du glossaire depuis le mobile ; les fiches personnages se modifient par l'API
+(pas encore d'écran dédié). Une session expirée ou un quota épuisé s'affichent comme pour une image.
+
+**Webtoon (défilement continu)** : avec le sens de lecture « Webtoon (vertical) », toutes les pages sont empilées dans une seule colonne
+qui défile. Les pages ne sont décodées (ou, pour un PDF, rendues) que lorsqu'elles approchent de l'écran et sont libérées quand elles
+s'éloignent, pour borner la mémoire. La traduction se superpose sur chaque page traduite, « Traduire tout » fonctionne dans ce mode, et
+l'indicateur « Page n sur N » suit le défilement. Espace, PageBas et PageHaut font défiler d'un écran. Les modes manga et occidental
+restent page par page.
 
 ## 9. Vos données
 

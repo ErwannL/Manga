@@ -75,3 +75,22 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Défilement continu (webtoon) : pages empilées sans interstice ; la hauteur d'une page non chargée est estimée (2/3) puis fixée sur ses vraies proportions. */
+.webtoon { margin: 0.75rem 0; }
+.webtoon:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 0 5px var(--dark); }
+.wt-page { position: relative; line-height: 0; aspect-ratio: 2 / 3; background: #e6e6e6; }
+.wt-page .page { border: 0; width: 100%; height: auto; }
+
+/* Série, chapitre et mémoire de série. */
+.series-panel { margin: 0.75rem 0; }
+.series-panel input[type="text"] {
+  font: inherit; min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 2px solid var(--dark); border-radius: 8px; background: #fff; color: var(--fg); min-width: 0;
+}
+.series-panel .inline { display: flex; gap: 0.5rem; }
+.series-panel .inline input { flex: 1; }
+.series-memory { margin: 0.5rem 0; }
+.series-memory summary { min-height: 2.75rem; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.series-memory h3 { font-size: 1rem; margin: 0.75rem 0 0.25rem; }
+.memory-list { list-style: none; margin: 0; padding: 0; }
+.memory-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.25rem 0; border-bottom: 1px solid #767676; line-height: 1.3; }

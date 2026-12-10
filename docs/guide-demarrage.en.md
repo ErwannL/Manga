@@ -117,7 +117,7 @@ cache costs nothing.
 
 A prototype installable web app (`apps/mobile`): sign in with the same account, pick an image from the gallery or take a photo,
 send it, see the overlaid translation, with the same quotas as the extension. The notice "only images you have the right to
-process" shows before sending. Prototype limits: no PNG export, no series memory, no target-language choice in the app (do it on
+process" shows before sending. Prototype limits: no PNG export, no target-language choice in the app (do it on
 the account), no store publication. An interface language selector (Automatic, Français, English) is available.
 
 **Open a file you own**: "Open a file (CBZ, PDF, images)", or drag and drop. Open files you own or have the right to process.
@@ -125,6 +125,19 @@ Formats: CBZ/ZIP, PDF, images (several at once). The file is read on your device
 as an image). Limits: 300 pages and 500 MB per file. CBR/RAR are not supported: convert them to CBZ. The reader offers a page list,
 "Translate this page", "Translate all" (can be stopped, halts when the quota runs out) and the reading direction (manga, western,
 webtoon).
+
+**Series memory on mobile**: below the image buttons, and in the reader, the "Series (series memory)" selector lists your account's
+series; you can create one by name. The chapter number is optional: pages of one chapter provide context to each other. The series and
+chapter are remembered **per file name** on the device (local storage, nothing else) and sent with every translation, as in the
+extension, so the glossary and characters are applied. The "Series memory" panel shows the glossary (in the account's target language)
+and the characters, read-only. If your role allows it (owner or translator) you can add or delete a glossary term from the phone;
+character sheets are edited through the API (no dedicated screen yet). An expired session or an exhausted quota shows up as it does for
+an image.
+
+**Webtoon (continuous scroll)**: with the "Webtoon (vertical)" reading direction, all pages are stacked in one scrolling column. Pages
+are decoded (or, for a PDF, rendered) only when they come near the screen and are released when they move away, which caps memory. The
+translation is overlaid on every translated page, "Translate all" works in this mode, and the "Page n of N" indicator follows the scroll.
+Space, Page Down and Page Up scroll one screen. Manga and western modes stay page by page.
 
 ## 9. Your data
 

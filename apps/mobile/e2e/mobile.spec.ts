@@ -13,7 +13,7 @@ const API = 'http://localhost:3000';
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'authorization, content-type',
-  'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+  'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
 };
 
 const QUOTA = {
@@ -38,7 +38,15 @@ const BUBBLES = [
   bubble(155, 650, 125, 85, 'I will bring lunch too.'),
 ];
 
+const SERIES_ID = '5b0c1d2e-3f40-4a51-8b62-7c8d9e0f1a2b';
+const NEW_SERIES_ID = '6c1d2e3f-4051-4b62-9c73-8d9e0f1a2b3c';
+
 interface Seen {
+  /** Corps de toutes les requêtes /pages/translate, dans l'ordre. */
+  translateBodies: Array<Record<string, unknown>>;
+  createdSeries: string[];
+  glossaryPosts: Array<Record<string, unknown>>;
+  glossaryDeletes: string[];
   translateBody?: Record<string, unknown>;
   translateAuth?: string;
   translateCalls: number;
@@ -47,11 +55,15 @@ interface Seen {
 interface MockOptions {
   loginStatus?: number;
   translateStatus?: number;
+  /** Rôle de l'utilisateur sur la série (défaut : propriétaire). */
+  role?: 'owner' | 'translator' | 'proofreader';
 }
 
 /** Simule l'API (aucun appel réseau réel) : /auth/token, /me/preferences, /pages/translate, /auth/logout. */
 async function mockApi(page: Page, opts: MockOptions = {}): Promise<Seen> {
-  const seen: Seen = { translateCalls: 0 };
+  const seen: Seen = { translateCalls: 0, translateBodies: [], createdSeries: [], glossaryPosts: [], glossaryDeletes: [] };
+  const seriesList: Array<{ id: string; name: string; role: string }> = [{ id: SERIES_ID, name: 'Ma série', role: opts.role ?? 'owner' }];
+  const glossary: Array<{ id: string; sourceTerm: string; translations: Record<string, string> }> = [{ id: 'g1', sourceTerm: '剣', translations: { en: 'blade' } }];
   const json = (route: Route, status: number, body: unknown): Promise<void> =>
     route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   await page.route(`${API}/**`, async (route) => {
@@ -72,10 +84,36 @@ async function mockApi(page: Page, opts: MockOptions = {}): Promise<Seen> {
       seen.translateCalls++;
       seen.translateAuth = req.headers()['authorization'];
       seen.translateBody = req.postDataJSON() as Record<string, unknown>;
+      seen.translateBodies.push(seen.translateBody);
       if (opts.translateStatus && opts.translateStatus !== 200) {
         return json(route, opts.translateStatus, { error: 'QUOTA_EXCEEDED', message: 'Quota de pages épuisé' });
       }
       return json(route, 200, { jobId: 'job-1', source: 'plan', bubbles: BUBBLES, quota: { ...QUOTA, pagesUsed: 4, pagesRemaining: 6 }, memoryVersion: 'none' });
+    }
+    if (path === '/series' && req.method() === 'GET') return json(route, 200, { series: seriesList });
+    if (path === '/series' && req.method() === 'POST') {
+      const { name } = req.postDataJSON() as { name: string };
+      seen.createdSeries.push(name);
+      seriesList.push({ id: NEW_SERIES_ID, name, role: 'owner' });
+      return json(route, 201, { series: { id: NEW_SERIES_ID, name } });
+    }
+    const memory = /^\/series\/([^/]+)\/(glossary|characters)(?:\/([^/]+))?$/.exec(path);
+    if (memory) {
+      const [, , kind, itemId] = memory;
+      if (kind === 'characters') return json(route, 200, { characters: [{ id: 'c1', sourceName: 'レン', names: { en: 'Ren' } }] });
+      if (req.method() === 'GET') return json(route, 200, { glossary });
+      if (req.method() === 'POST') {
+        const body = req.postDataJSON() as { sourceTerm: string; translations: Record<string, string> };
+        seen.glossaryPosts.push(body);
+        const entry = { id: `g${glossary.length + 1}`, ...body };
+        glossary.push(entry);
+        return json(route, 201, { entry });
+      }
+      if (req.method() === 'DELETE' && itemId) {
+        seen.glossaryDeletes.push(itemId);
+        glossary.splice(0, glossary.length, ...glossary.filter((g) => g.id !== itemId));
+        return route.fulfill({ status: 204, headers: CORS });
+      }
     }
     return json(route, 404, { error: 'NOT_FOUND', message: 'inconnu' });
   });
@@ -360,4 +398,150 @@ test('fichier PDF : pages rendues sur canvas (worker pdf.js, CSP respectée)', a
   await page.getByRole('button', { name: 'Page suivante' }).first().click();
   await expect(page.getByTestId('page-indicator')).toHaveText('Page 2 sur 2');
   expect(errors).toEqual([]);
+});
+
+test('webtoon : sens vertical = toutes les pages empilées, indicateur suivi au défilement', async ({ page }) => {
+  await mockApi(page);
+  await login(page);
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p1.png', 'p2.png', 'p3.png']));
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 sur 3');
+  // Mode page par page tant que le sens n'est pas vertical.
+  await expect(page.getByTestId('webtoon')).toBeHidden();
+  await page.getByLabel('Sens de lecture').selectOption('ttb');
+  await expect(page.getByTestId('webtoon')).toBeVisible();
+  await expect(page.locator('.wt-page')).toHaveCount(3);
+  await expect(page.locator('.stage.reader-stage')).toBeHidden();
+
+  // Les 3 pages sont empilées : même colonne, l'une sous l'autre sans chevauchement.
+  const boxes = [];
+  for (let i = 0; i < 3; i++) boxes.push(await page.locator('.wt-page').nth(i).boundingBox());
+  for (let i = 1; i < 3; i++) {
+    const prev = boxes[i - 1];
+    const cur = boxes[i];
+    expect(prev && cur && Math.abs(prev.x - cur.x) < 1 && cur.y >= prev.y + prev.height - 2).toBe(true);
+  }
+
+  // Rendu paresseux : la première page est chargée.
+  await expect(page.locator('.wt-page').first().locator('img')).toHaveAttribute('src', /^blob:/);
+
+  // L'indicateur suit le défilement.
+  await page.locator('.wt-page').nth(1).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 2 sur 3');
+  await page.locator('.wt-page').nth(2).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 3 sur 3');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 sur 3');
+
+  // Espace fait défiler d'un écran (focus hors bouton).
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 100);
+
+  // Retour au sens manga : une page à la fois.
+  await page.getByLabel('Sens de lecture').selectOption('rtl');
+  await expect(page.getByTestId('webtoon')).toBeHidden();
+  await expect(page.locator('img.page').first()).toBeVisible();
+});
+
+test('webtoon : « Traduire tout » superpose la traduction sur chaque page empilée', async ({ page }) => {
+  const seen = await mockApi(page);
+  await login(page);
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p1.png', 'p2.png', 'p3.png']));
+  await page.getByLabel('Sens de lecture').selectOption('ttb');
+  await expect(page.locator('.wt-page')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Traduire tout' }).click();
+  await expect(page.getByRole('status')).toContainText('Terminé : 3 pages traduites');
+  expect(seen.translateCalls).toBe(3);
+  expect(seen.translateBodies.every((b) => b['readingMode'] === 'webtoon')).toBe(true);
+  await expect(page.getByTestId('overlay')).toHaveCount(3);
+  await expect(page.locator('.wt-page').nth(2).getByTestId('overlay')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('.wt-page').first().getByTestId('overlay').locator('.bubble')).toHaveCount(3);
+});
+
+test('webtoon : mémoire bornée, les pages éloignées sont libérées', async ({ page }) => {
+  await mockApi(page);
+  await login(page);
+  const names = Array.from({ length: 12 }, (_, i) => `p${String(i + 1).padStart(2, '0')}.png`);
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(names));
+  await page.getByLabel('Sens de lecture').selectOption('ttb');
+  await expect(page.locator('.wt-page')).toHaveCount(12);
+  await expect(page.locator('.wt-page').first().locator('img')).toHaveAttribute('src', /^blob:/);
+  await page.locator('.wt-page').nth(11).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 12 sur 12');
+  // La première page est loin : son image est libérée (plus de src) ; la dernière est chargée.
+  await expect(page.locator('.wt-page').first().locator('img')).not.toHaveAttribute('src', /.+/);
+  await expect(page.locator('.wt-page').nth(11).locator('img')).toHaveAttribute('src', /^blob:/);
+  expect(await page.locator('.wt-page img[src]').count()).toBeLessThan(12);
+});
+
+test('série : sélecteur, mémoire, création ; la série part avec la traduction (image choisie)', async ({ page }) => {
+  const seen = await mockApi(page);
+  await login(page);
+  await expect(page.getByLabel('Série (mémoire de série)')).toContainText('Ma série');
+  await page.getByLabel('Série (mémoire de série)').selectOption(SERIES_ID);
+
+  // Panneau « Mémoire » : glossaire de la langue cible (en) et personnages en lecture seule.
+  await page.getByText('Mémoire de la série').click();
+  await expect(page.getByTestId('glossary-list')).toContainText('剣 → blade');
+  await expect(page.getByTestId('character-list')).toContainText('レン → Ren');
+  await page.getByLabel('Terme source').fill('魔王');
+  await page.getByLabel('Traduction imposée (en)').fill('Demon King');
+  await page.getByRole('button', { name: 'Ajouter le terme' }).click();
+  await expect(page.getByTestId('glossary-list')).toContainText('魔王 → Demon King');
+  expect(seen.glossaryPosts).toEqual([{ sourceTerm: '魔王', translations: { en: 'Demon King' } }]);
+  await page.getByRole('button', { name: 'Supprimer le terme 魔王' }).click();
+  await expect(page.getByTestId('glossary-list')).not.toContainText('魔王');
+  expect(seen.glossaryDeletes).toEqual(['g2']);
+
+  await page.getByLabel('Numéro de chapitre (facultatif)').fill('12');
+  await page.getByLabel('Numéro de chapitre (facultatif)').blur();
+  await pickAndTranslate(page);
+  expect(seen.translateBody).toMatchObject({ seriesId: SERIES_ID, chapterId: '12' });
+});
+
+test('série : création par nom, choix mémorisé par fichier', async ({ page }) => {
+  const seen = await mockApi(page);
+  await login(page);
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p1.png', 'p2.png']));
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 sur 2');
+  await page.getByLabel('Nouvelle série').fill('Nouvelle saga');
+  await page.getByRole('button', { name: 'Créer la série' }).click();
+  await expect(page.getByLabel('Série (mémoire de série)')).toHaveValue(NEW_SERIES_ID);
+  expect(seen.createdSeries).toEqual(['Nouvelle saga']);
+
+  // Fermer puis rouvrir le même fichier : la série est reprise ; la traduction l'envoie.
+  await page.getByRole('button', { name: 'Fermer le fichier' }).click();
+  await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p1.png', 'p2.png']));
+  await expect(page.getByLabel('Série (mémoire de série)')).toHaveValue(NEW_SERIES_ID);
+  await page.getByRole('button', { name: 'Traduire cette page' }).click();
+  await expect(page.getByTestId('overlay')).toHaveAttribute('data-state', 'ready');
+  expect(seen.translateBody).toMatchObject({ seriesId: NEW_SERIES_ID });
+  expect(seen.translateBody).not.toHaveProperty('chapterId');
+
+  const stored = await page.evaluate(() => localStorage.getItem('manga.mobile.seriesChoice'));
+  expect(JSON.parse(stored ?? '{}')).toHaveProperty(['tome.cbz', 's'], NEW_SERIES_ID);
+});
+
+test('série : rôle relecteur = glossaire en lecture seule', async ({ page }) => {
+  await mockApi(page, { role: 'proofreader' });
+  await login(page);
+  await page.getByLabel('Série (mémoire de série)').selectOption(SERIES_ID);
+  await page.getByText('Mémoire de la série').click();
+  await expect(page.getByTestId('glossary-list')).toContainText('剣 → blade');
+  await expect(page.getByText('Votre rôle sur cette série ne permet pas de modifier le glossaire.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ajouter le terme' })).toHaveCount(0);
+});
+
+test('série : accessibilité du panneau et interface en anglais', async ({ page }) => {
+  await mockApi(page);
+  await login(page);
+  await page.getByLabel('Série (mémoire de série)').selectOption(SERIES_ID);
+  await page.getByText('Mémoire de la série').click();
+  await expect(page.getByTestId('glossary-list')).toBeVisible();
+  const violations = (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations;
+  expect(violations).toEqual([]);
+  await page.getByLabel("Langue de l'interface").selectOption('en');
+  await expect(page.getByLabel('Series (series memory)')).toBeVisible();
+  await expect(page.getByLabel('Chapter number (optional)')).toBeVisible();
 });
