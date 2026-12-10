@@ -66,9 +66,10 @@ test('pages légales accessibles et marquées « À valider juridiquement »', a
   }
 });
 
-test('page de téléchargement : placeholders des boutiques et zip', async ({ page }) => {
+test('page de téléchargement : pas de boutique fantôme, zip expliqué', async ({ page }) => {
   await page.goto('/telechargement/');
-  await expect(page.getByText('Bientôt disponible')).toHaveCount(2);
+  await expect(page.getByText('Bientôt disponible')).toHaveCount(0);
+  await expect(page.getByTestId('why-zip')).toContainText('Pourquoi pas de boutique');
   await expect(page.getByTestId('zip-link')).toHaveAttribute('href', /manga-extension\.zip$/);
 });
 
@@ -354,7 +355,7 @@ test('sélecteur de langue : FR ↔ EN garde la même page, dans les deux sens',
   await page.goto('/telechargement/');
   await page.locator('a[data-lang-switch="en"]').click();
   await expect(page).toHaveURL(/\/en\/download\/$/);
-  await expect(page.getByText('Coming soon')).toHaveCount(2);
+  await expect(page.getByTestId('why-zip')).toContainText('Why no store');
   await page.locator('a[data-lang-switch="fr"]').click();
   await expect(page).toHaveURL(/\/telechargement\/$/);
   for (const [fr, en] of [['/', '/en/'], ['/fonctionnalites/', '/en/features/'], ['/compte/', '/en/account/']] as const) {

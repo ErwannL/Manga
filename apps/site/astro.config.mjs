@@ -9,6 +9,8 @@ export default defineConfig({
   // Aucun script ni style inline généré : permet une CSP stricte (script-src 'self').
   build: { inlineStylesheets: 'never' },
   devToolbar: { enabled: false },
+  // Pages préchargées au survol ou au toucher : la navigation suivante part du cache.
+  prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
   vite: {
     build: { assetsInlineLimit: 0 },
     resolve: {

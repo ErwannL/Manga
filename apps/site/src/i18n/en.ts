@@ -178,9 +178,9 @@ export const en: Record<SiteKey, string> = {
     'Works with Chrome, Brave, Edge and Opera (Manifest V3). It contains no secrets: keys, quotas and billing all stay on our side.',
   'download.stores': 'Extension stores',
   'download.install': 'Install',
-  'download.soon': 'Coming soon',
-  'download.soonNote': 'Store link to come.',
-  'download.manual': 'Manual installation (zip)',
+  'download.manual': 'Install the extension',
+  'download.whyZip':
+    'Why no store? The extension installs straight from this site, without the Chrome Web Store or Edge Add-ons: this is the only official channel, and it will stay that way for now. To update, download the zip again and replace the folder (your settings and account are kept).',
   'download.zip': 'Load the zip',
   'download.step1': 'Download the zip, then unzip it into a folder.',
   'download.step2': 'Open your browser’s extensions page ({examples}…).',

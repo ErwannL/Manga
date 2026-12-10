@@ -175,6 +175,8 @@ header.site nav.main { margin-left: auto; }
 /* Sélecteur de langue : pastille discrète entre la navigation et le bouton d'installation. */
 header.site nav.lang-switch a { border: 2px solid var(--on-night-muted); border-radius: 999px; padding: 0.2rem 0.85rem; font-size: 0.88rem; }
 header.site nav.lang-switch a::after { display: none; }
+header.site nav.lang-switch a { display: inline-flex; align-items: center; gap: 0.45rem; }
+.flag { flex: none; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
 footer.site .legal-note { margin: 0.9rem 0 0; font-size: 0.88rem; }
 header.site .head-cta { margin-left: 0.4rem; }
 /* `header.site` relève la spécificité : `.btn { display: inline-block }` (défini plus bas) l'emporterait sinon sur `.head-cta`. */
@@ -670,3 +672,18 @@ ul.plain li { margin-block: 0.7rem; }
 @media (max-width: 40rem) { .cast-finale { --cast-w: 6.2rem; } }
 @media (max-width: 40rem) { .hero-stage { width: 100%; margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .cast, .cast .cast-inner, .cast img { animation: none !important; transform: none !important; translate: none !important; } }
+
+/* Transitions entre pages (View Transitions entre documents) : fondu enchaîné avec léger glissement du contenu,
+   en-tête fixe. Navigateurs sans prise en charge : navigation normale. Désactivé si l'utilisateur réduit les animations. */
+@view-transition { navigation: auto; }
+header.site { view-transition-name: site-header; }
+main#contenu { view-transition-name: page; }
+::view-transition-old(page) { animation: 180ms cubic-bezier(0.4, 0, 1, 1) both page-out; }
+::view-transition-new(page) { animation: 320ms cubic-bezier(0.2, 0.8, 0.2, 1) 60ms both page-in; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 240ms; }
+@keyframes page-out { to { opacity: 0; transform: translateY(-6px); } }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
