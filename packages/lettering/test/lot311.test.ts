@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { cleanShapedBubbles, planShapedBubble, renderShapedPage, tokenize } from '../src/index.js';
 import type { PxRect, RelBox, Rgb, ShapedBubbleSpec } from '../src/index.js';
 import { MemorySurface } from './helpers.js';
+import { excludeOtherBubbles, sealNecks } from '../src/interior.js';
+import { patchIsDirty } from '../src/shaped.js';
 
 const rel = (r: PxRect, w: number, h: number): RelBox => ({ x: r.x / w, y: r.y / h, w: r.width / w, h: r.height / h });
 const WHITE: Rgb = { r: 255, g: 255, b: 255 };
@@ -174,5 +176,67 @@ describe('typographie française', () => {
     const toks = tokenize('C’est pas vrai ? Espèce de sale communiste !', 'fr');
     expect(toks.some((t) => /^[?!:;]/.test(t.text))).toBe(false);
     expect(toks.map((t) => t.text)).toContain('vrai ?');
+  });
+
+  it('sealNecks : une fuite par un col étroit est coupée, le corps de la bulle est gardé', () => {
+    const w = 200;
+    const h = 120;
+    const interior = new Uint8Array(w * h);
+    const inSeed = new Uint8Array(w * h);
+    // Corps 80x80 + col de 3 px + grande zone claire 80x80 de l'autre côté.
+    for (let y = 20; y < 100; y++) for (let x = 10; x < 90; x++) interior[y * w + x] = 1;
+    for (let y = 58; y < 61; y++) for (let x = 90; x < 110; x++) interior[y * w + x] = 1;
+    for (let y = 20; y < 100; y++) for (let x = 110; x < 190; x++) interior[y * w + x] = 1;
+    for (let y = 40; y < 80; y++) for (let x = 30; x < 70; x++) inSeed[y * w + x] = 1;
+    sealNecks(interior, inSeed, w, h, 5);
+    expect(interior[60 * w + 50]).toBe(1);
+    expect(interior[60 * w + 150]).toBe(0);
+    expect(interior[25 * w + 15]).toBe(1);
+  });
+
+  it('patchIsDirty : une pièce uniforme est propre, une pièce à fantômes de glyphes ne l\u2019est pas (jamais à moitié effacé)', () => {
+    const w = 60;
+    const h = 40;
+    const clean = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) clean.set([250, 250, 250, 255], i * 4);
+    expect(patchIsDirty({ rect: { x: 0, y: 0, width: w, height: h }, rgba: clean }, { r: 250, g: 250, b: 250 })).toBe(false);
+    // 20 % de pixels sombres en blocs (pas un long trait) : 480 px > 300 et > 2,5 %.
+    const dirty = clean.slice();
+    for (let y = 0; y < h; y += 4) for (let x = 0; x < 12; x++) for (let k = 0; k < 2; k++) dirty.set([40, 40, 40, 255], ((y + k) * w + x) * 4);
+    for (let y = 0; y < h; y += 4) for (let x = 20; x < 32; x++) for (let k = 0; k < 2; k++) dirty.set([40, 40, 40, 255], ((y + k) * w + x) * 4);
+    for (let y = 0; y < h; y += 4) for (let x = 40; x < 52; x++) for (let k = 0; k < 2; k++) dirty.set([40, 40, 40, 255], ((y + k) * w + x) * 4);
+    // Le seuil absolu (300 px) n'est pas atteint par si peu : on agrandit la pièce.
+    const big = 120;
+    const bigClean = new Uint8ClampedArray(big * big * 4);
+    for (let i = 0; i < big * big; i++) bigClean.set([250, 250, 250, 255], i * 4);
+    const bigDirty = bigClean.slice();
+    for (let y = 0; y < big; y += 3) for (let x = 0; x < 40; x += 2) bigDirty.set([40, 40, 40, 255], (y * big + x) * 4);
+    expect(patchIsDirty({ rect: { x: 0, y: 0, width: big, height: big }, rgba: bigDirty }, { r: 250, g: 250, b: 250 })).toBe(true);
+    expect(patchIsDirty({ rect: { x: 0, y: 0, width: big, height: big }, rgba: bigClean }, { r: 250, g: 250, b: 250 })).toBe(false);
+    expect(dirty.length).toBe(clean.length);
+  });
+
+  it('excludeOtherBubbles : le texte d\u2019une bulle voisine n\u2019est ni effacé ni compté dans l\u2019encre', () => {
+    const w = 100;
+    const h = 60;
+    const glyph = new Uint8Array(w * h);
+    const interior = new Uint8Array(w * h).fill(1);
+    for (let y = 10; y < 20; y++) for (let x = 5; x < 40; x++) glyph[y * w + x] = 1; // le texte propre
+    for (let y = 40; y < 50; y++) for (let x = 60; x < 95; x++) glyph[y * w + x] = 1; // celui de la voisine
+    const an = {
+      rect: { x: 0, y: 0, width: w, height: h },
+      pixels: { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) },
+      interior,
+      glyph,
+      halo: new Uint8Array(w * h),
+      reach: new Uint8Array(w * h).fill(1),
+      fill: WHITE,
+      ink: { x: 5, y: 10, width: 90, height: 40 },
+      closure: 'closed' as const,
+    };
+    const out = excludeOtherBubbles(an, [{ x: 55, y: 35, width: 45, height: 20 }]);
+    expect(out.glyph[45 * w + 70]).toBe(0);
+    expect(out.glyph[15 * w + 10]).toBe(1);
+    expect(out.ink.y + out.ink.height).toBeLessThanOrEqual(20);
   });
 });

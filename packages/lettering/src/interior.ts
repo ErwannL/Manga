@@ -271,6 +271,9 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   }
   if (!chosen) return undefined;
 
+  // Fuite par un col étroit (contour interrompu, queue) : on coupe les cols plus étroits que ~2 r et on garde le corps de la bulle.
+  sealNecks(chosen.interior, inSeed, w, h, Math.max(4, Math.round(Math.min(input.bbox.width, input.bbox.height) * 0.05)));
+
   // Contour ouvert : l'intérieur n'est que la forme de la boîte du modèle ; les caractères qui en dépassent (bord de ligne, ligne
   // en dessous) sont repris par proximité des glyphes déjà trouvés.
   adoptNearbyInk(px, w, h, chosen.interior, chosen.fill, tol, (i, scale) => insideBox(i, scale), chosen.closure === 'bounded' ? 1.2 : 0.93);
@@ -281,6 +284,7 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   const seedW = { x: input.seed.x - win.x, y: input.seed.y - win.y, width: input.seed.width, height: input.seed.height };
   const refined = refineGlyphs({ pixels: px, interior: chosen.interior, glyph: glyph0, fill: chosen.fill, seed: seedW });
   const glyph = refined.glyph;
+  trimUnsealedGlyphs({ pixels: px, interior: chosen.interior, glyph, fill: chosen.fill }, w, h);
   let gx0 = w;
   let gy0 = h;
   let gx1 = -1;
@@ -299,6 +303,119 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   if (gx1 < 0 || gy1 < 0) return undefined;
   const ink = { x: win.x + gx0, y: win.y + gy0, width: gx1 - gx0 + 1, height: gy1 - gy0 + 1 };
   return { rect: win, pixels: px, interior: chosen.interior, glyph, halo: refined.halo, reach: refined.reach, fill: chosen.fill, ink, closure: chosen.closure };
+}
+
+/**
+ * Retire des glyphes ceux des lignes où l'intérieur n'est pas fermé par un trait sombre. Une bulle dont le contour se confond avec
+ * un bord de case laisse l'intérieur déborder, borné seulement par l'ellipse de la boîte du modèle : les traits du décor qu'il recouvre
+ * ne sont pas du texte. Une ligne est « scellée » quand chaque plage de l'intérieur a un pixel sombre (écart au fond > 90) à ses deux bouts.
+ * On garde la plus grande étendue de lignes scellées (trous ≤ 8 lignes) ; les glyphes au-delà ne sont retirés que s'ils pèsent au plus 40 %.
+ */
+/**
+ * Ouverture morphologique de l'intérieur : le corps de la bulle (le plus gros morceau qui recouvre la graine après érosion de `r`)
+ * est gardé, et ce qui n'y tient que par un col de moins de 2 r px (fuite par une brèche du trait) est retiré. Sans effet quand l'érosion
+ * vide le corps (bandeau très fin) ou ne le recouvre pas à moitié au moins.
+ */
+export function sealNecks(interior: Uint8Array, inSeed: Uint8Array, w: number, h: number, r: number): void {
+  const n = w * h;
+  const eroded = erodeDisk(interior, w, h, r, true);
+  const seen = new Uint8Array(n);
+  let seedCount = 0;
+  for (let i = 0; i < n; i++) if (inSeed[i] && interior[i]) seedCount++;
+  let best: number[] | undefined;
+  let bestOverlap = 0;
+  for (let i = 0; i < n; i++) {
+    if (!eroded[i] || seen[i]) continue;
+    const comp = floodComponent(eroded, w, h, i, seen);
+    let overlap = 0;
+    for (const p of comp.pixels) if (inSeed[p]) overlap++;
+    if (overlap > bestOverlap) {
+      bestOverlap = overlap;
+      best = comp.pixels;
+    }
+  }
+  if (!best || bestOverlap < 0.5 * seedCount) return;
+  const body = new Uint8Array(n);
+  for (const p of best) body[p] = 1;
+  const grown = dilateDisk(body, w, h, r + 2);
+  for (let i = 0; i < n; i++) if (interior[i] && !grown[i]) interior[i] = 0;
+}
+
+const SEAL_MARGIN = 14;
+const SEAL_MIN_LEAK = 25;
+
+/**
+ * Retire des glyphes ceux des lignes où l'intérieur n'est pas fermé par un trait sombre. Une bulle dont le contour se confond avec
+ * un bord de case laisse l'intérieur déborder, borné seulement par l'ellipse de la boîte du modèle : les traits du décor qu'il recouvre
+ * ne sont pas du texte. Une ligne est « scellée » quand chaque plage de l'intérieur a un pixel sombre (écart au fond > 90) à ses deux bouts.
+ * On garde la plus grande étendue de lignes scellées (trous ≤ 8 lignes, marge d'une ligne de texte) ; les lignes de glyphes clairsemées au-delà ne sont retirées
+ * que s'il y a un vrai débordement (≥ SEAL_MIN_LEAK lignes non scellées de ce côté).
+ */
+export function trimUnsealedGlyphs(an: { pixels: Pixels; interior: Uint8Array; glyph: Uint8Array; fill: Rgb }, w: number, h: number): void {
+  const fillY = 0.299 * an.fill.r + 0.587 * an.fill.g + 0.114 * an.fill.b;
+  const dark = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return true;
+    const o = (y * w + x) * 4;
+    return fillY - (0.299 * (an.pixels.data[o] ?? 0) + 0.587 * (an.pixels.data[o + 1] ?? 0) + 0.114 * (an.pixels.data[o + 2] ?? 0)) > 90;
+  };
+  const sealed = new Uint8Array(h);
+  const present = new Uint8Array(h);
+  const mass = new Uint32Array(h);
+  let total = 0;
+  for (let y = 0; y < h; y++) {
+    let ok = true;
+    let x = 0;
+    while (x < w) {
+      if (an.glyph[y * w + x]) { mass[y]!++; total++; }
+      if (!an.interior[y * w + x]) { x++; continue; }
+      present[y] = 1;
+      let e = x;
+      while (e < w && an.interior[y * w + e]) {
+        if (an.glyph[y * w + e]) { mass[y]!++; total++; }
+        e++;
+      }
+      const left = dark(x - 1, y) || dark(x - 2, y) || dark(x - 3, y);
+      const right = dark(e, y) || dark(e + 1, y) || dark(e + 2, y);
+      if (!left || !right) ok = false;
+      x = e;
+    }
+    sealed[y] = present[y] && ok ? 1 : 0;
+  }
+  let best = { a: 0, b: -1, m: 0 };
+  let y = 0;
+  while (y < h) {
+    if (!sealed[y]) { y++; continue; }
+    const start = y;
+    let end = y;
+    let gap = 0;
+    let m = 0;
+    while (y < h && gap <= 8) {
+      if (sealed[y]) { end = y; gap = 0; } else gap++;
+      m += mass[y] ?? 0;
+      y++;
+    }
+    if (m > best.m) best = { a: start, b: end, m };
+  }
+  if (best.b < 0 || total === 0) return;
+  let above = 0;
+  let below = 0;
+  for (let r = 0; r < h; r++) {
+    if (sealed[r] || !present[r]) continue;
+    if (r < best.a) above++;
+    else if (r > best.b) below++;
+  }
+  const lo = above >= SEAL_MIN_LEAK ? best.a - SEAL_MARGIN : -1;
+  const hi = below >= SEAL_MIN_LEAK ? best.b + SEAL_MARGIN : h;
+  // Seules les lignes clairsemées sont retirées : une ligne de texte pèse autant que les lignes de texte de l'étendue scellée.
+  const inside = [];
+  for (let r = best.a; r <= best.b; r++) if ((mass[r] ?? 0) > 0) inside.push(mass[r]!);
+  inside.sort((a, b) => a - b);
+  const median = inside[inside.length >> 1] ?? 0;
+  for (let r = 0; r < h; r++) {
+    if (r >= lo && r <= hi) continue;
+    if ((mass[r] ?? 0) > 0.4 * median) continue;
+    for (let x = 0; x < w; x++) an.glyph[r * w + x] = 0;
+  }
 }
 
 /** Longueur minimale (px) d'une plage sombre continue pour être un trait de cadre (et non le trait d'un glyphe). */
@@ -713,6 +830,8 @@ export interface LocateOptions {
   chars?: number;
   /** Boîtes des AUTRES bulles de la page : l'intérieur retenu ne doit pas être le leur. */
   others?: readonly PxRect[];
+  /** Zones de texte des autres bulles, à retirer de l'analyse (le remplissage ne les sépare pas toujours). */
+  exclude?: readonly PxRect[];
 }
 
 export interface LocatedInterior {
@@ -794,6 +913,51 @@ const overlapArea = (a: PxRect, b: PxRect): number => {
 };
 
 /**
+ * Retire de l'analyse ce qui tombe dans le cœur (70 % centraux) d'une AUTRE bulle : deux bulles qui se touchent ne sont pas séparées par le
+ * remplissage, et le texte de la voisine ne doit pas être effacé (ni lettré) par celle-ci. L'étendue de l'encre est recalculée.
+ */
+export function excludeOtherBubbles(an: InteriorAnalysis, others: readonly PxRect[]): InteriorAnalysis {
+  const { rect } = an;
+  const w = rect.width;
+  const h = rect.height;
+  let changed = false;
+  for (const o of others) {
+    const x0 = Math.max(0, Math.round(o.x - rect.x));
+    const x1 = Math.min(w, Math.round(o.x + o.width - rect.x));
+    const y0 = Math.max(0, Math.round(o.y - rect.y));
+    const y1 = Math.min(h, Math.round(o.y + o.height - rect.y));
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const i = y * w + x;
+        if (an.interior[i] || an.glyph[i] || an.reach[i]) {
+          an.interior[i] = 0;
+          an.glyph[i] = 0;
+          an.halo[i] = 0;
+          an.reach[i] = 0;
+          changed = true;
+        }
+      }
+  }
+  if (!changed) return an;
+  let gx0 = w;
+  let gy0 = h;
+  let gx1 = -1;
+  let gy1 = -1;
+  const rows = new Uint32Array(h);
+  const cols = new Uint32Array(w);
+  for (let i = 0; i < w * h; i++) {
+    if (!an.glyph[i]) continue;
+    const x = i % w;
+    rows[(i - x) / w]!++;
+    cols[x]!++;
+  }
+  for (let y = 0; y < h; y++) if ((rows[y] ?? 0) >= 2) { gy0 = Math.min(gy0, y); gy1 = Math.max(gy1, y); }
+  for (let x = 0; x < w; x++) if ((cols[x] ?? 0) >= 2) { gx0 = Math.min(gx0, x); gx1 = Math.max(gx1, x); }
+  if (gx1 < 0 || gy1 < 0) return an;
+  return { ...an, ink: { x: rect.x + gx0, y: rect.y + gy0, width: gx1 - gx0 + 1, height: gy1 - gy0 + 1 } };
+}
+
+/**
  * Intérieur de la bulle, avec recherche autour de la boîte du modèle quand elle est mal calée. L'analyse à la boîte donnée est gardée
  * si le contour est fermé ; sinon (introuvable, ou contour « ouvert » parce que la fenêtre d'analyse coupait la bulle) on rejoue
  * l'analyse avec la boîte et le point de départ décalés verticalement (± jusqu'à une hauteur de bulle). Un candidat n'est retenu que s'il
@@ -804,6 +968,7 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
   const first = analyzeInterior(surface, input);
   const chars = options.chars ?? 0;
   const others = options.others ?? [];
+  const exclude = options.exclude ?? [];
   const step = Math.max(12, Math.round(input.bbox.height * 0.2));
   /** Écart de logarithme au nombre de caractères attendu, ou undefined si l'analyse n'est pas plausible (pas du texte de cette bulle). */
   const plausible = (an: InteriorAnalysis): number | undefined => {
@@ -820,7 +985,7 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
     }
     return 0;
   };
-  if (first && first.closure === 'closed' && plausible(first) !== undefined) return { analysis: first, input, dy: 0 };
+  if (first && first.closure === 'closed' && plausible(first) !== undefined) return { analysis: excludeOtherBubbles(first, exclude), input, dy: 0 };
   let best: { located: LocatedInterior; score: number } | undefined;
   // À battre : l'analyse à la boîte du modèle (contour ouvert ou implausible), 15 % d'encre de plus au moins.
   const density = (an: InteriorAnalysis): number => Math.min(1, glyphCount(an) / Math.max(1, 0.25 * boxArea(an.ink)));
@@ -844,6 +1009,6 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
     const score = glyphCount(an) * density(an) * (1 - 0.02 * Math.abs(k)) - 40 * p;
     if (score > floor && (!best || score > best.score)) best = { located: { analysis: an, input: shifted, dy }, score };
   }
-  if (best) return best.located;
-  return first ? { analysis: first, input, dy: 0 } : undefined;
+  if (best) return { ...best.located, analysis: excludeOtherBubbles(best.located.analysis, exclude) };
+  return first ? { analysis: excludeOtherBubbles(first, exclude), input, dy: 0 } : undefined;
 }

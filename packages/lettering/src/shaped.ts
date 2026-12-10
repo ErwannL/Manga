@@ -2,7 +2,7 @@ import { luminance, textColorFor } from './background.js';
 import { relToPx } from './geometry.js';
 import { fitInShape } from './fit-shape.js';
 import type { ShapeFitResult } from './fit-shape.js';
-import { glyphFallback, glyphFallbackPatch, interiorPatch, interiorTextShape, locateInterior } from './interior.js';
+import { frameLineMask, glyphFallback, glyphFallbackPatch, interiorPatch, interiorTextShape, locateInterior } from './interior.js';
 import type { PaintPatch } from './interior.js';
 import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
 import type { TextLook } from './look.js';
@@ -11,7 +11,7 @@ import { analyzeOnArt, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect
 import { floodComponent } from './pixelops.js';
 import type { RenderOptions } from './render.js';
 import { insetShape, shapeBounds, shapeFromBubble } from './shape.js';
-import type { Shape } from './shape.js';
+import type { MaskShape, Shape } from './shape.js';
 import type { LetterKind, LetterShape, LetterStyle, LetterVoice, PxRect, RelBox, RelPoint, Rgb, Surface, TextStyle } from './types.js';
 
 /** Une bulle à nettoyer puis lettrer dans sa forme. */
@@ -202,8 +202,52 @@ const emptyPlan = (shape: Shape, kind: LetterKind, look: TextLook, bboxPx: PxRec
 });
 
 
+/** Écart de luminance (0..255) au fond au-delà duquel un pixel de la pièce n'est plus « du fond ». */
+const DIRTY_LUM_GAP = 30;
+const DIRTY_RATIO = 0.025;
+const DIRTY_MIN_PX = 300;
+
+/**
+ * Vrai si la pièce de nettoyage d'une bulle à fond uni n'est pas propre : trop de ses pixels peints restent éloignés de la couleur du
+ * fond (reste de glyphes, trait de cadre mal reconstruit, halo). Une pièce propre est quasi uniforme : moins de 1 % d'écart sur les
+ * bulles saines, plus de 4 % sur celles à moitié effacées.
+ */
+export function patchIsDirty(patch: { rect: PxRect; rgba: Uint8ClampedArray } | undefined, fill: Rgb): boolean {
+  if (!patch) return false;
+  const bg = 0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b;
+  const { width: pw, height: ph } = patch.rect;
+  const offMask = new Uint8Array(pw * ph);
+  let total = 0;
+  for (let i = 0; i < pw * ph; i++) {
+    const o = i * 4;
+    if ((patch.rgba[o + 3] ?? 0) < 128) continue;
+    total++;
+    const l = 0.299 * (patch.rgba[o] ?? 0) + 0.587 * (patch.rgba[o + 1] ?? 0) + 0.114 * (patch.rgba[o + 2] ?? 0);
+    if (Math.abs(l - bg) > DIRTY_LUM_GAP) offMask[i] = 1;
+  }
+  // Un long trait droit (bord de case reconstruit à travers la bulle) n'est pas un reste de texte.
+  const lines = frameLineMask(pw, ph, offMask);
+  let off = 0;
+  for (let i = 0; i < pw * ph; i++) if (offMask[i] && !lines[i]) off++;
+  return off >= DIRTY_MIN_PX && off > DIRTY_RATIO * total;
+}
+
+/** Vrai si la zone de texte contient le texte d'origine d'une ligne : des lignes aussi larges que l'encre sur 0,8 fois sa hauteur. */
+function maskFitsInk(shape: MaskShape, ink: PxRect): boolean {
+  // Seul un texte d'origine sur une ligne est vérifié : un bloc de plusieurs lignes épouse déjà la forme de la bulle.
+  if (ink.width < 2.2 * ink.height) return true;
+  if (shape.height < 0.8 * ink.height) return false;
+  let rowsWide = 0;
+  for (let y = 0; y < shape.height; y++) {
+    let c = 0;
+    for (let x = 0; x < shape.width; x++) c += shape.data[y * shape.width + x] ?? 0;
+    if (c >= 0.9 * ink.width) rowsWide++;
+  }
+  return rowsWide >= 0.8 * ink.height;
+}
+
 /** Zones de nettoyage et de texte d'une bulle, ou undefined si sa bbox est vide. */
-export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, options: RenderOptions = {}, others: readonly PxRect[] = []): ShapedPlan | undefined {
+export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, options: RenderOptions = {}, others: readonly PxRect[] = [], exclude: readonly PxRect[] = []): ShapedPlan | undefined {
   const { width: W, height: H } = surface;
   const bboxPx = relToPx(spec.bbox, W, H);
   if (!bboxPx) return undefined;
@@ -239,11 +283,14 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
     const barrier = kind === 'narration' || shapeHint === 'rect' ? 'rect' : 'ellipse';
     const base = { seed, bbox: bboxPx, barrier, hint: parseHex(spec.fill) } as const;
     // Boîte du modèle parfois décalée (jusqu'à une demi-hauteur) : on cherche le vrai amas de glyphes autour d'elle.
-    const located = locateInterior(surface, base, { chars, others });
+    const located = locateInterior(surface, base, { chars, others, exclude });
     const input = located?.input ?? base;
     const an = located?.analysis;
     if (an) {
       const patch = interiorPatch(an);
+      // Jamais d'effacement à moitié : si la pièce de nettoyage ne rend pas un fond propre (fantômes de glyphes, traits non reconstruits),
+      // on garde l'original et on légende la traduction.
+      if (patchIsDirty(patch, an.fill)) return captionPlan(surface, bubbleShape, an.ink, kind, look, glyphSize(an.ink));
       const textShape = interiorTextShape(an.interior, an.rect);
       const ink = an.ink;
       const fallbackShape = insetShape(bubbleShape, Math.round(Math.min(bboxPx.width, bboxPx.height) * 0.08));
@@ -251,7 +298,8 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       return {
         shape: bubbleShape,
         cleanShape: rectShape(maskRect),
-        textShape: textShape ?? fallbackShape,
+        // Zone de texte trop exiguë (intérieur translucide ou rogné) pour contenir le texte d'origine : le rectangle de l'encre, un peu élargi.
+        textShape: !textShape ? fallbackShape : maskFitsInk(textShape, ink) ? textShape : rectShape(growRect(ink, Math.round(ink.width * 0.04), Math.round(ink.height * 0.1))),
         background: an.fill,
         mode: 'fill',
         textRect: ink,
@@ -493,16 +541,29 @@ function paintPlan(surface: Surface, plan: ShapedPlan): void {
 /** Plans de toutes les bulles (avant tout remplissage) ; chacune connaît les boîtes des autres. */
 function planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: RenderOptions): Array<ShapedPlan | undefined> {
   const boxes = specs.map((s) => (s.partial ? undefined : relToPx(s.bbox, surface.width, surface.height)));
+  // Texte serré des autres bulles, sans marge de bulle : ce qu'une bulle ne doit ni effacer ni lettrer chez sa voisine.
+  const tight = specs.map((s) => {
+    const t = s.partial || !s.textBox ? undefined : relToPx(s.textBox, surface.width, surface.height);
+    return t && t.width >= 3 && t.height >= 3 ? t : undefined;
+  });
   const plans: Array<ShapedPlan | undefined> = [];
   specs.forEach((s, i) => {
     // Les bulles déjà localisées comptent par leur texte réel (la boîte du modèle peut être décalée), les autres par leur boîte.
     const others: PxRect[] = [];
+    const exclude: PxRect[] = [];
     boxes.forEach((b, j) => {
       if (j === i || !b) return;
       const done = plans[j];
-      others.push(done && done.mode === 'fill' ? growRect(done.textRect, Math.round(done.textRect.width * 0.2), Math.round(done.textRect.height * 0.4)) : b);
+      if (done && done.mode === 'fill') {
+        others.push(growRect(done.textRect, Math.round(done.textRect.width * 0.2), Math.round(done.textRect.height * 0.4)));
+        exclude.push(done.textRect);
+      } else {
+        others.push(b);
+        const t = tight[j];
+        if (t) exclude.push(growRect(t, 12, 10));
+      }
     });
-    plans.push(planShapedBubble(surface, s, options, others));
+    plans.push(planShapedBubble(surface, s, options, others, exclude));
   });
   return plans;
 }
