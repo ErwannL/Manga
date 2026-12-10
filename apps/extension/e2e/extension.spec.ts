@@ -633,7 +633,9 @@ test.describe.serial('extension MV3', () => {
     // Les corrections sont conservées localement : on rétablit puis on recharge l'éditeur.
     await editor.locator('#redo').click();
     await expect(text0).toHaveValue('Texte corrigé à la main');
-    await editor.waitForTimeout(500);
+    // L'enregistrement est différé (250 ms) puis asynchrone : on attend l'indicateur « enregistré » (posé après l'écriture dans le stockage),
+    // pas un délai arbitraire, qui échouait quand la machine était chargée.
+    await expect(editor.locator('#save-state')).toHaveAttribute('data-state', 'saved');
     await editor.reload();
     await expect(editor.locator('#t-b0')).toHaveValue('Texte corrigé à la main');
     await expect(editor.locator('#f-b0')).toHaveValue('0');

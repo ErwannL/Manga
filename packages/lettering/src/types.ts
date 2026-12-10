@@ -89,6 +89,9 @@ export interface TextStyle {
   strokeEm?: number;
   /** Couleur du contour. */
   strokeColor?: Rgb;
+  /** Ombre portée douce (flou en fraction de la taille de police) : texte clair sur fond sombre, sans contour dur. */
+  shadowEm?: number;
+  shadowColor?: Rgb;
 }
 
 /** Nature d'une bulle (mêmes valeurs que `BubbleStyle` de l'API). */

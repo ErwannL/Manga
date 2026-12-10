@@ -2,16 +2,16 @@ import { luminance, textColorFor } from './background.js';
 import { relToPx } from './geometry.js';
 import { fitInShape } from './fit-shape.js';
 import type { ShapeFitResult } from './fit-shape.js';
-import { glyphFallback, glyphFallbackPatch, analyzeInterior, interiorPatch, interiorTextShape } from './interior.js';
+import { frameLineMask, glyphFallback, glyphFallbackPatch, interiorPatch, interiorTextShape, locateInterior } from './interior.js';
 import type { PaintPatch } from './interior.js';
 import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
 import type { TextLook } from './look.js';
 import { clampRect, growRect, sampleRing } from './mask.js';
-import { analyzeOnArt, onArtPatch, panelBounds, pickCaptionRect, unrotatedSize } from './onart.js';
+import { analyzeOnArt, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect, unrotatedSize } from './onart.js';
 import { floodComponent } from './pixelops.js';
 import type { RenderOptions } from './render.js';
 import { insetShape, shapeBounds, shapeFromBubble } from './shape.js';
-import type { Shape } from './shape.js';
+import type { MaskShape, Shape } from './shape.js';
 import type { LetterKind, LetterShape, LetterStyle, LetterVoice, PxRect, RelBox, RelPoint, Rgb, Surface, TextStyle } from './types.js';
 
 /** Une bulle à nettoyer puis lettrer dans sa forme. */
@@ -74,7 +74,7 @@ export interface ShapedPlan {
   interior?: 'closed' | 'bounded' | 'glyphs';
   /** Mode `erase` : couleurs et inclinaison du texte d'origine, reprises par la traduction. */
   /** Texte redessiné sur place : couleurs, inclinaison (radians) et épaisseur du contour (fraction de la taille de police). */
-  redraw?: { fill: Rgb; outline?: Rgb; angle: number; strokeEm: number; srcWidth?: number; room?: { x: number; y: number } };
+  redraw?: { fill: Rgb; outline?: Rgb; angle: number; strokeEm: number; srcWidth?: number; room?: { x: number; y: number }; shadow?: boolean };
   /** Texte de rectangle (bandeau) : la taille maximale suit la hauteur de la zone. */
   boxy?: boolean;
   /** Texte sur le dessin : densité de contours autour des glyphes (mesure de « dessin chargé »). */
@@ -127,6 +127,18 @@ export const BUSY_DETAIL = 0.3;
 /** Onomatopée de grande taille (hauteur d'encre en px) : le décor chargé autour pèse moins, on tolère un peu plus de détail avant de renoncer à l'effacer. */
 const LARGE_SFX_PX = 100;
 const LARGE_SFX_BUSY_BONUS = 0.06;
+
+/** Panneau de taille « affiche » (côtés minimal et maximal de la zone de texte, px) : assez grand pour qu'une légende ait un sens. */
+const POSTER_MIN_SIDE = 60;
+const POSTER_MIN_LONG = 120;
+
+/** Raccord (écart au voisin non peint rapporté à l'écart naturel du dessin) au-delà duquel un effacement sur le dessin est jugé abîmé. */
+export const DAMAGED_SEAM_RATIO = 2;
+/** Zone reconstruite bien plus lisse (énergie de gradient / voisinage < ce seuil) que le dessin autour (énergie > `DAMAGED_RING_ENERGY`) : plaque floue ou en blocs. */
+export const DAMAGED_ENERGY_RATIO = 0.4;
+export const DAMAGED_RING_ENERGY = 8;
+/** Surface peinte (px) à partir de laquelle une zone lissée sur un dessin chargé se voit (une petite zone sur du grain ne se voit pas). */
+export const DAMAGED_MIN_AREA = 20000;
 
 /** Taille de police minimale lisible, proportionnelle à la largeur de la page. */
 const legibleMin = (surface: Surface): number => clamp(Math.round(surface.width * 0.012), 9, 14);
@@ -190,8 +202,52 @@ const emptyPlan = (shape: Shape, kind: LetterKind, look: TextLook, bboxPx: PxRec
 });
 
 
+/** Écart de luminance (0..255) au fond au-delà duquel un pixel de la pièce n'est plus « du fond ». */
+const DIRTY_LUM_GAP = 30;
+const DIRTY_RATIO = 0.025;
+const DIRTY_MIN_PX = 300;
+
+/**
+ * Vrai si la pièce de nettoyage d'une bulle à fond uni n'est pas propre : trop de ses pixels peints restent éloignés de la couleur du
+ * fond (reste de glyphes, trait de cadre mal reconstruit, halo). Une pièce propre est quasi uniforme : moins de 1 % d'écart sur les
+ * bulles saines, plus de 4 % sur celles à moitié effacées.
+ */
+export function patchIsDirty(patch: { rect: PxRect; rgba: Uint8ClampedArray } | undefined, fill: Rgb): boolean {
+  if (!patch) return false;
+  const bg = 0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b;
+  const { width: pw, height: ph } = patch.rect;
+  const offMask = new Uint8Array(pw * ph);
+  let total = 0;
+  for (let i = 0; i < pw * ph; i++) {
+    const o = i * 4;
+    if ((patch.rgba[o + 3] ?? 0) < 128) continue;
+    total++;
+    const l = 0.299 * (patch.rgba[o] ?? 0) + 0.587 * (patch.rgba[o + 1] ?? 0) + 0.114 * (patch.rgba[o + 2] ?? 0);
+    if (Math.abs(l - bg) > DIRTY_LUM_GAP) offMask[i] = 1;
+  }
+  // Un long trait droit (bord de case reconstruit à travers la bulle) n'est pas un reste de texte.
+  const lines = frameLineMask(pw, ph, offMask);
+  let off = 0;
+  for (let i = 0; i < pw * ph; i++) if (offMask[i] && !lines[i]) off++;
+  return off >= DIRTY_MIN_PX && off > DIRTY_RATIO * total;
+}
+
+/** Vrai si la zone de texte contient le texte d'origine d'une ligne : des lignes aussi larges que l'encre sur 0,8 fois sa hauteur. */
+function maskFitsInk(shape: MaskShape, ink: PxRect): boolean {
+  // Seul un texte d'origine sur une ligne est vérifié : un bloc de plusieurs lignes épouse déjà la forme de la bulle.
+  if (ink.width < 2.2 * ink.height) return true;
+  if (shape.height < 0.8 * ink.height) return false;
+  let rowsWide = 0;
+  for (let y = 0; y < shape.height; y++) {
+    let c = 0;
+    for (let x = 0; x < shape.width; x++) c += shape.data[y * shape.width + x] ?? 0;
+    if (c >= 0.9 * ink.width) rowsWide++;
+  }
+  return rowsWide >= 0.8 * ink.height;
+}
+
 /** Zones de nettoyage et de texte d'une bulle, ou undefined si sa bbox est vide. */
-export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, options: RenderOptions = {}): ShapedPlan | undefined {
+export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, options: RenderOptions = {}, others: readonly PxRect[] = [], exclude: readonly PxRect[] = []): ShapedPlan | undefined {
   const { width: W, height: H } = surface;
   const bboxPx = relToPx(spec.bbox, W, H);
   if (!bboxPx) return undefined;
@@ -225,10 +281,16 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
 
   if (framed) {
     const barrier = kind === 'narration' || shapeHint === 'rect' ? 'rect' : 'ellipse';
-    const input = { seed, bbox: bboxPx, barrier, hint: parseHex(spec.fill) } as const;
-    const an = analyzeInterior(surface, input);
+    const base = { seed, bbox: bboxPx, barrier, hint: parseHex(spec.fill) } as const;
+    // Boîte du modèle parfois décalée (jusqu'à une demi-hauteur) : on cherche le vrai amas de glyphes autour d'elle.
+    const located = locateInterior(surface, base, { chars, others, exclude });
+    const input = located?.input ?? base;
+    const an = located?.analysis;
     if (an) {
       const patch = interiorPatch(an);
+      // Jamais d'effacement à moitié : si la pièce de nettoyage ne rend pas un fond propre (fantômes de glyphes, traits non reconstruits),
+      // on garde l'original et on légende la traduction.
+      if (patchIsDirty(patch, an.fill)) return captionPlan(surface, bubbleShape, an.ink, kind, look, glyphSize(an.ink));
       const textShape = interiorTextShape(an.interior, an.rect);
       const ink = an.ink;
       const fallbackShape = insetShape(bubbleShape, Math.round(Math.min(bboxPx.width, bboxPx.height) * 0.08));
@@ -236,7 +298,8 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       return {
         shape: bubbleShape,
         cleanShape: rectShape(maskRect),
-        textShape: textShape ?? fallbackShape,
+        // Zone de texte trop exiguë (intérieur translucide ou rogné) pour contenir le texte d'origine : le rectangle de l'encre, un peu élargi.
+        textShape: !textShape ? fallbackShape : maskFitsInk(textShape, ink) ? textShape : rectShape(growRect(ink, Math.round(ink.width * 0.04), Math.round(ink.height * 0.1))),
         background: an.fill,
         mode: 'fill',
         textRect: ink,
@@ -280,20 +343,43 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
   // Texte posé sur le dessin (onomatopée, texte libre, bandeau sans cadre).
   const policy = options.sfxPolicy ?? 'auto';
   const onArtSeed = textPx && textPx.width >= 3 && textPx.height >= 3 ? textPx : bboxPx;
+  // Panneau (étiquette d'objet, affiche, couverture) : ni dialogue ni récitatif, jamais repeint. Texte déjà latin : rien à faire.
+  if (voice === 'sign' && kind !== 'narration') {
+    const mode = options.signText ?? 'skip';
+    const latin = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]*$/u.test(spec.sourceText ?? '');
+    const poster = Math.min(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_SIDE && Math.max(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_LONG;
+    if (latin || (mode === 'skip' && !poster)) return emptyPlan(bubbleShape, kind, look, bboxPx);
+    return captionPlan(surface, bubbleShape, onArtSeed, kind, look, glyphSize(onArtSeed));
+  }
   const an = policy === 'caption' ? undefined : analyzeOnArt(surface, onArtSeed);
-  if (an && (an.smooth || policy === 'erase' || an.detail <= BUSY_DETAIL + (an.ink.height >= LARGE_SFX_PX ? LARGE_SFX_BUSY_BONUS : 0))) {
-    const patch = onArtPatch(an);
+  const calm = an !== undefined && (an.smooth || policy === 'erase' || an.detail <= BUSY_DETAIL + (an.ink.height >= LARGE_SFX_PX ? LARGE_SFX_BUSY_BONUS : 0));
+  // Garde-fou qualité : on mesure la pièce de nettoyage réellement produite ; un raccord visible avec le dessin (plaques, blocs sur un
+  // personnage ou un vêtement) rend l'effacement pire que le texte d'origine : on garde l'original et on écrit une légende au calme.
+  const guarded = calm && policy !== 'erase' ? onArtPatch(an) : undefined;
+  const residual = guarded !== undefined && an !== undefined && !an.smooth ? inpaintResidual(an, guarded) : undefined;
+  const damaged = residual !== undefined && (residual.seamRatio > DAMAGED_SEAM_RATIO || (residual.energyRatio < DAMAGED_ENERGY_RATIO && residual.ringEnergy > DAMAGED_RING_ENERGY && residual.area >= DAMAGED_MIN_AREA));
+  if (an && calm && !damaged) {
+    const patch = guarded ?? onArtPatch(an);
     const maskRect = patchBounds(patch);
+    // Narration claire sur fond sombre : l'analyse prend parfois l'ombre douce (large, la plus « profonde ») pour le remplissage et le
+    // texte clair pour son contour. Hors onomatopée, on rétablit texte clair + ombre douce.
+    let fillColor = an.fillColor;
+    let outlineColor = an.outlineColor;
+    let shadow = false;
+    if (kind !== 'sfx' && outlineColor && luminance(fillColor) < 0.1 && luminance(outlineColor) > 0.6 && luminance(sampleRing(surface, an.ink, 6, 2).median) < 0.25) {
+      [fillColor, outlineColor] = [outlineColor, fillColor];
+      shadow = true;
+    } else if (kind !== 'sfx' && outlineColor && luminance(fillColor) > 0.6 && luminance(outlineColor) < 0.1) shadow = true;
     const angle = Math.abs(an.angle) >= (2 * Math.PI) / 180 ? an.angle : 0;
     const redrawBox = redrawRect(surface, an.ink, angle, an.outlineWidth);
     const textShape = rectShape(redrawBox);
     const upright = unrotatedSize(an.ink, angle);
-    const strokeEm = an.outlineColor ? clamp((2 * an.outlineWidth) / Math.max(8, upright.height), 0.06, 0.3) : 0.12;
+    const strokeEm = outlineColor ? clamp((2 * an.outlineWidth) / Math.max(8, upright.height), 0.06, 0.3) : 0.12;
     return {
       shape: bubbleShape,
       cleanShape: rectShape(maskRect),
       textShape,
-      background: an.fillColor,
+      background: fillColor,
       mode: 'erase',
       textRect: an.ink,
       maskRect,
@@ -302,8 +388,9 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       sourceGlyph: glyphSize(an.ink),
       patch,
       redraw: {
-        fill: an.fillColor,
-        ...(an.outlineColor ? { outline: an.outlineColor } : {}),
+        fill: fillColor,
+        ...(outlineColor ? { outline: outlineColor } : {}),
+        ...(shadow ? { shadow: true } : {}),
         angle,
         strokeEm,
         srcWidth: upright.width,
@@ -451,11 +538,41 @@ function paintPlan(surface: Surface, plan: ShapedPlan): void {
   }
 }
 
+/** Plans de toutes les bulles (avant tout remplissage) ; chacune connaît les boîtes des autres. */
+function planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: RenderOptions): Array<ShapedPlan | undefined> {
+  const boxes = specs.map((s) => (s.partial ? undefined : relToPx(s.bbox, surface.width, surface.height)));
+  // Texte serré des autres bulles, sans marge de bulle : ce qu'une bulle ne doit ni effacer ni lettrer chez sa voisine.
+  const tight = specs.map((s) => {
+    const t = s.partial || !s.textBox ? undefined : relToPx(s.textBox, surface.width, surface.height);
+    return t && t.width >= 3 && t.height >= 3 ? t : undefined;
+  });
+  const plans: Array<ShapedPlan | undefined> = [];
+  specs.forEach((s, i) => {
+    // Les bulles déjà localisées comptent par leur texte réel (la boîte du modèle peut être décalée), les autres par leur boîte.
+    const others: PxRect[] = [];
+    const exclude: PxRect[] = [];
+    boxes.forEach((b, j) => {
+      if (j === i || !b) return;
+      const done = plans[j];
+      if (done && done.mode === 'fill') {
+        others.push(growRect(done.textRect, Math.round(done.textRect.width * 0.2), Math.round(done.textRect.height * 0.4)));
+        exclude.push(done.textRect);
+      } else {
+        others.push(b);
+        const t = tight[j];
+        if (t) exclude.push(growRect(t, 12, 10));
+      }
+    });
+    plans.push(planShapedBubble(surface, s, options, others, exclude));
+  });
+  return plans;
+}
+
 /** Efface le texte d'origine : glyphes dilatés reconstruits à l'intérieur de la bulle (ou sur le fond uni), jamais hors de l'intérieur. */
 export function cleanShapedBubbles(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedPlan[] {
   const specs = dropRedundantSpecs(allSpecs);
   // Tous les échantillons avant tout remplissage, pour que des bulles voisines ne se contaminent pas.
-  const plans = specs.map((s) => planShapedBubble(surface, s, options));
+  const plans = planAll(surface, specs, options);
   const done: ShapedPlan[] = [];
   for (const plan of plans) {
     if (!plan) continue;
@@ -538,8 +655,14 @@ export function letterShapedBubbles(
       textStyle.strokeEm = 0.14;
       textStyle.strokeColor = luminance(fg) > 0.5 ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 };
     } else if (redraw && plan.redraw) {
-      textStyle.strokeEm = plan.redraw.strokeEm;
-      textStyle.strokeColor = plan.redraw.outline ?? (luminance(fg) > 0.5 ? { r: 17, g: 17, b: 17 } : { r: 255, g: 255, b: 255 });
+      if (plan.redraw.shadow) {
+        // Ombre douce du texte d'origine (blanc à ombre sombre) : flou, pas de contour dur.
+        textStyle.shadowEm = 0.3;
+        textStyle.shadowColor = plan.redraw.outline ?? { r: 0, g: 0, b: 0 };
+      } else {
+        textStyle.strokeEm = plan.redraw.strokeEm;
+        textStyle.strokeColor = plan.redraw.outline ?? (luminance(fg) > 0.5 ? { r: 17, g: 17, b: 17 } : { r: 255, g: 255, b: 255 });
+      }
     } else if (look.heavy) {
       textStyle.strokeEm = 0.05;
       textStyle.strokeColor = fg;
@@ -584,6 +707,15 @@ export function letterShapedBubbles(
     let fit = fitWith(minFont);
     // Rien ne tient à la taille lisible : on descend jusqu'à 7 px plutôt que de déborder du contour.
     if (!fit.fits) for (let m = minFont - 1; m >= 7 && !fit.fits; m--) fit = fitWith(m);
+    // Texte redessiné jamais plus large que l'original (une traduction longue ne déborde pas de la place du texte d'origine).
+    if (redraw && plan.redraw?.srcWidth && fit.lines.length > 0) {
+      const widest = fit.lines.reduce((m, l) => Math.max(m, l.width), 0);
+      if (widest > 1.02 * plan.redraw.srcWidth && fit.lines.length === 1) {
+        const capped = Math.max(minFont, Math.floor((fit.fontSize * 1.0 * plan.redraw.srcWidth) / widest));
+        const refit = fitInShape({ shape: plan.textShape, text, measureText: (t, px) => surface.measureText(t, px), minFont: capped, maxFont: capped, lineHeight: 1, ...(options.lang ? { lang: options.lang } : {}) });
+        if (refit.lines.length === 1) fit = refit;
+      }
+    }
     if (redraw && plan.redraw?.srcWidth && plan.redraw.room && fit.fits && fit.lines.length > 0) fit = growRedraw(fit, plan.redraw as Required<Pick<NonNullable<ShapedPlan['redraw']>, 'srcWidth' | 'room' | 'angle'>>, bounds);
     const rotation = redraw && plan.redraw && plan.redraw.angle !== 0 ? { angle: plan.redraw.angle, cx: (bounds.left + bounds.right) / 2, cy: (bounds.top + bounds.bottom) / 2 } : undefined;
     for (const line of fit.lines) surface.drawText(line.text, line.centerX, line.top, fit.fontSize, fg, rotation);
@@ -595,7 +727,7 @@ export function letterShapedBubbles(
 /** Page localisée dans la forme des bulles : nettoyage de toutes les bulles puis lettrage. */
 export function renderShapedPage(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedReport[] {
   const specs = dropRedundantSpecs(allSpecs);
-  const plans = specs.map((s) => planShapedBubble(surface, s, options));
+  const plans = planAll(surface, specs, options);
   for (const plan of plans) if (plan) paintPlan(surface, plan);
   return letterShapedBubbles(surface, specs, options, plans);
 }

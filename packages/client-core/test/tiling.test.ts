@@ -186,6 +186,19 @@ describe('mergeTileBubbles : fusion et déduplication dans la zone de recouvreme
     expect(merged[0]?.bbox.h).toBeCloseTo(90 / 6000, 6);
   });
 
+  it('deux vues entières à même texte : celle qui est la plus éloignée du bord de sa tranche l’emporte', () => {
+    // Bulle à y = 1000..1090 : à 1000 - 813 = 187 px du haut de la tranche 1 (donc 17 % de sa hauteur) mais à 1000 px du haut de la
+    // tranche 0 et 30 px de son bord bas (1120) : la tranche 1 est mieux placée.
+    const near = rel(t0, 1000, 90);
+    const far = rel(t1, 1000, 90);
+    const merged = mergeTileBubbles(6000, [
+      { tile: t0, bubbles: [bubble(0.2, near.y, 0.5, near.h, '응, 공원에 가자!', 'Vue tranche 0')] },
+      { tile: t1, bubbles: [bubble(0.2, far.y, 0.5, far.h, '응, 공원에 가자!', 'Vue tranche 1')] },
+    ]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.translatedText).toBe('Vue tranche 1');
+  });
+
   it('bulle coupée par le bord bas de la tranche i : on garde la version entière de la tranche i+1', () => {
     // Bulle réelle 1060..1200 ; la tranche 0 s'arrête à 1120 (coupée, texte partiel), la tranche 1 la voit entière.
     const cut = rel(t0, 1060, 60);

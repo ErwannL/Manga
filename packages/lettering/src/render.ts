@@ -22,6 +22,12 @@ export interface RenderOptions {
    * l'original ; `erase` l'efface toujours (reconstruction depuis les pixels voisins).
    */
   sfxPolicy?: 'auto' | 'caption' | 'erase';
+  /**
+   * Texte de panneau (voix `sign` : étiquette d'objet, affiche, couverture) : jamais effacé ni repeint. `skip` (défaut) : l'original reste
+   * tel quel, sans légende, sauf les affiches de taille lisible qui reçoivent une légende ; `caption` : tout panneau écrit dans une
+   * langue non latine reçoit une légende au calme.
+   */
+  signText?: 'skip' | 'caption';
   /** Écriture de droite à gauche (arabe, hébreu, persan, ourdou) : direction `rtl` sur la surface. */
   rtl?: boolean;
 }
