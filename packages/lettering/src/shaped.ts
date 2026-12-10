@@ -6,7 +6,7 @@ import { glyphFallback, glyphFallbackPatch, analyzeInterior, interiorPatch, inte
 import type { PaintPatch } from './interior.js';
 import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
 import type { TextLook } from './look.js';
-import { clampRect, growRect, sampleRing } from './mask.js';
+import { clampRect, growRect, intersectRect, sampleRing } from './mask.js';
 import { analyzeOnArt, onArtPatch, pickCaptionRect } from './onart.js';
 import { floodComponent } from './pixelops.js';
 import type { RenderOptions } from './render.js';
@@ -196,7 +196,14 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
   if (spec.partial) return emptyPlan(bubbleShape, kind, look, bboxPx);
 
   const chars = [...(spec.sourceText ?? '').replace(/\s+/g, '')].length;
-  const glyphSize = (ext: PxRect): number => (chars > 0 ? Math.sqrt((ext.width * ext.height) / (chars * 1.25)) : 0);
+  // Taille d'un caractère d'origine : estimation par la surface (caractères carrés), corrigée par la hauteur d'une ligne (un texte
+  // latin proportionnel est plus étroit que large-carré : la surface la sous-estime).
+  const glyphSize = (ext: PxRect): number => {
+    if (chars <= 0) return 0;
+    const byArea = Math.sqrt((ext.width * ext.height) / (chars * 1.25));
+    const lines = Math.max(1, Math.round(ext.height / (1.3 * byArea)));
+    return Math.max(byArea, ext.height / lines / 1.05);
+  };
   // Point de départ de la recherche des glyphes : boîte serrée du modèle ; sinon le cœur de la bulle (les pixels font le reste).
   const core = clampRect({ x: bboxPx.x + bboxPx.width * 0.15, y: bboxPx.y + bboxPx.height * 0.15, width: bboxPx.width * 0.7, height: bboxPx.height * 0.7 }, W, H) ?? bboxPx;
   const seed = textPx && textPx.width >= 3 && textPx.height >= 3 ? textPx : framed ? core : bboxPx;
@@ -263,7 +270,9 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
     const patch = onArtPatch(an);
     const maskRect = patchBounds(patch);
     // Zone du texte redessiné : l'encombrement du texte d'origine (à peine élargi), pour ne pas déborder sur le dessin.
-    const area = clampRect(growRect(an.ink, Math.round(an.ink.width * 0.03), Math.round(an.ink.height * 0.05)), W, H) ?? an.rect;
+    // La région analysée est un fond uni ou doux : le texte français, souvent plus long, peut déborder un peu l'encombrement d'origine.
+    const roomy = intersectRect(growRect(an.ink, Math.round(an.ink.width * 0.12), Math.round(an.ink.height * 0.12)), an.rect);
+    const area = clampRect(roomy ?? growRect(an.ink, Math.round(an.ink.width * 0.03), Math.round(an.ink.height * 0.05)), W, H) ?? an.rect;
     const textShape = rectShape(area);
     return {
       shape: bubbleShape,
@@ -277,7 +286,7 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       look,
       sourceGlyph: glyphSize(an.ink),
       patch,
-      redraw: { fill: an.fillColor, ...(an.outlineColor ? { outline: an.outlineColor } : {}), angle: Math.abs(an.angle) >= 0.14 ? an.angle : 0 },
+      redraw: { fill: an.fillColor, ...(an.outlineColor ? { outline: an.outlineColor } : {}), angle: Math.abs(an.angle) >= (2 * Math.PI) / 180 ? an.angle : 0 },
       boxy: true,
     };
   }
@@ -398,7 +407,7 @@ export function letterShapedBubbles(
     else {
       maxFont = Math.max(minFont, Math.round((boxy ? 0.85 : 0.3) * height * look.sizeFactor));
       // Petite bulle : la traduction peut être lettrée à peu près à la taille d'origine (si elle y tient).
-      if (plan.sourceGlyph > 0) maxFont = Math.max(maxFont, Math.round(plan.sourceGlyph * 1.25 * look.sizeFactor));
+      if (plan.sourceGlyph > 0) maxFont = Math.max(maxFont, Math.round(plan.sourceGlyph * 1.5 * look.sizeFactor));
       // Texte sans bulle : jamais beaucoup plus gros que le texte d'origine.
       if (plan.kind !== 'bubble' || plan.textShape.kind === 'rect') {
         let cap = Math.round(plan.textRect.height * 1.25 * Math.min(look.sizeFactor, 1.15));
