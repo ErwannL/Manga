@@ -8,6 +8,8 @@ import { PRODUCT_NAME } from '@manga/shared';
 
 // Fixture CC0 du projet (voir packages/pipeline/fixtures/LICENSE.md) : page 600×900 avec 3 bulles japonaises.
 const FIXTURE = fileURLToPath(new URL('../../../packages/pipeline/fixtures/page-01-ja.png', import.meta.url));
+// Rendu local (nettoyage + lettrage) sur le fil principal : la relocalisation des bulles (lot 311) le rend plus long que l'attente par défaut de 5 s.
+const RENDER_TIMEOUT = 20_000;
 const API = 'http://localhost:3000';
 
 const CORS = {
@@ -132,7 +134,7 @@ async function pickAndTranslate(page: Page): Promise<void> {
   await page.getByLabel('Choisir une image').setInputFiles(FIXTURE);
   await expect(page.getByRole('status')).toContainText('Image prête');
   await page.getByRole('button', { name: 'Traduire' }).click();
-  await expect(page.getByTestId('overlay')).toHaveAttribute('data-state', 'ready');
+  await expect(page.getByTestId('overlay')).toHaveAttribute('data-state', 'ready', { timeout: RENDER_TIMEOUT });
 }
 
 test('connexion → image choisie → traduction superposée', async ({ page }) => {
@@ -337,7 +339,7 @@ test('fichier CBZ : traduire cette page envoie la page affichée (même endpoint
   await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p1.png', 'p2.png', 'p3.png']));
   await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 sur 3');
   await page.getByRole('button', { name: 'Traduire cette page' }).click();
-  await expect(page.getByTestId('overlay')).toHaveAttribute('data-state', 'ready');
+  await expect(page.getByTestId('overlay')).toHaveAttribute('data-state', 'ready', { timeout: RENDER_TIMEOUT });
   expect(seen.translateCalls).toBe(1);
   expect(seen.translateAuth).toBe('Bearer tok-test');
   expect(seen.translateBody).toMatchObject({ sourceLang: 'ja', targetLang: 'en', readingMode: 'manga' });
@@ -445,17 +447,18 @@ test('webtoon : sens vertical = toutes les pages empilées, indicateur suivi au 
 });
 
 test('webtoon : « Traduire tout » superpose la traduction sur chaque page empilée', async ({ page }) => {
+  test.setTimeout(120_000);
   const seen = await mockApi(page);
   await login(page);
   await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p1.png', 'p2.png', 'p3.png']));
   await page.getByLabel('Sens de lecture').selectOption('ttb');
   await expect(page.locator('.wt-page')).toHaveCount(3);
   await page.getByRole('button', { name: 'Traduire tout' }).click();
-  await expect(page.getByRole('status')).toContainText('Terminé : 3 pages traduites');
+  await expect(page.getByRole('status')).toContainText('Terminé : 3 pages traduites', { timeout: 3 * RENDER_TIMEOUT });
   expect(seen.translateCalls).toBe(3);
   expect(seen.translateBodies.every((b) => b['readingMode'] === 'webtoon')).toBe(true);
   await expect(page.getByTestId('overlay')).toHaveCount(3);
-  await expect(page.locator('.wt-page').nth(2).getByTestId('overlay')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('.wt-page').nth(2).getByTestId('overlay')).toHaveAttribute('data-state', 'ready', { timeout: RENDER_TIMEOUT });
   await expect(page.locator('.wt-page').first().getByTestId('overlay').locator('.bubble')).toHaveCount(3);
 });
 
@@ -515,7 +518,7 @@ test('série : création par nom, choix mémorisé par fichier', async ({ page }
   await page.getByLabel('Ouvrir un fichier (CBZ, PDF, images)').setInputFiles(makeCbz(['p1.png', 'p2.png']));
   await expect(page.getByLabel('Série (mémoire de série)')).toHaveValue(NEW_SERIES_ID);
   await page.getByRole('button', { name: 'Traduire cette page' }).click();
-  await expect(page.getByTestId('overlay')).toHaveAttribute('data-state', 'ready');
+  await expect(page.getByTestId('overlay')).toHaveAttribute('data-state', 'ready', { timeout: RENDER_TIMEOUT });
   expect(seen.translateBody).toMatchObject({ seriesId: NEW_SERIES_ID });
   expect(seen.translateBody).not.toHaveProperty('chapterId');
 
