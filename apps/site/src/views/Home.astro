@@ -10,6 +10,7 @@ import type { TargetLanguageInfo } from '@manga/shared';
 import { GLOSSARY, SEQUENCE, VOICE_SAMPLES, CHAPTER_COUNT } from '../lib/trial';
 import { DEMO_BUBBLES } from '../lib/demo';
 import { castSources, hasCast } from '../data/cast';
+import { FLOATERS, GREETINGS, staticGreeting } from '../data/greetings';
 import { SITE_NAME } from '../lib/nav';
 import { ROUTES, aroundSlot, richParts, siteTranslator } from '../i18n';
 import type { Lang } from '../i18n';
@@ -237,7 +238,19 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
       </div>
       {
         hasCast('heroine') && (
-          <div class="lang-art">
+          <div class="lang-art" data-greet>
+            <div class="lang-halo" aria-hidden="true" />
+            <ul class="lang-floaters" aria-hidden="true">
+              {FLOATERS.map((f, i) => <li class={`fl fl-${i + 1}`} lang={f.lang}>{f.text}</li>)}
+            </ul>
+            <div class="greet" role="img" aria-label={t.t('home.lang.greetLabel')}>
+              <p class="bubble greet-bubble">
+                <span class="greet-static">{staticGreeting(lang).split(' · ').map((w, i) => <><span class="nw">{w}</span>{i < 2 ? ' · ' : ''}</>)}</span>
+                <span class="greet-cycle" aria-live="off">
+                  {GREETINGS.map((g, i) => <span class:list={['greet-word', { 'is-on': i === 0 }]} lang={g.lang} dir={g.rtl ? 'rtl' : undefined} data-greet-word>{g.text}</span>)}
+                </span>
+              </p>
+            </div>
             <CastMember name="heroine" pose="waves" side="right" alt={t.t('cast.heroine.alt')} />
           </div>
         )
@@ -332,5 +345,36 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
       { threshold: 0.3 },
     );
     io.observe(demo);
+  }
+</script>
+
+<script>
+  // Bulle de salutation : un mot après l'autre toutes les ~1,8 s (fondu enchaîné en CSS). Mouvement réduit : texte statique, aucun minuteur.
+  import { GREETING_INTERVAL_MS } from '../data/greetings';
+  const root = document.querySelector<HTMLElement>('[data-greet]');
+  const words = root ? Array.from(root.querySelectorAll<HTMLElement>('[data-greet-word]')) : [];
+  if (root && words.length > 1) {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let timer: number | undefined;
+    let current = 0;
+    const stop = (): void => {
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = undefined;
+      root.classList.remove('is-cycling');
+    };
+    const start = (): void => {
+      if (timer !== undefined || reduce.matches || document.hidden) return;
+      root.classList.add('is-cycling');
+      timer = window.setInterval(() => {
+        words[current]?.classList.remove('is-on');
+        current = (current + 1) % words.length;
+        words[current]?.classList.add('is-on');
+      }, GREETING_INTERVAL_MS);
+    };
+    const sync = (): void => (reduce.matches ? stop() : start());
+    reduce.addEventListener('change', sync);
+    // Pause quand l'onglet est caché (pas de travail inutile).
+    document.addEventListener('visibilitychange', () => (document.hidden ? stop() : sync()));
+    sync();
   }
 </script>

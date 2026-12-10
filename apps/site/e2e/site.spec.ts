@@ -486,6 +486,42 @@ for (const lang of ['fr', 'en'] as const) {
     await ctx.close();
   });
 
+  test(`accueil ${lang} : la bulle de salutation de l’héroïne change de langue (aria-live off, étiquette statique)`, async ({ page }) => {
+    await page.goto(DEMO[lang].path);
+    const art = page.locator('[data-greet]');
+    await art.scrollIntoViewIfNeeded();
+    await expect(art.locator('.greet')).toHaveAttribute('aria-label', /.+/);
+    await expect(art.locator('.greet-cycle')).toHaveAttribute('aria-live', 'off');
+    await expect(art.locator('[data-greet-word]')).toHaveCount(11);
+    await expect(art.locator('[data-greet-word][lang="ar"]')).toHaveAttribute('dir', 'rtl');
+    await expect(art).toHaveClass(/is-cycling/);
+    const seen = new Set<string>();
+    await expect
+      .poll(async () => {
+        seen.add((await art.locator('.greet-word.is-on').textContent()) ?? '');
+        return seen.size;
+      }, { timeout: 8000, intervals: [200] })
+      .toBeGreaterThanOrEqual(3);
+    await expect(art.locator('.lang-floaters')).toHaveAttribute('aria-hidden', 'true');
+    await expect(art.locator('.lang-floaters li')).toHaveCount(5);
+  });
+
+  test(`accueil ${lang} : bulle de salutation statique avec prefers-reduced-motion`, async ({ browser }) => {
+    const ctx = await browser.newContext({ reducedMotion: 'reduce' });
+    const page = await ctx.newPage();
+    await page.goto(DEMO[lang].path);
+    const art = page.locator('[data-greet]');
+    await art.scrollIntoViewIfNeeded();
+    await expect(art).not.toHaveClass(/is-cycling/);
+    const expected = lang === 'fr' ? 'Bonjour · Hello · こんにちは' : 'Hello · Bonjour · こんにちは';
+    await expect(art.locator('.greet-static')).toBeVisible();
+    await expect(art.locator('.greet-static')).toHaveText(expected);
+    await expect(art.locator('.greet-cycle')).toBeHidden();
+    const anim = await art.locator('.lang-floaters .fl').first().evaluate((e) => getComputedStyle(e).animationName);
+    expect(anim).toBe('none');
+    await ctx.close();
+  });
+
   test(`accueil ${lang} : 390 px, pas de défilement horizontal (scrollWidth <= clientWidth)`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(DEMO[lang].path);

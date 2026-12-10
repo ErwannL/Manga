@@ -87,6 +87,7 @@ export const en: Record<SiteKey, string> = {
   'home.lang.body':
     '{brand} reads Japanese, Korean, Chinese and English, then translates into {total} languages. French and English are tested thoroughly: that is where quality is at its best. The other {beta} are in beta. They work, sometimes very well, sometimes less so. We would rather tell you.',
   'home.lang.optimal': 'Optimal quality, tested',
+  'home.lang.greetLabel': 'The heroine says hello in several languages',
   'home.lang.betaTitle': '{n} beta languages · quality varies',
 
   'home.why.title': 'Why {brand}?',
