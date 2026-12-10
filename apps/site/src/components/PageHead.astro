@@ -4,8 +4,11 @@ interface Props {
   kicker: string;
   title: string;
   jp?: string;
+  /** Texte alternatif : si fourni, la pose « presenter » s'affiche dans l'en-tête (ordinateur et tablette seulement). */
+  castAlt?: string;
 }
-const { kicker, title, jp } = Astro.props;
+const { kicker, title, jp, castAlt } = Astro.props;
+import CastMember from './CastMember.astro';
 ---
 
 <header class="page-head night">
@@ -15,4 +18,5 @@ const { kicker, title, jp } = Astro.props;
     <h1><span>{title}</span></h1>
     <div class="lead"><slot /></div>
   </div>
+  {castAlt && <CastMember name="presenter" pose="presents" side="right" alt={castAlt} class="cast-presenter" />}
 </header>

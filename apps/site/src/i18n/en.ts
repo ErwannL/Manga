@@ -28,6 +28,7 @@ export const en: Record<SiteKey, string> = {
   'cast.mascot.alt': 'Anime-style illustration: the same young woman, in profile, pointing at the buttons.',
   'cast.heroine.alt': 'Anime-style illustration: the same young woman, smiling and waving.',
   'cast.cheer.alt': 'Anime-style illustration: the same young woman, winking and giving a thumbs-up.',
+  'cast.presenter.alt': 'Anime-style illustration: the same young woman, in three-quarter view, smiling calmly, like a host presenting the pricing.',
   'cast.guide.alt': 'Anime-style illustration: the same young woman, reading a book, like a guide presenting what the tool does.',
 
   // --- Page not found ----------------------------------------------------------------------------------
