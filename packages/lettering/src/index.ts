@@ -9,3 +9,6 @@ export * from './fit-shape.js';
 export * from './shaped.js';
 export * from './look.js';
 export * from './mask.js';
+export * from './pixelops.js';
+export * from './interior.js';
+export * from './onart.js';

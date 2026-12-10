@@ -1,5 +1,5 @@
 import { renderShapedPage } from '@manga/lettering';
-import type { LetterStyle, Pixels, PxRect, Rgb, Shape, ShapedBubbleSpec, ShapedReport, Surface, TextStyle } from '@manga/lettering';
+import type { LetterStyle, Pixels, PxRect, Rgb, Shape, ShapedBubbleSpec, ShapedReport, Surface, TextRotation, TextStyle } from '@manga/lettering';
 import { STRIP_ASPECT_THRESHOLD } from '@manga/shared';
 import type { Bubble } from '@manga/shared';
 import { fontStackFor } from './font-stacks.js';
@@ -16,12 +16,16 @@ export const MAX_LAYER_LONG_SIDE = 16_000;
 const css = (c: Rgb): string => `rgb(${c.r}, ${c.g}, ${c.b})`;
 
 function font(style: TextStyle, px: number, lang: string | undefined): string {
-  return `${style.italic ? 'italic ' : ''}${style.bold ? 700 : 400} ${px}px ${fontStackFor(lang)[style.family]}`;
+  const stacks = fontStackFor(lang);
+  const stack = style.light && style.family === 'comic' ? stacks.light : stacks[style.family];
+  return `${style.italic ? 'italic ' : ''}${style.light ? 300 : style.bold ? 700 : 400} ${px}px ${stack}`;
 }
 
 function shapePath(shape: Shape): Path2D {
   const path = new Path2D();
-  if (shape.kind === 'ellipse') {
+  if (shape.kind === 'mask') {
+    path.rect(shape.x, shape.y, shape.width, shape.height);
+  } else if (shape.kind === 'ellipse') {
     path.ellipse(shape.cx, shape.cy, shape.rx, shape.ry, 0, 0, Math.PI * 2);
   } else if (shape.kind === 'rect') {
     path.rect(shape.x, shape.y, shape.width, shape.height);
@@ -90,10 +94,16 @@ export class LayerSurface implements Surface {
     return this.target.measureText(text).width;
   }
 
-  drawText(text: string, centerX: number, top: number, fontPx: number, color: Rgb): void {
+  drawText(text: string, centerX: number, top: number, fontPx: number, color: Rgb, rotation?: TextRotation): void {
     this.target.font = font(this.style, fontPx, this.lang);
     this.target.textAlign = 'center';
     this.target.textBaseline = 'top';
+    if (rotation) {
+      this.target.save();
+      this.target.translate(rotation.cx, rotation.cy);
+      this.target.rotate(rotation.angle);
+      this.target.translate(-rotation.cx, -rotation.cy);
+    }
     const stroke = this.style.strokeEm;
     if (stroke && stroke > 0) {
       // Contour sous le texte (lisibilité sur le dessin, graisse accentuée) : ligne arrondie, dessinée avant le remplissage.
@@ -104,6 +114,7 @@ export class LayerSurface implements Surface {
     }
     this.target.fillStyle = css(color);
     this.target.fillText(text, centerX, top);
+    if (rotation) this.target.restore();
   }
 }
 
@@ -122,6 +133,7 @@ export function toSpecs(bubbles: readonly Bubble[]): ShapedBubbleSpec[] {
     fill: b.fill,
     ink: b.ink,
     sourceText: b.sourceText,
+    vertical: b.orientation === 'vertical',
   }));
 }
 

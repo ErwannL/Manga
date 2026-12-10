@@ -17,12 +17,11 @@ export interface RenderOptions {
   /** Langue du texte lettré (BCP-47) : césure par mots/graphèmes selon l'écriture. */
   lang?: string;
   /**
-   * Politique pour une onomatopée ou un texte libre sur un dessin chargé : `caption` (défaut) garde l'original et écrit la
-   * traduction en légende à côté ; `erase` l'efface (prolongement des bords du dessin) et la lettre à sa place.
+   * Politique pour une onomatopée ou un texte libre sur le dessin : `auto` (défaut) l'efface et le redessine dans le même style si
+   * le fond est uni ou en dégradé doux, sinon garde l'original et écrit la traduction en légende au calme ; `caption` garde toujours
+   * l'original ; `erase` l'efface toujours (reconstruction depuis les pixels voisins).
    */
-  sfxPolicy?: 'caption' | 'erase';
-  /** Largeur (px) du bord adouci des remplissages sans bulle. Défaut : proportionnelle au texte (2 à 10 px). */
-  featherPx?: number;
+  sfxPolicy?: 'auto' | 'caption' | 'erase';
   /** Écriture de droite à gauche (arabe, hébreu, persan, ourdou) : direction `rtl` sur la surface. */
   rtl?: boolean;
 }

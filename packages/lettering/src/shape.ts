@@ -5,7 +5,22 @@ import { relToPx } from './geometry.js';
 export type Shape =
   | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
   | { kind: 'rect'; x: number; y: number; width: number; height: number }
-  | { kind: 'polygon'; points: PxPoint[] };
+  | { kind: 'polygon'; points: PxPoint[] }
+  | MaskShape;
+
+/**
+ * Forme décrite pixel par pixel (intérieur réel d'une bulle) : `data` (1 = utilisable) couvre le rectangle
+ * `x, y, width, height` ; `pivotX` est la colonne autour de laquelle les lignes de texte sont centrées.
+ */
+export interface MaskShape {
+  kind: 'mask';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  data: Uint8Array;
+  pivotX: number;
+}
 
 export interface Bounds {
   left: number;
@@ -27,6 +42,7 @@ export function shapeBounds(shape: Shape): Bounds {
     case 'ellipse':
       return { left: shape.cx - shape.rx, top: shape.cy - shape.ry, right: shape.cx + shape.rx, bottom: shape.cy + shape.ry };
     case 'rect':
+    case 'mask':
       return { left: shape.x, top: shape.y, right: shape.x + shape.width, bottom: shape.y + shape.height };
     case 'polygon': {
       let left = Infinity;
@@ -81,6 +97,11 @@ export function containsPoint(shape: Shape, x: number, y: number): boolean {
       return x >= shape.x && x <= shape.x + shape.width && y >= shape.y && y <= shape.y + shape.height;
     case 'polygon':
       return pointInPolygon(shape.points, x, y);
+    case 'mask': {
+      const ix = Math.floor(x - shape.x);
+      const iy = Math.floor(y - shape.y);
+      return ix >= 0 && iy >= 0 && ix < shape.width && iy < shape.height && shape.data[iy * shape.width + ix] === 1;
+    }
   }
 }
 
@@ -106,6 +127,8 @@ export function scaleShape(shape: Shape, factor: number): Shape {
   switch (shape.kind) {
     case 'ellipse':
       return { ...shape, rx: shape.rx * factor, ry: shape.ry * factor };
+    case 'mask':
+      return shape;
     case 'rect': {
       const w = shape.width * factor;
       const h = shape.height * factor;
@@ -126,6 +149,8 @@ export function scaleShape(shape: Shape, factor: number): Shape {
 export function insetShape(shape: Shape, margin: number): Shape {
   const m = Math.max(0, margin);
   switch (shape.kind) {
+    case 'mask':
+      return shape;
     case 'ellipse':
       return { ...shape, rx: Math.max(1, shape.rx - m), ry: Math.max(1, shape.ry - m) };
     case 'rect':
@@ -167,6 +192,42 @@ function polygonChordAt(points: readonly PxPoint[], y: number, refX: number): Ch
   return best && refX >= best.left && refX <= best.right ? best : undefined;
 }
 
+/** Corde d'un masque sur la bande `[top, bottom]` : intersection, sur toutes les lignes de pixels de la bande, du segment qui contient (ou approche) le pivot. */
+function maskChord(shape: MaskShape, top: number, bottom: number): Chord | undefined {
+  const y0 = Math.floor(top - shape.y);
+  const y1 = Math.ceil(bottom - shape.y) - 1;
+  if (y0 < 0 || y1 >= shape.height || y1 < y0) return undefined;
+  const pivot = Math.min(shape.width - 1, Math.max(0, Math.round(shape.pivotX - shape.x)));
+  let left = -Infinity;
+  let right = Infinity;
+  for (let y = y0; y <= y1; y++) {
+    const row = y * shape.width;
+    // Segment le plus proche du pivot (celui qui le contient, sinon le plus voisin).
+    let bestL = -1;
+    let bestR = -1;
+    let bestGap = Infinity;
+    let x = 0;
+    while (x < shape.width) {
+      if (!shape.data[row + x]) {
+        x++;
+        continue;
+      }
+      const l = x;
+      while (x < shape.width && shape.data[row + x]) x++;
+      const gap = pivot < l ? l - pivot : pivot >= x ? pivot - x + 1 : 0;
+      if (gap < bestGap) {
+        bestGap = gap;
+        bestL = l;
+        bestR = x;
+      }
+    }
+    if (bestL < 0 || bestGap > 0) return undefined;
+    left = Math.max(left, shape.x + bestL);
+    right = Math.min(right, shape.x + bestR);
+  }
+  return right > left ? { left, right } : undefined;
+}
+
 /**
  * Plus grand segment horizontal entièrement contenu dans la forme sur toute la bande verticale
  * `[top, bottom]` (la ligne de texte occupe cette bande). Undefined si la bande sort de la forme.
@@ -184,6 +245,8 @@ export function chordAt(shape: Shape, top: number, bottom: number): Chord | unde
       const half = shape.rx * Math.sqrt(Math.max(0, 1 - (far / shape.ry) ** 2));
       return half > 0 ? { left: shape.cx - half, right: shape.cx + half } : undefined;
     }
+    case 'mask':
+      return maskChord(shape, top, bottom);
     case 'polygon': {
       const b = shapeBounds(shape);
       if (top < b.top || bottom > b.bottom) return undefined;
