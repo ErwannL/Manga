@@ -23,8 +23,8 @@ await mkdir(outDir, { recursive: true });
 const files = (await readdir(resultsDir)).filter((f) => f.endsWith('.json') && f !== 'spend.json');
 const runs = [];
 for (const f of files) runs.push(JSON.parse(await readFile(path.join(resultsDir, f), 'utf8')));
-const find = (label, id) => {
-  for (const r of runs) if (r.label === label || r.label.startsWith(`${label}-`)) {
+const find = (label, id, prefix = true) => {
+  for (const r of runs) if (r.label === label || (prefix && r.label.startsWith(`${label}-`))) {
     const p = r.pages.find((q) => q.id === id);
     if (p) return p;
   }
@@ -43,48 +43,61 @@ function annotate(page) {
 const ids = new Set();
 for (const r of runs) for (const p of r.pages) ids.add(p.id);
 for (const id of [...ids].sort()) {
-  const pa = find(withoutLabel, id);
+  const pa = find(withoutLabel, id, false);
   const pb = find(withLabel, id);
   const ref = pa ?? pb;
   if (!ref) continue;
   const full = await readFile(path.join(pagesDir, `${id}.png`));
   const meta = await sharp(full).metadata();
   const H = ref.size.height;
-  let crop = Math.min(meta.height, Math.max(pa?.coveredHeight ?? 0, pb?.coveredHeight ?? 0));
-  const annotated = [pa, pb].map((p) => (p ? annotate(p) : []));
-  // Recadrage juste au-dessus de la première région coupée (de l'une ou l'autre sortie).
-  for (const list of annotated) for (const { b, partial } of list) if (partial) crop = Math.min(crop, Math.floor(b.bbox.y * H) - 6);
-  const cropped = await sharp(full).extract({ left: 0, top: 0, width: meta.width, height: crop }).png().toBuffer();
-  const tmp = path.join(outDir, `.orig-${id}.png`);
-  await sharp(cropped).toFile(tmp);
-  const origin = await loadPanel(tmp);
-  const panel = async (page, list) => {
-    if (!page) return origin;
-    const relY = (r) => (r.y * H) / crop;
-    const relH = (r) => (r.h * H) / crop;
-    const specs = list
-      .filter(({ b, partial }) => b.translatedText && b.status !== 'untranslated' && !partial && (b.bbox.y + b.bbox.h) * H <= crop + 2)
-      .map(({ b }) => {
-        const rel = (r) => ({ x: r.x, y: relY(r), w: r.w, h: relH(r) });
-        return {
-          bbox: rel(b.bbox),
-          text: b.translatedText,
-          sourceText: b.sourceText,
-          ...(b.textBox ? { textBox: rel(b.textBox) } : {}),
-          ...(b.style ? { style: b.style } : {}),
-          ...(b.kind ? { kind: b.kind } : {}),
-          ...(b.shape ? { shape: b.shape } : {}),
-          ...(b.voice ? { voice: b.voice } : {}),
-          ...(b.fill ? { fill: b.fill } : {}),
-          ...(b.ink ? { ink: b.ink } : {}),
-          ...(b.orientation === 'vertical' ? { vertical: true } : {}),
-        };
-      });
-    return (await renderLocalized(cropped, specs, { lang: 'fr' })).canvas;
-  };
-  const left = await panel(pa, annotated[0]);
-  const right = await panel(pb, annotated[1]);
-  await writeSideBySide([origin, left, right], path.join(outDir, `real-${id}.webp`));
-  const untranslated = [pa, pb].map((p) => (p ? p.bubbles.filter((b) => b.status === 'untranslated').length : '-'));
-  console.log(`real-${id}.webp (${meta.width}x${crop}) régions ${pa?.bubbles.length ?? '-'}/${pb?.bubbles.length ?? '-'} non traduites ${untranslated.join('/')}`);
+  // Plage commune quand les deux sorties existent (sinon la plage de celle qui existe) ; sortie « seule » : plage complète du FR.
+  const covers = [pa, pb].filter(Boolean).map((p) => p.coveredHeight);
+  const variants = [{ suffix: '', crop0: Math.min(meta.height, Math.min(...covers)), pages: [pa, pb] }];
+  if (pa && pb && pa.coveredHeight > pb.coveredHeight + 200) variants.push({ suffix: '-fr', crop0: Math.min(meta.height, pa.coveredHeight), pages: [pa] });
+  for (const v of variants) {
+    const annotated = v.pages.map((p) => (p ? annotate(p) : []));
+    let crop = v.crop0;
+    // Recadrage au-dessus de toute région coupée ou à cheval sur la limite (aucune demi-bulle montrée).
+    for (let again = true; again; ) {
+      again = false;
+      for (const p of v.pages) for (const b of p?.bubbles ?? []) {
+        const y0 = b.bbox.y * H;
+        if (y0 < crop && (b.bbox.y + b.bbox.h) * H > crop + 2) { crop = Math.floor(y0) - 6; again = true; }
+      }
+      for (const list of annotated) for (const { b, partial } of list) if (partial && b.bbox.y * H < crop) { crop = Math.floor(b.bbox.y * H) - 6; again = true; }
+    }
+    const cropped = await sharp(full).extract({ left: 0, top: 0, width: meta.width, height: crop }).png().toBuffer();
+    const tmp = path.join(outDir, `.orig-${id}.png`);
+    await sharp(cropped).toFile(tmp);
+    const origin = await loadPanel(tmp);
+    const panel = async (page, list) => {
+      if (!page) return origin;
+      const relY = (r) => (r.y * H) / crop;
+      const relH = (r) => (r.h * H) / crop;
+      const specs = list
+        .filter(({ b, partial }) => b.translatedText && b.status !== 'untranslated' && !partial && (b.bbox.y + b.bbox.h) * H <= crop + 2)
+        .map(({ b }) => {
+          const rel = (r) => ({ x: r.x, y: relY(r), w: r.w, h: relH(r) });
+          return {
+            bbox: rel(b.bbox),
+            text: b.translatedText,
+            sourceText: b.sourceText,
+            ...(b.textBox ? { textBox: rel(b.textBox) } : {}),
+            ...(b.style ? { style: b.style } : {}),
+            ...(b.kind ? { kind: b.kind } : {}),
+            ...(b.shape ? { shape: b.shape } : {}),
+            ...(b.voice ? { voice: b.voice } : {}),
+            ...(b.fill ? { fill: b.fill } : {}),
+            ...(b.ink ? { ink: b.ink } : {}),
+            ...(b.orientation === 'vertical' ? { vertical: true } : {}),
+          };
+        });
+      return (await renderLocalized(cropped, specs, { lang: 'fr' })).canvas;
+    };
+    const panels = [origin];
+    for (let k = 0; k < v.pages.length; k++) panels.push(await panel(v.pages[k], annotated[k]));
+    await writeSideBySide(panels, path.join(outDir, `real-${id}${v.suffix}.webp`));
+    const untranslated = v.pages.map((p) => (p ? p.bubbles.filter((b) => b.status === 'untranslated').length : '-'));
+    console.log(`real-${id}${v.suffix}.webp (${meta.width}x${crop}) régions ${v.pages.map((p) => p?.bubbles.length ?? '-').join('/')} non traduites ${untranslated.join('/')}`);
+  }
 }

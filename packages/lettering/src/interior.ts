@@ -4,12 +4,14 @@
 // jamais hors de l'intérieur).
 import { clampRect, colorDistance, growRect, intersectRect, unionRect } from './mask.js';
 import { refineGlyphs } from './glyph-refine.js';
-import { dilate3, dilateDisk, distanceToZero, erodeDisk, fillHoles, floodComponent, inpaintHarmonic, modeColor, softMask, toFloatRgb } from './pixelops.js';
+import { dilate3, dilateDisk, distanceToZero, erodeDisk, fillHoles, floodComponent, inpaintByCluster, inpaintHarmonic, modeColor, softMask, toFloatRgb } from './pixelops.js';
 import type { MaskShape } from './shape.js';
 import type { Pixels, PxRect, Rgb, Surface } from './types.js';
 
 /** Écart de couleur (plus grand écart par canal) au-delà duquel un pixel n'est plus « du fond de la bulle ». */
 export const FILL_TOLERANCE = 40;
+/** Contour ouvert : marge (px) dont on élargit la boîte du texte quand elle s'ajoute à l'ellipse de la bulle. */
+const BOUNDED_SEED_MARGIN = 14;
 
 export interface InteriorAnalysis {
   /** Fenêtre d'analyse (coordonnées de la surface). */
@@ -127,6 +129,12 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   const edgeOk = (x0: number, y0: number, x1: number, y1: number): boolean =>
     !((x0 <= 0 && win.x > 0) || (y0 <= 0 && win.y > 0) || (x1 >= w - 1 && win.x + w < SW) || (y1 >= h - 1 && win.y + h < SH));
 
+  const seedBox = {
+    x0: input.seed.x - win.x - BOUNDED_SEED_MARGIN,
+    y0: input.seed.y - win.y - BOUNDED_SEED_MARGIN,
+    x1: input.seed.x - win.x + input.seed.width + BOUNDED_SEED_MARGIN,
+    y1: input.seed.y - win.y + input.seed.height + BOUNDED_SEED_MARGIN,
+  };
   const tryCandidate = (c: Rgb, bounded: boolean): Attempt | undefined => {
     const passable = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
@@ -135,7 +143,8 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
         const x = (i % w) + 0.5;
         const y = Math.floor(i / w) + 0.5;
         const inside = input.barrier === 'ellipse' ? inEllipse(bboxW, x, y, 1.03) : x >= bboxW.x - 1 && x <= bboxW.x + bboxW.width + 1 && y >= bboxW.y - 1 && y <= bboxW.y + bboxW.height + 1;
-        if (!inside) continue;
+        // Les lignes de texte débordent souvent de l'ellipse inscrite (coins) : la boîte du texte, un peu élargie, fait aussi partie de l'intérieur.
+        if (!inside && !(x >= seedBox.x0 && x <= seedBox.x1 && y >= seedBox.y0 && y <= seedBox.y1)) continue;
       }
       passable[i] = 1;
     }
@@ -323,7 +332,7 @@ export function interiorPatch(an: InteriorAnalysis, dilation = 3): PaintPatch {
       rgb[i * 3 + 2] = an.fill.b;
     } else known[i] = reach[i] ?? 0;
   }
-  inpaintHarmonic(rgb, w, h, withThinStrokes(an.pixels.data, soft, known, w, h), known, 40);
+  inpaintByCluster(rgb, w, h, withThinStrokes(an.pixels.data, soft, known, w, h), known, 40);
   const alpha = softMask(erase, w, h);
   const out = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) {

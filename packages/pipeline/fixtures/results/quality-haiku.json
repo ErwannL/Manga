@@ -9,20 +9,20 @@
   "hardCapMicroEur": 80000,
   "totals": {
     "calls": 19,
-    "inputTokens": 32854,
-    "outputTokens": 8479,
-    "costMicroEur": 6933
+    "inputTokens": 32861,
+    "outputTokens": 7859,
+    "costMicroEur": 6647
   },
   "scores": {
     "pagesProcessed": 10,
     "detectionRecall": 1,
     "detectionPrecision": 1,
-    "voiceAccuracy": 1,
-    "kindAccuracy": 0.957,
-    "shapeAccuracy": 0.957,
+    "voiceAccuracy": 0.913,
+    "kindAccuracy": 0.913,
+    "shapeAccuracy": 1,
     "orientationAccuracy": 1,
     "textBoxReturned": 1,
-    "textBoxCoverage": 0.96,
+    "textBoxCoverage": 0.965,
     "textBoxIoU": 0.835,
     "ocrSimilarity": 1,
     "completeness": 1,
@@ -41,8 +41,8 @@
       "kindOk": 6,
       "shapeOk": 6,
       "orientationOk": 6,
-      "textBoxCoverage": 0.959,
-      "textBoxIoU": 0.696,
+      "textBoxCoverage": 0.995,
+      "textBoxIoU": 0.436,
       "hasTextBox": 6,
       "ocrSimilarity": 1,
       "translated": 6,
@@ -50,9 +50,9 @@
       "withText": 6,
       "usage": {
         "calls": 2,
-        "inputTokens": 3531,
-        "outputTokens": 1825,
-        "costMicroEur": 1166
+        "inputTokens": 3532,
+        "outputTokens": 1390,
+        "costMicroEur": 965
       }
     },
     {
@@ -77,8 +77,8 @@
       "usage": {
         "calls": 2,
         "inputTokens": 3427,
-        "outputTokens": 671,
-        "costMicroEur": 625
+        "outputTokens": 609,
+        "costMicroEur": 596
       }
     },
     {
@@ -117,11 +117,11 @@
       "recall": 1,
       "precision": 1,
       "voiceOk": 2,
-      "kindOk": 2,
+      "kindOk": 1,
       "shapeOk": 2,
       "orientationOk": 2,
-      "textBoxCoverage": 0.989,
-      "textBoxIoU": 0.957,
+      "textBoxCoverage": 0.984,
+      "textBoxIoU": 0.867,
       "hasTextBox": 2,
       "ocrSimilarity": 1,
       "translated": 2,
@@ -130,8 +130,8 @@
       "usage": {
         "calls": 2,
         "inputTokens": 3405,
-        "outputTokens": 951,
-        "costMicroEur": 752
+        "outputTokens": 845,
+        "costMicroEur": 703
       }
     },
     {
@@ -146,8 +146,8 @@
       "kindOk": 1,
       "shapeOk": 1,
       "orientationOk": 1,
-      "textBoxCoverage": 0.846,
-      "textBoxIoU": 0.846,
+      "textBoxCoverage": 0.815,
+      "textBoxIoU": 0.815,
       "hasTextBox": 1,
       "ocrSimilarity": 1,
       "translated": 1,
@@ -156,8 +156,8 @@
       "usage": {
         "calls": 2,
         "inputTokens": 3340,
-        "outputTokens": 386,
-        "costMicroEur": 485
+        "outputTokens": 341,
+        "costMicroEur": 465
       }
     },
     {
@@ -172,8 +172,8 @@
       "kindOk": 2,
       "shapeOk": 2,
       "orientationOk": 2,
-      "textBoxCoverage": 0.967,
-      "textBoxIoU": 0.933,
+      "textBoxCoverage": 0.97,
+      "textBoxIoU": 0.936,
       "hasTextBox": 2,
       "ocrSimilarity": 1,
       "translated": 2,
@@ -182,8 +182,8 @@
       "usage": {
         "calls": 2,
         "inputTokens": 3390,
-        "outputTokens": 769,
-        "costMicroEur": 666
+        "outputTokens": 798,
+        "costMicroEur": 680
       }
     },
     {
@@ -194,12 +194,12 @@
       "matched": 2,
       "recall": 1,
       "precision": 1,
-      "voiceOk": 2,
+      "voiceOk": 1,
       "kindOk": 2,
       "shapeOk": 2,
       "orientationOk": 2,
-      "textBoxCoverage": 0.994,
-      "textBoxIoU": 0.906,
+      "textBoxCoverage": 0.981,
+      "textBoxIoU": 0.922,
       "hasTextBox": 2,
       "ocrSimilarity": 1,
       "translated": 2,
@@ -207,9 +207,9 @@
       "withText": 2,
       "usage": {
         "calls": 2,
-        "inputTokens": 3400,
-        "outputTokens": 989,
-        "costMicroEur": 769
+        "inputTokens": 3399,
+        "outputTokens": 839,
+        "costMicroEur": 700
       }
     },
     {
@@ -222,7 +222,7 @@
       "precision": 1,
       "voiceOk": 2,
       "kindOk": 1,
-      "shapeOk": 1,
+      "shapeOk": 2,
       "orientationOk": 2,
       "textBoxCoverage": 1,
       "textBoxIoU": 0.79,
@@ -234,8 +234,8 @@
       "usage": {
         "calls": 2,
         "inputTokens": 3410,
-        "outputTokens": 859,
-        "costMicroEur": 710
+        "outputTokens": 733,
+        "costMicroEur": 652
       }
     },
     {
@@ -246,12 +246,12 @@
       "matched": 3,
       "recall": 1,
       "precision": 1,
-      "voiceOk": 3,
+      "voiceOk": 2,
       "kindOk": 3,
       "shapeOk": 3,
       "orientationOk": 3,
-      "textBoxCoverage": 0.935,
-      "textBoxIoU": 0.898,
+      "textBoxCoverage": 0.944,
+      "textBoxIoU": 0.892,
       "hasTextBox": 3,
       "ocrSimilarity": 1,
       "translated": 3,
@@ -259,9 +259,9 @@
       "withText": 3,
       "usage": {
         "calls": 2,
-        "inputTokens": 3427,
-        "outputTokens": 894,
-        "costMicroEur": 728
+        "inputTokens": 3434,
+        "outputTokens": 852,
+        "costMicroEur": 709
       }
     },
     {
@@ -276,8 +276,8 @@
       "kindOk": 4,
       "shapeOk": 4,
       "orientationOk": 4,
-      "textBoxCoverage": 0.95,
-      "textBoxIoU": 0.509,
+      "textBoxCoverage": 0.995,
+      "textBoxIoU": 0.875,
       "hasTextBox": 4,
       "ocrSimilarity": 1,
       "translated": 4,
@@ -286,8 +286,8 @@
       "usage": {
         "calls": 2,
         "inputTokens": 3490,
-        "outputTokens": 1125,
-        "costMicroEur": 840
+        "outputTokens": 1442,
+        "costMicroEur": 985
       }
     }
   ]

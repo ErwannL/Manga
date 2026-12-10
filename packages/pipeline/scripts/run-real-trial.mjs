@@ -8,6 +8,7 @@
 // <dataDir>/pages/<id>.png + <dataDir>/pages/pages.json ([{ id, lang, width, height }]) ; résultats : <dataDir>/results307/<label>.json.
 // Budget : plafond DUR cumulé HARD_CAP_MICRO_EUR (défaut 60 000 µ€ = 0,06 €), suivi dans <dataDir>/results307/spend.json ; avant chaque
 // tranche on projette le coût (estimation prudente) et on s'arrête sans appeler si cumul + projection dépassent le plafond.
+// RESULTS_DIR (défaut results307) change le dossier de résultats ; chaque tranche obtenue est mise en cache (<résultats>/tiles/<label>/) : une relance rejoue sans appel ni coût.
 // Aucune relance du SDK (maxRetries 0). La clé (CLAUDE_API_KEY, repli ANTHROPIC_API_KEY) n'est ni affichée ni écrite.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -40,7 +41,10 @@ const pricing = resolvePricing(model);
 const meter = new CostMeter();
 const pipeline = createPipeline({ mode: 'real', anthropicApiKey: key, baseUrl: 'https://api.anthropic.com', maxRetries: 0, targetLang: 'es', modelRouting: routing, model, onCost: meter.onCost });
 
-const resultsDir = path.join(dataDir, 'results307');
+const resultsDir = path.join(dataDir, process.env.RESULTS_DIR ?? 'results307');
+// Cache par tranche : une relance rejoue les tranches déjà obtenues sans appel ni coût.
+const tilesDir = path.join(resultsDir, 'tiles', label);
+await mkdir(tilesDir, { recursive: true });
 await mkdir(resultsDir, { recursive: true });
 const spendPath = path.join(resultsDir, 'spend.json');
 const spend = existsSync(spendPath) ? JSON.parse(await readFile(spendPath, 'utf8')) : { totalMicroEur: 0, runs: [] };
@@ -98,7 +102,9 @@ for (const id of pageList.split(',')) {
   for (const pt of strip.tiles.slice(0, MAX_TILES)) {
     const data = Buffer.from(pt.image.data, 'base64');
     const page = { index: pt.tile.index, image: new Uint8Array(data), mediaType: pt.image.mimeType, width: pt.sentSize.width, height: pt.sentSize.height, sourceLang: meta.lang, tile: { index: pt.tile.index, count: strip.tiles.length } };
-    const projected = projectMicroEur(page.width, page.height);
+    const tileCache = path.join(tilesDir, `${id}-${pt.tile.index}.json`);
+    const cached = existsSync(tileCache) ? JSON.parse(await readFile(tileCache, 'utf8')) : undefined;
+    const projected = cached ? 0 : projectMicroEur(page.width, page.height);
     if (spend.totalMicroEur + projected > CAP) {
       stopped = `${id}#${pt.tile.index} : plafond ${CAP} µ€ (cumul ${spend.totalMicroEur} + projection ${projected}), aucun appel`;
       break;
@@ -107,11 +113,12 @@ for (const id of pageList.split(',')) {
     let res;
     let err;
     try {
-      res = await pipeline.processPage(page, { targetLang: TARGET, chapterId: id, previousPages: [...previousPages], ...(series ? { series } : {}) });
+      res = cached?.res ?? await pipeline.processPage(page, { targetLang: TARGET, chapterId: id, previousPages: [...previousPages], ...(series ? { series } : {}) });
     } catch (e) {
       err = e instanceof Error ? e.message.split('\n')[0] : String(e);
     }
-    const reports = meter.take();
+    const reports = cached ? [] : meter.take();
+    if (res && !cached) await writeFile(tileCache, JSON.stringify({ res }));
     const cost = reports.reduce((n, r) => n + r.costMicroEur, 0);
     spend.totalMicroEur += cost;
     tileLog.push({ tile: pt.tile.index, calls: reports.length, inputTokens: reports.reduce((n, r) => n + r.inputUnits, 0), outputTokens: reports.reduce((n, r) => n + r.outputUnits, 0), costMicroEur: cost, latencyMs: Date.now() - t0, ...(err ? { error: err } : {}) });
