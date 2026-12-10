@@ -3,8 +3,9 @@
 // l'emplacement d'une légende là où le dessin est le plus calme.
 import { sampleMedianColor } from './background.js';
 import { colorDistance, clampRect, growRect, intersectRect } from './mask.js';
-import { dilate3, distanceToZero, floodComponent, inpaintHarmonic, toFloatRgb } from './pixelops.js';
+import { dilate3, dilateDisk, distanceToZero, floodComponent, inpaintHarmonic, toFloatRgb } from './pixelops.js';
 import { inpaintTextured } from './texture.js';
+import { inpaintPatches } from './patchmatch.js';
 import type { PaintPatch } from './interior.js';
 import type { Pixels, PxRect, Rgb, Surface } from './types.js';
 
@@ -14,6 +15,14 @@ const EDGE_THRESHOLD = 18;
 export const SMOOTH_EDGE_DENSITY = 0.05;
 /** Gradient (sur copie lissée) au-delà duquel un pixel est un contour structurel du dessin (visage, silhouette). */
 const STRUCTURE_THRESHOLD = 16;
+/** Aplat de la couleur d'une encre (écart RGB) touchant le bord de la fenêtre et couvrant au moins cette part de la fenêtre : du fond. */
+const FLAT_INK_TOL = 40;
+const FLAT_INK_SHARE = 0.12;
+/** Profondeur minimale (px) d'un aplat (distance de son pixel le plus profond à une autre couleur). */
+const FLAT_MIN_DEPTH = 16;
+const FLAT_RIM_KEEP = 5;
+/** Écart (RGB) à la couleur du contour en deçà duquel un pixel collé au cœur d'un glyphe fait partie de son liseré. */
+const RIM_COLOR_TOL = 90;
 /** Écart au fond (plus grand écart par canal) au-delà duquel un pixel collé aux glyphes est du halo (artefacts JPEG, anti-crénelage). */
 const HALO_MIN = 3;
 
@@ -232,12 +241,14 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
   const h = px.height;
   const n = w * h;
   // Fond estimé : prolongement harmonique (lisse) de l'anneau de 3 px au bord de la région vers l'intérieur (aplat ou dégradé).
-  const bg = toFloatRgb(px.data, n);
+  let bg = toFloatRgb(px.data, n);
+  const ring = new Uint8Array(n);
+  const ringAt = (side: string, x: number, y: number): boolean =>
+    side === 'l' ? x < 3 : side === 'r' ? x >= w - 3 : side === 't' ? y < 3 : y >= h - 3;
   {
     // Anneau de 3 px au bord de la région, côté par côté : un côté isolé (marge de la page, cadre, autre dessin) est écarté.
     const sides: Array<{ name: 'l' | 'r' | 't' | 'b'; median: Rgb; count: number }> = [];
-    const at = (side: string, x: number, y: number): boolean =>
-      side === 'l' ? x < 3 : side === 'r' ? x >= w - 3 : side === 't' ? y < 3 : y >= h - 3;
+    const at = ringAt;
     for (const name of ['l', 'r', 't', 'b'] as const) {
       const med = sampleMedianColor({ width: w, height: h, data: px.data }, (x, y) => at(name, x, y));
       sides.push({ name, median: med, count: 1 });
@@ -250,7 +261,6 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
       return farAll && restAgree;
     };
     const usable = new Set(sides.filter((s) => !isolated(s)).map((s) => s.name));
-    const ring = new Uint8Array(n);
     const unknownBg = new Uint8Array(n);
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
@@ -286,10 +296,74 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
       for (let x = wideRect.x - region.x; x < wideRect.x - region.x + wideRect.width; x++) inWide[y * w + x] = 1;
   const colors = inkColors(px, inExtDiff);
   if (!colors) return undefined;
+  // Texte coupé par le bord de l'image : l'anneau de ce côté traverse les glyphes (ils continuent au-delà) ; le fond y est réestimé sans
+  // les pixels de la couleur de l'encre, sinon les glyphes du bord passent pour du fond et ne sont pas effacés.
+  const borderSides = (['l', 't', 'r', 'b'] as const).filter(
+    (side) => (side === 'l' && region.x === 0) || (side === 't' && region.y === 0) || (side === 'r' && region.x + w >= SW) || (side === 'b' && region.y + h >= SH),
+  );
+  if (borderSides.length > 0) {
+    const inkLike = (i: number): boolean => colorDistance(rgbAt(px, i), colors.a) <= 56 || (colors.b !== undefined && colorDistance(rgbAt(px, i), colors.b) <= 56);
+    const known2 = new Uint8Array(n);
+    const unknown2 = new Uint8Array(n);
+    let dropped = 0;
+    for (let i = 0; i < n; i++) {
+      if (!ring[i]) {
+        unknown2[i] = 1;
+        continue;
+      }
+      const x = i % w;
+      const y = (i - x) / w;
+      if (borderSides.some((side) => ringAt(side, x, y)) && inkLike(i)) {
+        unknown2[i] = 1;
+        dropped++;
+      } else known2[i] = 1;
+    }
+    if (dropped > 0) {
+      bg = toFloatRgb(px.data, n);
+      inpaintHarmonic(bg, w, h, unknown2, known2, 120);
+      for (let i = 0; i < n; i++) {
+        const d = colorDistance(rgbAt(px, i), { r: bg[i * 3] ?? 0, g: bg[i * 3 + 1] ?? 0, b: bg[i * 3 + 2] ?? 0 });
+        diff[i] = d > 26 ? 1 : 0;
+        strong[i] = d >= 60 ? 1 : 0;
+        if (inExt[i]) inExtDiff[i] = strong[i]!;
+      }
+    }
+  }
   const near = (i: number): boolean => colorDistance(rgbAt(px, i), colors.a) <= 56 || (colors.b !== undefined && colorDistance(rgbAt(px, i), colors.b) <= 56);
   const fillGuess = colors.b && lum(colors.b) > lum(colors.a) ? colors.b : colors.a;
   const cand0 = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (strong[i] && near(i)) cand0[i] = 1;
+  // Aplat de la couleur d'une encre qui touche le bord de la fenêtre et couvre une grande part de celle-ci (cœur noir d'onomatopée sur
+  // un aplat noir) : c'est du fond, pas du texte (seul le liseré s'y voit). Les côtés collés au bord de l'image (texte coupé) ne comptent pas.
+  const flat = new Uint8Array(n);
+  const inks = colors.b ? [colors.a, colors.b] : [colors.a];
+  for (const c of inks) {
+    // Les pixels de l'aplat collés (≤ FLAT_RIM_KEEP px) à l'autre encre restent candidats : c'est le liseré ou le cœur d'un glyphe posé dessus.
+    const other = inks.find((o) => o !== c);
+    let toOther: Float32Array | undefined;
+    if (other) {
+      const notOther = new Uint8Array(n);
+      for (let i = 0; i < n; i++) notOther[i] = strong[i] && colorDistance(rgbAt(px, i), other) <= 56 ? 0 : 1;
+      toOther = distanceToZero(notOther, w, h);
+    }
+    const like = new Uint8Array(n);
+    for (let i = 0; i < n; i++) like[i] = colorDistance(rgbAt(px, i), c) <= FLAT_INK_TOL ? 1 : 0;
+    const depth = distanceToZero(like, w, h);
+    // Un aplat est épais (bien plus qu'un trait de glyphe) : son pixel le plus profond est loin de tout autre couleur.
+    const thick = Math.max(FLAT_MIN_DEPTH, 0.25 * Math.min(ext.width, ext.height));
+    const seen = new Uint8Array(n);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const onEdge = (x === 0 && !borderSides.includes('l')) || (y === 0 && !borderSides.includes('t')) || (x === w - 1 && !borderSides.includes('r')) || (y === h - 1 && !borderSides.includes('b'));
+        const i = y * w + x;
+        if (!onEdge || !like[i] || seen[i]) continue;
+        const comp = floodComponent(like, w, h, i, seen);
+        if (comp.pixels.length < FLAT_INK_SHARE * n) continue;
+        let deepest = 0;
+        for (const p of comp.pixels) if (depth[p]! > deepest) deepest = depth[p]!;
+        if (deepest >= thick) for (const p of comp.pixels) if (!toOther || toOther[p]! > FLAT_RIM_KEEP) flat[p] = 1;
+      }
+  }
+  for (let i = 0; i < n; i++) if (strong[i] && near(i) && !flat[i]) cand0[i] = 1;
   // Composantes (jointes par une dilatation d'1 px) qui touchent la boîte du texte ; on écarte celles qui sont démesurées (dessin).
   const joined = dilate3(cand0, w, h, 1);
   const seen = new Uint8Array(n);
@@ -340,6 +414,8 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
   let fillColor = colors.a;
   let outlineColor: Rgb | undefined;
   let outlineWidth = 0;
+  /** Cœur des glyphes à contour (pixels de la couleur de remplissage). */
+  let coreOnly: Uint8Array | undefined;
   if (colors.b) {
     const depth = distanceToZero(cand, w, h);
     // Classe de chaque pixel de glyphe : 1 = plus proche de la couleur a, 2 = de la couleur b.
@@ -390,10 +466,65 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
       }
     const outlinePx = fillCls === 1 ? nb : na;
     outlineWidth = rim === 0 ? 0 : outlinePx / rim;
+    // Le contour d'un glyphe est un liseré fin autour du cœur : un pixel de la couleur du contour loin de toute couleur de cœur (aplat
+    // clair d'un vêtement, d'un ciel, pris pour du contour) n'est pas du texte. Les pixels du fond de la couleur du cœur comptent :
+    // sur un aplat de cette couleur, le cœur s'y confond et seul le liseré se voit.
+    const coreColor = fillColor;
+    const notCore = new Uint8Array(n);
+    for (let i = 0; i < n; i++) notCore[i] = colorDistance(rgbAt(px, i), coreColor) <= 56 ? 0 : 1;
+    const toCore = distanceToZero(notCore, w, h);
+    const reachPx = Math.max(4, 2.5 * outlineWidth + 2);
+    const outlineCls = fillCls === 1 ? 2 : 1;
+    // Le cœur d'un glyphe à contour est bordé par son liseré : un pixel de la couleur du cœur loin de toute couleur de contour (ombre,
+    // tache de sang, trait sombre du dessin collé aux glyphes) n'est pas du texte.
+    const outlineRgb = fillCls === 1 ? colors.b : colors.a;
+    const notRim = new Uint8Array(n);
+    for (let i = 0; i < n; i++) notRim[i] = colorDistance(rgbAt(px, i), outlineRgb) <= RIM_COLOR_TOL ? 0 : 1;
+    const toRim = distanceToZero(notRim, w, h);
+    const coreReach = Math.max(8, 2 * outlineWidth + 2);
+    let prunedCore = 0;
+    for (let i = 0; i < n; i++)
+      if (cand[i] && cls[i] === fillCls && toRim[i]! > coreReach) {
+        cand[i] = 0;
+        prunedCore++;
+      }
+    coreOnly = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (cand[i] && cls[i] === fillCls) coreOnly[i] = 1;
+    let pruned = prunedCore;
+    for (let i = 0; i < n; i++)
+      if (cand[i] && cls[i] === outlineCls && toCore[i]! > reachPx) {
+        cand[i] = 0;
+        pruned++;
+      }
+    if (pruned > 0) {
+      x0 = w;
+      y0 = h;
+      x1 = -1;
+      y1 = -1;
+      let left = 0;
+      for (let i = 0; i < n; i++) {
+        if (!cand[i]) continue;
+        left++;
+        const x = i % w;
+        const y = (i - x) / w;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+      if (left < 12) return undefined;
+    }
   }
   // Zone effacée : glyphes dilatés de 3 px + halo (pixels un peu écartés du fond, collés aux glyphes : anti-crénelage, artefacts JPEG,
   // ombre), jusqu'à 7 px de pas en pas depuis les glyphes.
   const core = dilate3(cand, w, h, 3);
+  // Glyphe à contour : le liseré entoure le cœur sur toute sa longueur, même là où le fond estimé lui ressemble (liseré blanc sur un
+  // vêtement clair) : tout pixel de la couleur du contour à moins d'une épaisseur de contour (+2 px) du cœur est effacé.
+  if (coreOnly && outlineWidth > 0 && outlineColor) {
+    const rim = dilateDisk(coreOnly, w, h, Math.min(10, outlineWidth + 2));
+    const oc = outlineColor;
+    for (let i = 0; i < n; i++) if (rim[i] && colorDistance(rgbAt(px, i), oc) <= RIM_COLOR_TOL) core[i] = 1;
+  }
   const faint = new Uint8Array(n);
   // Halo = mélange du fond et de la couleur d'encre au bord des glyphes (le contour s'il existe) : l'écart au fond doit pointer vers
   // cette couleur. Un rond de lumière ou un reflet voisin, qui s'écarte du fond dans une autre direction, n'est pas happé.
@@ -670,4 +801,45 @@ export function unrotatedSize(ink: PxRect, angle: number): { width: number; heig
   const height = (ink.height * c - ink.width * s) / det;
   if (width <= 0 || height < 0.25 * ink.height) return { width: ink.width, height: Math.max(0.25 * ink.height, ink.height - ink.width * s) };
   return { width, height };
+}
+
+/**
+ * Effacement d'une onomatopée dessinée sur le dessin : le masque des glyphes (cœur et contour, halo compris, élargi de 2 px) est
+ * reconstruit par exemplaires (`inpaintPatches`) à partir d'une fenêtre élargie autour du texte : le dessin voisin (vêtement, visage,
+ * aplat, décor) est prolongé par de vrais morceaux de lui-même. `exclude` : zones de texte des autres régions, jamais prises comme source.
+ */
+export function sfxArtPatch(surface: Surface, an: OnArtAnalysis, exclude: readonly PxRect[] = []): PaintPatch {
+  const pad = Math.round(0.35 * Math.max(an.ink.width, an.ink.height)) + 16;
+  const win = clampRect(growRect(an.rect, pad, pad), surface.width, surface.height) ?? an.rect;
+  const px = surface.getPixels(win);
+  const w = px.width;
+  const h = px.height;
+  const n = w * h;
+  const ox = an.rect.x - win.x;
+  const oy = an.rect.y - win.y;
+  const aw = an.pixels.width;
+  const erase = new Uint8Array(n);
+  for (let y = 0; y < an.pixels.height; y++)
+    for (let x = 0; x < aw; x++) if (an.erase[y * aw + x]) erase[(y + oy) * w + x + ox] = 1;
+  const hole = dilate3(erase, w, h, 2);
+  // Sources : loin du trou (le halo JPEG au bord des glyphes n'est pas recopié) et hors du texte des autres régions.
+  const far = dilate3(erase, w, h, 5);
+  const source = new Uint8Array(n);
+  for (let i = 0; i < n; i++) source[i] = far[i] ? 0 : 1;
+  for (const r of exclude) {
+    const c = intersectRect(r, win);
+    if (!c) continue;
+    for (let y = c.y - win.y; y < c.y - win.y + c.height; y++) for (let x = c.x - win.x; x < c.x - win.x + c.width; x++) source[y * w + x] = 0;
+  }
+  const rgb = inpaintPatches(px.data, w, h, hole, source, an.ink.x * 7 + an.ink.y);
+  // Pixels hors du trou inchangés : seule la zone reconstruite est peinte (ses bords prolongent déjà le dessin voisin).
+  const out = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    if (!hole[i]) continue;
+    out[i * 4] = rgb[i * 3]!;
+    out[i * 4 + 1] = rgb[i * 3 + 1]!;
+    out[i * 4 + 2] = rgb[i * 3 + 2]!;
+    out[i * 4 + 3] = 255;
+  }
+  return { rect: win, rgba: out };
 }

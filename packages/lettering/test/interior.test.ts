@@ -161,21 +161,22 @@ describe('texte libre sur dessin', () => {
     expect(r.mode).toBe('erase');
     expect(r.redraw?.fill).toEqual(expect.objectContaining({ r: expect.any(Number) }));
     expect(r.textStyle.strokeEm).toBeGreaterThan(0);
-    expect(s.texts.map((t) => t.text).join('')).toBe('Haa');
+    // Onomatopée redessinée : police d'affichage en capitales (lot 312).
+    expect(s.texts.map((t) => t.text).join('')).toBe('HAA');
     // Plus aucun pixel clair de l’original dans la zone (le texte est écrit via texts, pas dans les pixels).
     let bright = 0;
     for (let y = real.y; y < real.y + real.height; y++) for (let x = real.x; x < real.x + real.width; x++) if (s.pixel(x, y).g > 100) bright++;
     expect(bright).toBe(0);
   });
 
-  it('fond chargé : original conservé, légende là où la densité de contours est la plus faible', () => {
+  it('fond chargé : onomatopée effacée et redessinée en place (lot 312 : plus de légende à côté)', () => {
     const s = art();
     const real: PxRect = { x: 150, y: 120, width: 120, height: 40 };
     s.fillRect(real, { r: 255, g: 255, b: 255 });
     for (let i = 0; i < 8; i++) s.fillRect({ x: real.x + 4 + i * 14, y: real.y + 4, width: 6, height: 30 }, OUTLINE);
     const r = renderShapedPage(s, [{ bbox: rel(real, W, H), textBox: rel(real, W, H), text: 'Boum', kind: 'sfx' }])[0]!;
-    expect(r.mode).toBe('caption');
-    expect(r.captionRect).toBeDefined();
+    expect(r.mode).toBe('erase');
+    expect(r.captionRect).toBeUndefined();
   });
 });
 
