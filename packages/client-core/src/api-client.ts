@@ -48,6 +48,18 @@ const glossaryResponseSchema = z.object({
     }),
   ),
 });
+const createdSeriesSchema = z.object({ series: z.object({ id: z.string(), name: z.string() }) });
+const glossaryEntriesSchema = z.object({
+  glossary: z.array(
+    z.object({ id: z.string(), sourceTerm: z.string(), translations: z.record(z.string(), z.string()), locked: z.boolean().optional() }),
+  ),
+});
+const glossaryEntrySchema = z.object({
+  entry: z.object({ id: z.string(), sourceTerm: z.string(), translations: z.record(z.string(), z.string()), locked: z.boolean().optional() }),
+});
+const charactersSchema = z.object({
+  characters: z.array(z.object({ id: z.string(), sourceName: z.string(), names: z.record(z.string(), z.string()).optional() })),
+});
 const seriesRoleResponseSchema = z.object({ role: seriesRoleSchema });
 const pageResponseSchema = z.object({ page: workPageSchema });
 const historyResponseSchema = z.object({ history: z.array(historyEventSchema) });
@@ -66,6 +78,19 @@ export interface ApiClientOptions {
   /** Jeton Bearer ; absent avant la connexion. */
   token?: string | undefined;
   fetch?: typeof fetch;
+}
+
+export interface GlossaryItem {
+  id: string;
+  sourceTerm: string;
+  translations: Record<string, string>;
+  locked?: boolean | undefined;
+}
+
+export interface CharacterItem {
+  id: string;
+  sourceName: string;
+  names?: Record<string, string> | undefined;
 }
 
 export class ApiClient {
@@ -132,6 +157,31 @@ export class ApiClient {
   /** Séries accessibles (possédées ou partagées) avec le rôle de l'utilisateur. */
   async listSeries(): Promise<Array<{ id: string; name: string; role: SeriesRole }>> {
     return (await this.request('GET', '/series', seriesListSchema)).series;
+  }
+
+  /** Crée une série (possédée par l'utilisateur) : `POST /series`. */
+  async createSeries(name: string): Promise<{ id: string; name: string }> {
+    return (await this.request('POST', '/series', createdSeriesSchema, { name })).series;
+  }
+
+  /** Entrées du glossaire avec leur identifiant (lecture, ajout et suppression depuis l'application mobile). */
+  async listGlossaryEntries(seriesId: string): Promise<GlossaryItem[]> {
+    return (await this.request('GET', `/series/${encodeURIComponent(seriesId)}/glossary`, glossaryEntriesSchema)).glossary;
+  }
+
+  /** Ajoute un terme (ou met à jour le terme source existant) : `POST /series/:id/glossary`, rôle « mémoire » requis. */
+  async addGlossaryEntry(seriesId: string, sourceTerm: string, translations: Record<string, string>): Promise<GlossaryItem> {
+    const path = `/series/${encodeURIComponent(seriesId)}/glossary`;
+    return (await this.request('POST', path, glossaryEntrySchema, { sourceTerm, translations })).entry;
+  }
+
+  async deleteGlossaryEntry(seriesId: string, itemId: string): Promise<void> {
+    await this.request('DELETE', `/series/${encodeURIComponent(seriesId)}/glossary/${encodeURIComponent(itemId)}`, z.unknown());
+  }
+
+  /** Personnages de la série (lecture seule côté client). */
+  async listCharacters(seriesId: string): Promise<CharacterItem[]> {
+    return (await this.request('GET', `/series/${encodeURIComponent(seriesId)}/characters`, charactersSchema)).characters;
   }
 
   async seriesRole(seriesId: string): Promise<SeriesRole> {

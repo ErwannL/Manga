@@ -13,6 +13,9 @@ import type { OverlayView } from './overlay-view.js';
 import { openFiles } from './files/open.js';
 import type { OpenedDocument } from './files/open.js';
 import { mountReader } from './files/reader.js';
+import { mountSeriesPanel } from './series-panel.js';
+import type { SeriesPanel } from './series-panel.js';
+import { seriesRequestFields } from './series-choice.js';
 import type { ReaderView } from './files/reader.js';
 
 const SOURCE_LANGS = [
@@ -118,7 +121,11 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
     return h('div', { class: 'field lang' }, h('label', { for: 'ui-lang' }, tr.t('uiLang.label')), select);
   };
 
+  /** Panneau « Série » de l'écran principal (image choisie à la main). */
+  let mainPanel: SeriesPanel | undefined;
   const closeReader = (): void => {
+    mainPanel?.destroy();
+    mainPanel = undefined;
     reader?.destroy();
     reader = undefined;
   };
@@ -155,6 +162,15 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
       },
       onUnauthorized: (message) => logout(message),
       onClose: () => mountMain(),
+      series: mountSeriesPanel({
+        tr,
+        client,
+        storage: langStorage,
+        fileName: doc.name || 'images',
+        memoryLang: () => targetLang,
+        onUnauthorized: (message) => logout(message),
+        idPrefix: 'reader',
+      }),
       storage: langStorage,
     });
     mount(reader.element);
@@ -266,6 +282,17 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
     const translateBtn = h('button', { type: 'button', class: 'primary', disabled: true }, tr.t('mobile.translate'));
     const preview = h('div', { class: 'stage', hidden: true });
     let loaded: LoadedImage | undefined;
+    // Série et chapitre : mémorisés par nom d'image choisie ; la série part avec la traduction (glossaire, personnages).
+    const seriesPanel: SeriesPanel = mountSeriesPanel({
+      tr,
+      client,
+      storage: langStorage,
+      fileName: '',
+      memoryLang: () => targetLang,
+      onUnauthorized: (message) => logout(message),
+      idPrefix: 'main',
+    });
+    mainPanel = seriesPanel;
 
     const setStatus = (text: string): void => {
       status.textContent = text;
@@ -275,6 +302,7 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
       if (!file) return;
       releaseImage();
       loaded = undefined;
+      seriesPanel.setFile(file.name || 'image');
       results.replaceChildren();
       translateBtn.disabled = true;
       preview.hidden = true;
@@ -338,7 +366,7 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
           const res = await translatePrepared(
             client(),
             current.input,
-            { sourceLang: sourceLang.value as SourceLang, ...(prefsLoaded ? { targetLang } : {}) },
+            { sourceLang: sourceLang.value as SourceLang, ...(prefsLoaded ? { targetLang } : {}), ...seriesRequestFields(seriesPanel.current()) },
             (done, total) => setStatus(tr.t('mobile.translatingTile', { done: Math.min(done + 1, total), total })),
           );
           if (res.error !== undefined && res.bubbles.length === 0) throw res.error;
@@ -406,6 +434,7 @@ export function startApp({ root, apiUrl, storage, langStorage, languages, fetch:
           h('label', { class: 'button secondary' }, tr.t('mobile.pick'), galleryInput),
           h('label', { class: 'button secondary' }, tr.t('mobile.camera'), cameraInput),
         ),
+        seriesPanel.element,
         translateBtn,
         status,
         preview,

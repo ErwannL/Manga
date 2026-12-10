@@ -7,7 +7,10 @@ import { describeError, quotaSummary } from '../logic.js';
 import { mountOverlay } from '../overlay-view.js';
 import type { OverlayView } from '../overlay-view.js';
 import { translatePrepared } from '../strip.js';
+import { seriesRequestFields } from '../series-choice.js';
+import type { SeriesPanel } from '../series-panel.js';
 import { h } from './dom.js';
+import { planLazyWindow } from './lazy-window.js';
 import type { OpenedDocument } from './open.js';
 import { classifyFailure, loadReadingDirection, readingModeForDirection, saveReadingDirection, translateSequentially } from './translate-flow.js';
 
@@ -22,6 +25,8 @@ export interface ReaderDeps {
   onQuota: (quota: QuotaStatus) => void;
   onUnauthorized: (message: string) => void;
   onClose: () => void;
+  /** Sélecteur de série, chapitre et mémoire : sa sélection part avec chaque traduction. Détruit avec le lecteur. */
+  series: SeriesPanel;
   /** Mémorise le sens de lecture (localStorage) ; sans lui, le réglage vaut pour la session. */
   storage?: Pick<Storage, 'getItem' | 'setItem'> | undefined;
 }
@@ -31,6 +36,17 @@ export interface ReaderView {
   destroy(): void;
 }
 
+/** Page du défilement continu : emplacement (hauteur stable), image et overlay, chargés seulement près de l'écran. */
+interface Slot {
+  el: HTMLElement;
+  img: HTMLImageElement;
+  state: 'idle' | 'loading' | 'ready';
+  /** Invalide les chargements en cours quand la page est libérée. */
+  seq: number;
+  url?: string | undefined;
+  overlay?: OverlayView | undefined;
+}
+
 const DIRECTIONS = [
   ['rtl', 'files.dir.rtl'],
   ['ltr', 'files.dir.ltr'],
@@ -38,7 +54,8 @@ const DIRECTIONS = [
 ] as const satisfies ReadonlyArray<readonly [ReadingDirection, MessageKey]>;
 
 /**
- * Lecteur d'un fichier ouvert : une page à la fois, liste des pages, « Traduire cette page » et « Traduire tout »
+ * Lecteur d'un fichier ouvert : une page à la fois (ou, en sens vertical, toutes les pages dans une colonne qui défile,
+ * rendues à la demande), liste des pages, « Traduire cette page » et « Traduire tout »
  * (séquentiel, arrêtable, interrompu par un quota épuisé). Chaque page part à `POST /pages/translate` comme une image
  * choisie à la main (mêmes quotas) ; le fichier lui-même ne quitte jamais l'appareil.
  */
@@ -75,6 +92,14 @@ export function mountReader(deps: ReaderDeps): ReaderView {
   const stage = h('div', { class: 'stage reader-stage' });
   const img = h('img', { class: 'page', alt: '' });
   stage.append(img);
+  /** Défilement continu (sens vertical) : une colonne de pages empilées. */
+  const column = h('div', { class: 'webtoon', hidden: true, tabindex: '0', role: 'region', 'aria-label': tr.t('files.webtoonLabel'), 'data-testid': 'webtoon' });
+  let webtoon = false;
+  let slots: Slot[] = [];
+  const wtVisible = new Set<number>();
+  let wtObservers: IntersectionObserver[] = [];
+  let planRaf = 0;
+  let edgeRaf = 0;
   const indicator = h('span', { class: 'reader-indicator', 'data-testid': 'page-indicator' });
 
   /** Boutons précédent/suivant : en lecture de droite à gauche, « suivante » est à gauche. Un second jeu est placé sous la page. */
@@ -147,6 +172,7 @@ export function mountReader(deps: ReaderDeps): ReaderView {
     for (const n of navs) n.el.dataset['dir'] = dir;
     bottomNav.hidden = dir !== 'ttb';
     dirSelect.value = dir;
+    setWebtoon(dir === 'ttb');
   };
 
   const updateControls = (): void => {
@@ -205,8 +231,184 @@ export function mountReader(deps: ReaderDeps): ReaderView {
   }
 
   function go(i: number): void {
-    if (i < 0 || i >= doc.pageCount || i === index) return;
+    if (i < 0 || i >= doc.pageCount) return;
+    if (webtoon) {
+      index = i;
+      updateControls();
+      slots[i]?.el.scrollIntoView({ block: 'start' });
+      return;
+    }
+    if (i === index) return;
     void show(i);
+  }
+
+  // --- Défilement continu ------------------------------------------------------------------------
+  const loadedSlots = (): Set<number> => new Set(slots.flatMap((s, i) => (s.state === 'idle' ? [] : [i])));
+
+  function releaseSlot(i: number): void {
+    const slot = slots[i];
+    if (!slot) return;
+    slot.seq++;
+    slot.state = 'idle';
+    slot.overlay?.destroy();
+    slot.overlay = undefined;
+    if (slot.url) URL.revokeObjectURL(slot.url);
+    slot.url = undefined;
+    slot.img.removeAttribute('src'); // la hauteur reste (aspect-ratio) : pas de saut de défilement
+  }
+
+  /** Superpose la traduction d'une page chargée (ou la remplace après une nouvelle traduction). */
+  function remountSlotOverlay(i: number): void {
+    const slot = slots[i];
+    const bubbles = results.get(i);
+    if (!slot || slot.state !== 'ready' || !bubbles) return;
+    const seq = slot.seq;
+    void (async () => {
+      let file: File;
+      try {
+        file = await doc.getPage(i);
+      } catch {
+        return;
+      }
+      let bitmap: ImageBitmap | undefined;
+      try {
+        bitmap = await createImageBitmap(file);
+      } catch {
+        bitmap = undefined; // sans source, le nettoyage suppose un fond blanc
+      }
+      if (destroyed || slot.seq !== seq || slot.state !== 'ready') return;
+      slot.overlay?.destroy();
+      slot.img.alt = tr.t('files.translatedAlt', { n: i + 1 });
+      slot.overlay = mountOverlay(slot.el, slot.img, bubbles, bitmap);
+      slot.overlay.setHidden(hiddenOverlay);
+      updateControls();
+    })();
+  }
+
+  async function loadSlot(i: number): Promise<void> {
+    const slot = slots[i];
+    if (!slot || slot.state !== 'idle') return;
+    slot.state = 'loading';
+    const seq = ++slot.seq;
+    let file: File;
+    try {
+      file = await doc.getPage(i);
+    } catch (e) {
+      if (slot.seq === seq) {
+        slot.state = 'idle';
+        setStatus(errorText(e, tr));
+      }
+      return;
+    }
+    if (destroyed || slot.seq !== seq) return;
+    slot.url = URL.createObjectURL(file);
+    slot.img.src = slot.url;
+    await slot.img.decode().catch(() => undefined);
+    if (destroyed || slot.seq !== seq) return;
+    if (slot.img.naturalWidth > 0) slot.el.style.aspectRatio = `${slot.img.naturalWidth} / ${slot.img.naturalHeight}`;
+    slot.state = 'ready';
+    remountSlotOverlay(i);
+  }
+
+  /** Charge les pages proches de l'écran et libère les lointaines (borne la mémoire, y compris les rendus de PDF). */
+  function applyWindow(): void {
+    planRaf = 0;
+    if (!webtoon || destroyed) return;
+    const plan = planLazyWindow(wtVisible, loadedSlots(), doc.pageCount);
+    for (const i of plan.release) releaseSlot(i);
+    for (const i of plan.load) void loadSlot(i);
+  }
+  const scheduleWindow = (): void => {
+    if (!planRaf) planRaf = requestAnimationFrame(applyWindow);
+  };
+
+  /** Ligne médiane hors de la colonne (au-dessus de la première page, sous la dernière) : l'indicateur reste sur la page de bout. */
+  const edgeCheck = (): void => {
+    edgeRaf = 0;
+    const first = slots[0];
+    const last = slots[slots.length - 1];
+    if (!webtoon || !first || !last) return;
+    const mid = window.innerHeight / 2;
+    const edge = first.el.getBoundingClientRect().top > mid ? 0 : last.el.getBoundingClientRect().bottom < mid ? slots.length - 1 : undefined;
+    if (edge !== undefined && edge !== index) {
+      index = edge;
+      updateControls();
+    }
+  };
+  const onScroll = (): void => {
+    if (!edgeRaf) edgeRaf = requestAnimationFrame(edgeCheck);
+  };
+
+  function buildWebtoon(): void {
+    slots = Array.from({ length: doc.pageCount }, (_, i) => {
+      const slotImg = h('img', { class: 'page', alt: tr.t('files.pageAlt', { n: i + 1 }), decoding: 'async' });
+      const el = h('div', { class: 'wt-page', 'data-index': String(i) }, slotImg);
+      return { el, img: slotImg, state: 'idle', seq: 0 } satisfies Slot;
+    });
+    column.replaceChildren(...slots.map((s) => s.el));
+    const indexOf = (target: Element): number => Number((target as HTMLElement).dataset['index']);
+    // Pages proches de l'écran (marge d'un demi-écran de chaque côté).
+    const near = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const i = indexOf(e.target);
+          if (e.isIntersecting) wtVisible.add(i);
+          else wtVisible.delete(i);
+        }
+        scheduleWindow();
+      },
+      { rootMargin: '50% 0px' },
+    );
+    // Page « courante » : celle qui coupe la ligne médiane de l'écran.
+    const middle = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const i = indexOf(e.target);
+          if (e.isIntersecting && i !== index) {
+            index = i;
+            updateControls();
+          }
+        }
+      },
+      { rootMargin: '-50% 0px -50% 0px' },
+    );
+    for (const s of slots) {
+      near.observe(s.el);
+      middle.observe(s.el);
+    }
+    wtObservers = [near, middle];
+    window.addEventListener('scroll', onScroll, { passive: true });
+  }
+
+  function teardownWebtoon(): void {
+    for (const o of wtObservers) o.disconnect();
+    wtObservers = [];
+    window.removeEventListener('scroll', onScroll);
+    if (planRaf) cancelAnimationFrame(planRaf);
+    if (edgeRaf) cancelAnimationFrame(edgeRaf);
+    planRaf = edgeRaf = 0;
+    for (let i = 0; i < slots.length; i++) releaseSlot(i);
+    slots = [];
+    wtVisible.clear();
+    column.replaceChildren();
+  }
+
+  function setWebtoon(on: boolean): void {
+    if (on === webtoon) return;
+    webtoon = on;
+    stage.hidden = on;
+    column.hidden = !on;
+    if (on) {
+      showSeq++; // abandonne un chargement de page en cours
+      releasePage();
+      img.removeAttribute('src');
+      buildWebtoon();
+      const target = index;
+      requestAnimationFrame(() => slots[target]?.el.scrollIntoView({ block: 'start' }));
+    } else {
+      teardownWebtoon();
+      void show(index);
+    }
   }
 
   /** Traduit une page : même chaîne que l'image choisie à la main (réduction, tranches, `POST /pages/translate`). */
@@ -218,6 +420,7 @@ export function mountReader(deps: ReaderDeps): ReaderView {
       sourceLang: sourceLang.value as 'ja' | 'ko' | 'zh' | 'en' | 'fr',
       ...(target ? { targetLang: target } : {}),
       readingMode: readingModeForDirection(currentDirection()),
+      ...seriesRequestFields(deps.series.current()),
     });
     if (res.error !== undefined && res.bubbles.length === 0) throw res.error;
     if (res.quota) {
@@ -225,7 +428,10 @@ export function mountReader(deps: ReaderDeps): ReaderView {
       lastQuota = res.quota;
     }
     results.set(i, res.bubbles);
-    if (i === index) await show(i);
+    if (webtoon) {
+      remountSlotOverlay(i);
+      refreshList();
+    } else if (i === index) await show(i);
     else refreshList();
     // Une bande partiellement traduite garde ses bulles ; une panne de quota en cours de bande arrête la suite.
     if (res.error !== undefined && classifyFailure(res.error) !== 'page') throw res.error;
@@ -300,6 +506,7 @@ export function mountReader(deps: ReaderDeps): ReaderView {
     overlay?.setHidden(hiddenOverlay);
     toggleBtn.textContent = hiddenOverlay ? tr.t('mobile.showTranslation') : tr.t('mobile.hideTranslation');
     toggleBtn.setAttribute('aria-pressed', String(hiddenOverlay));
+    for (const s of slots) s.overlay?.setHidden(hiddenOverlay);
   });
 
   dirSelect.addEventListener('change', () => {
@@ -314,7 +521,16 @@ export function mountReader(deps: ReaderDeps): ReaderView {
     const target = ev.target as HTMLElement | null;
     if (ev.altKey || ev.ctrlKey || ev.metaKey || target?.closest('select, input, textarea, summary')) return;
     const dir = currentDirection();
-    if (dir === 'ttb' || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return;
+    if (dir === 'ttb') {
+      // Défilement continu : espace et PageHaut/PageBas font défiler d'un écran, même quand le focus est sur la colonne.
+      if (!webtoon || target?.closest('button, a')) return;
+      const down = ev.key === ' ' ? !ev.shiftKey : ev.key === 'PageDown' ? true : ev.key === 'PageUp' ? false : undefined;
+      if (down === undefined) return;
+      ev.preventDefault();
+      window.scrollBy({ top: (down ? 1 : -1) * window.innerHeight * 0.9 });
+      return;
+    }
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
     const forward = (ev.key === 'ArrowRight') === (dir === 'ltr');
     go(index + (forward ? 1 : -1));
   };
@@ -338,8 +554,10 @@ export function mountReader(deps: ReaderDeps): ReaderView {
       h('div', { class: 'field' }, h('label', { for: 'reader-source-lang' }, tr.t('mobile.sourceLang')), sourceLang),
       h('div', { class: 'field' }, h('label', { for: 'reader-direction' }, tr.t('files.direction')), dirSelect),
     ),
+    deps.series.element,
     topNav,
     stage,
+    column,
     bottomNav,
     h('div', { class: 'actions' }, translateBtn, allBtn, stopBtn, toggleBtn),
     status,
@@ -348,7 +566,7 @@ export function mountReader(deps: ReaderDeps): ReaderView {
 
   applyDirection();
   setStatus(tr.tn('files.opened', doc.pageCount, { name: doc.name }));
-  void show(0);
+  if (!webtoon) void show(0);
 
   return {
     element,
@@ -357,6 +575,8 @@ export function mountReader(deps: ReaderDeps): ReaderView {
       stopRequested = true;
       document.removeEventListener('keydown', onKey);
       releasePage();
+      teardownWebtoon();
+      deps.series.destroy();
       for (const url of thumbUrls) URL.revokeObjectURL(url);
       doc.destroy();
     },

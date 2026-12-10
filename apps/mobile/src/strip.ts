@@ -8,6 +8,10 @@ export interface TranslateParams {
   targetLang?: TargetLanguageCode | undefined;
   /** Sens de lecture choisi (lecteur de fichiers) ; les tranches d'une bande verticale restent en `webtoon`. */
   readingMode?: ReadingMode | undefined;
+  /** Série (mémoire de série : glossaire, personnages) à appliquer, comme l'extension. */
+  seriesId?: string | undefined;
+  /** Chapitre saisi (contexte des pages précédentes) ; pour une bande, il remplace l'identifiant généré. */
+  chapterId?: string | undefined;
 }
 
 export interface TranslateOutcome {
@@ -31,7 +35,11 @@ export async function translatePrepared(
   params: TranslateParams,
   onProgress?: (done: number, total: number, bubbles: Bubble[]) => void,
 ): Promise<TranslateOutcome> {
-  const base = { sourceLang: params.sourceLang, ...(params.targetLang ? { targetLang: params.targetLang } : {}) };
+  const base = {
+    sourceLang: params.sourceLang,
+    ...(params.targetLang ? { targetLang: params.targetLang } : {}),
+    ...(params.seriesId ? { seriesId: params.seriesId } : {}),
+  };
   if (input.kind === 'page') {
     const { prepared } = input;
     const res = await client.translate({
@@ -39,12 +47,14 @@ export async function translatePrepared(
       image: prepared.image,
       ...(prepared.resized ? { originalSize: prepared.originalSize } : {}),
       ...(params.readingMode ? { readingMode: params.readingMode } : {}),
+      ...(params.chapterId ? { chapterId: params.chapterId } : {}),
     });
     return { bubbles: res.bubbles, quota: res.quota, pagesCharged: 1, tileCount: 1, truncated: false };
   }
   let quota: QuotaStatus | undefined;
   let pagesCharged = 0;
   const out = await translateStrip(input.strip, {
+    ...(params.chapterId ? { chapterId: params.chapterId } : {}),
     translateTile: async ({ prepared, tileIndex, tileCount, chapterId }) => {
       const res = await client.translate({
         ...base,

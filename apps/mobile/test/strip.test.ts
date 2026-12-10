@@ -87,4 +87,29 @@ describe('PWA mobile : même découpage que l’extension (@manga/client-core)',
     expect(client.requests[0]?.originalSize).toEqual({ width: 1600, height: 2400 });
     expect(out.pagesCharged).toBe(1);
   });
+
+  const SERIES = '3f0f7d0e-3c1a-4a54-9f55-0a2d2f1d9c11';
+
+  it('page ordinaire : seriesId et chapterId partent dans la requête, comme dans l’extension', async () => {
+    const input = await prepareImage(IMG, 1568, raster({ width: 1600, height: 2400 }));
+    const client = fakeClient();
+    await translatePrepared(client, input, { sourceLang: 'ja', seriesId: SERIES, chapterId: '12' });
+    expect(client.requests[0]).toMatchObject({ seriesId: SERIES, chapterId: '12' });
+  });
+
+  it('sans série : aucun champ seriesId ni chapterId (comportement inchangé)', async () => {
+    const input = await prepareImage(IMG, 1568, raster({ width: 1600, height: 2400 }));
+    const client = fakeClient();
+    await translatePrepared(client, input, { sourceLang: 'ja' });
+    expect(client.requests[0]).not.toHaveProperty('seriesId');
+    expect(client.requests[0]).not.toHaveProperty('chapterId');
+  });
+
+  it('bande : chaque tranche porte la série ; le chapitre saisi remplace l’identifiant généré', async () => {
+    const input = await prepareImage(IMG, 1568, raster({ width: 800, height: 6000 }));
+    const client = fakeClient();
+    await translatePrepared(client, input, { sourceLang: 'ko', seriesId: SERIES, chapterId: '7' });
+    expect(client.requests).toHaveLength(6);
+    expect(client.requests.every((q) => q.seriesId === SERIES && q.chapterId === '7')).toBe(true);
+  });
 });
