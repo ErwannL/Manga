@@ -176,9 +176,9 @@ const frDict = {
     'Compatible Chrome, Brave, Edge et Opera (Manifest V3). Elle ne contient aucun secret : les clés, les quotas et la facturation restent de notre côté.',
   'download.stores': 'Boutiques d’extensions',
   'download.install': 'Installer',
-  'download.soon': 'Bientôt disponible',
-  'download.soonNote': 'Lien de la boutique à venir.',
-  'download.manual': 'Installation manuelle (zip)',
+  'download.manual': 'Installer l’extension',
+  'download.whyZip':
+    'Pourquoi pas de boutique ? L’extension s’installe directement depuis ce site, sans passer par le Chrome Web Store ni Edge Add-ons : c’est le seul canal officiel, et il le restera pour l’instant. Pour mettre à jour, retéléchargez le zip et remplacez le dossier (vos réglages et votre compte sont conservés).',
   'download.zip': 'Charger le zip',
   'download.step1': 'Téléchargez puis décompressez le zip dans un dossier.',
   'download.step2': 'Ouvrez la page des extensions de votre navigateur ({examples}…).',
