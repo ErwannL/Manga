@@ -11,7 +11,7 @@ export interface TextLook {
   lineHeight?: number;
   /** Texte blanc sur fond noir ou noir sur fond clair, avec une graisse accentuée par un contour de la couleur du texte. */
   heavy: boolean;
-  /** Voix douce (murmure) : texte adouci vers le fond (aucune police fine n'est embarquée, l'effet « léger » passe par la couleur). */
+  /** Voix douce (murmure) : police fine italique (graisse 300) et texte légèrement adouci vers le fond. */
   soft?: boolean;
 }
 
@@ -39,7 +39,7 @@ export function textLookFor(input: { kind?: LetterKind | undefined; voice?: Lett
     case 'shout':
       return { style: { family: 'display', bold: false, italic: false }, upper: true, sizeFactor: 1.3, heavy: false };
     case 'whisper':
-      return { style: { family: 'comic', bold: false, italic: true }, upper: false, sizeFactor: 0.8, heavy: false, soft: true };
+      return { style: { family: 'comic', bold: false, italic: true, light: true }, upper: false, sizeFactor: 0.8, heavy: false, soft: true };
     case 'robotic':
       return { style: { family: 'mono', bold: true, italic: false }, upper: true, sizeFactor: 0.9, lineHeight: 1.2, heavy: false };
     case 'demonic':

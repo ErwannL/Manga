@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BUBBLE_SHAPES, BUBBLE_STYLES, TEXT_KINDS, TEXT_ORIENTATIONS, VOICES } from '@manga/shared';
 import type { BubbleStyle, TextKind, Voice } from '@manga/shared';
-import { SOURCE_LANGS } from '../langs.js';
+import { normalizeLangTag, toKnownLang } from '../langs.js';
 import type { Bubble, BubbleDetector, OcrEngine, OcrResult, Page, StageOptions } from '../types.js';
 import {
   DEFAULT_MODEL,
@@ -43,7 +43,8 @@ export const visionOutputSchema = z.object({
       ink: hex.optional().catch(undefined),
       orientation: lenientEnum(TEXT_ORIENTATIONS),
       text: z.string(),
-      lang: z.enum(SOURCE_LANGS),
+      /** Langue lue : toute étiquette est acceptée (une langue inattendue, `fr` par exemple, ne fait pas échouer la page). */
+      lang: z.unknown().transform(normalizeLangTag),
       confidence: unit,
     }),
   ),
@@ -228,6 +229,16 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
     const wanted = new Set(bubbles.map((b) => b.id));
     return out.bubbles
       .filter((b) => wanted.has(b.id))
-      .map((b) => ({ bubbleId: b.id, text: b.text, sourceLang: b.lang, confidence: b.confidence }));
+      .map((b): OcrResult => {
+        const known = toKnownLang(b.lang);
+        return {
+          bubbleId: b.id,
+          text: b.text,
+          // Langue hors liste : la langue de la page (indice) tient lieu de `sourceLang`, la langue lue est conservée dans `detectedLang`.
+          sourceLang: known ?? page.sourceLang ?? 'ja',
+          detectedLang: b.lang,
+          confidence: b.confidence,
+        };
+      });
   }
 }

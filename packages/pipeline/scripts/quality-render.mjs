@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage, GlobalFonts, Path2D, ImageData } from '@napi-rs/canvas';
 import sharp from 'sharp';
 import { renderShapedPage } from '@manga/lettering';
-import { LayerSurface, COMIC_FAMILY, DISPLAY_FAMILY } from '@manga/client-core';
+import { LayerSurface, COMIC_FAMILY, DISPLAY_FAMILY, LIGHT_FAMILY } from '@manga/client-core';
 
 globalThis.Path2D = Path2D;
 
@@ -18,7 +18,9 @@ let fontsReady = false;
 export function ensureFonts() {
   if (fontsReady) return;
   GlobalFonts.registerFromPath(path.join(fontsDir, 'comic-neue-700.woff2'), COMIC_FAMILY);
-  // L'italique est synthétisé (deux fichiers de même graisse sous un seul nom : la sélection de @napi-rs/canvas prendrait l'italique pour tout).
+  // Murmure : vraie police fine italique (Comic Neue Light Italic), sous un nom de famille à part comme dans l'extension.
+  GlobalFonts.registerFromPath(path.join(fontsDir, 'comic-neue-300-italic.woff2'), LIGHT_FAMILY);
+  // L'italique gras reste synthétisé ici (deux fichiers de même graisse sous un seul nom : la sélection de @napi-rs/canvas prendrait l'italique pour tout).
   GlobalFonts.registerFromPath(path.join(fontsDir, 'bangers-400.woff2'), DISPLAY_FAMILY);
   fontsReady = true;
 }
@@ -89,5 +91,6 @@ export function specFromPixels(b, text, size, sourceText) {
     ...(b.fill ? { fill: b.fill } : {}),
     ...(b.ink ? { ink: b.ink } : {}),
     ...(sourceText ? { sourceText } : {}),
+    ...(b.orientation === 'vertical' ? { vertical: true } : {}),
   };
 }

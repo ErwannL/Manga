@@ -1,5 +1,5 @@
 import type { Bubble } from '@manga/shared';
-import { ensureFonts } from './fonts.js';
+import { ensureFonts, ensureLightFont } from './fonts.js';
 import { computeOverlayLayout } from '@manga/client-core';
 import { UNTRANSLATED_CSS, createBubbleElement, frTranslator } from '@manga/client-core';
 import type { AppTranslator } from '@manga/client-core';
@@ -154,6 +154,7 @@ export function createOverlay(
       return;
     }
     await ensureFonts();
+    if (bubbles.some((b) => b.voice === 'whisper')) await ensureLightFont();
     if (destroyed || token !== renderToken) return;
     try {
       const natural = source ? { width: source.width, height: source.height } : { width: img.naturalWidth || 1, height: img.naturalHeight || 1 };

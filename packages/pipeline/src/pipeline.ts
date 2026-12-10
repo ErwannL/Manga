@@ -1,3 +1,4 @@
+import { isTargetLangTag } from './langs.js';
 import type { Lang } from './langs.js';
 import { directionForMode } from '@manga/shared';
 import { snapOcrToGlossary } from './glossary-snap.js';
@@ -136,11 +137,19 @@ export class StagedPipeline implements TranslationPipeline {
         ...(b?.voice && b.voice !== 'normal' ? { voice: b.voice } : {}),
       };
     });
+    // Région par région : un texte déjà dans la langue cible (ou illisible comme langue) n'est pas traduit, il reste tel quel dans l'image.
+    const detectedById = new Map(ocrResults.map((r) => [r.bubbleId, r.detectedLang ?? r.sourceLang]));
+    const keep = (id: string): Translation => ({ bubbleId: id, text: items.find((i) => i.bubbleId === id)?.text ?? '', targetLang: context.targetLang, status: 'untranslated' });
+    const toTranslate = items.filter((i) => !isTargetLangTag(detectedById.get(i.bubbleId), context.targetLang));
     let translations: Translation[] = context.skipTranslation
-      ? items.map((i) => ({ bubbleId: i.bubbleId, text: i.text, targetLang: context.targetLang, status: 'untranslated' as const }))
+      ? items.map((i) => keep(i.bubbleId))
       : ocrResults.length === 0
         ? []
-        : await translateComplete(translator, { page, items, context });
+        : await (async () => {
+            const done = toTranslate.length === 0 ? [] : await translateComplete(translator, { page, items: toTranslate, context });
+            const byId = new Map(done.map((t) => [t.bubbleId, t]));
+            return items.map((i) => byId.get(i.bubbleId) ?? keep(i.bubbleId));
+          })();
 
     signal?.throwIfAborted();
 

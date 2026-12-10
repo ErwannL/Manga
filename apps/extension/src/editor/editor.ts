@@ -2,7 +2,7 @@ import { bubbleSchema } from '@manga/shared';
 import { z } from 'zod';
 import { base64ToBlob } from '../image-capture.js';
 import type { FetchImageReply } from '../messages.js';
-import { ensureFonts } from '../fonts.js';
+import { ensureFonts, ensureLightFont } from '../fonts.js';
 import { PageRenderer } from './canvas-surface.js';
 import { overflowingIds } from './page-render.js';
 import { getSettings, getTranslator } from '../settings.js';
@@ -156,6 +156,7 @@ async function main(): Promise<void> {
   // Les corrections locales ne valent que si elles décrivent le même nombre de bulles.
   const initial = saved && saved.bubbles.length === original.bubbles.length ? mergeSaved(saved, original) : original;
   await ensureFonts(); // polices BD embarquées : mesures et dessin identiques à l'overlay
+  if (original.bubbles.some((b) => b.voice === 'whisper')) await ensureLightFont();
   const { targetLang } = await getSettings();
   const renderer = new PageRenderer(canvas, image, targetLang);
   const history = new History<EditDoc>(initial);

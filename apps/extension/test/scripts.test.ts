@@ -84,6 +84,11 @@ function fakeContext() {
       drawn.push({ text, font: this.font, direction: this.direction });
     },
     fillRect() {},
+    strokeText() {},
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
     fill() {},
   };
   return { ctx: ctx as unknown as CanvasRenderingContext2D, drawn };

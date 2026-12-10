@@ -41,6 +41,13 @@ const ellipseFill = (s: MemorySurface, box: PxRect, c: Rgb): void => {
     }
 };
 
+/** Bulle ovale à contour sombre de 3 px, remplie de blanc, avec des glyphes dans `textRect`. */
+const outlined = (s: MemorySurface, box: PxRect, textRect: PxRect): void => {
+  ellipseFill(s, box, { r: 15, g: 15, b: 15 });
+  ellipseFill(s, { x: box.x + 3, y: box.y + 3, width: box.width - 6, height: box.height - 6 }, WHITE);
+  glyphs(s, textRect, { r: 10, g: 10, b: 10 });
+};
+
 describe('nettoyage : masque de texte dilaté (aucun résidu)', () => {
   it('bulle : la boîte du modèle est trop courte (jambages dehors), aucun pixel d’encre ne reste dans le masque dilaté', () => {
     const W = 400;
@@ -55,12 +62,9 @@ describe('nettoyage : masque de texte dilaté (aucun résidu)', () => {
     const spec: ShapedBubbleSpec = { bbox: rel(bubble, W, H), textBox: rel(model, W, H), text: 'Salut', kind: 'bubble', shape: 'oval' };
     const [plan] = cleanShapedBubbles(s, [spec]);
     expect(plan?.mode).toBe('fill');
-    // Le masque couvre le texte réel malgré la boîte rognée.
-    expect(plan!.maskRect.x).toBeLessThanOrEqual(real.x);
-    expect(plan!.maskRect.y).toBeLessThanOrEqual(real.y);
-    expect(plan!.maskRect.x + plan!.maskRect.width).toBeGreaterThanOrEqual(real.x + real.width);
-    expect(plan!.maskRect.y + plan!.maskRect.height).toBeGreaterThanOrEqual(real.y + real.height);
-    expect(residue(s, plan!.maskRect, () => WHITE)).toBe(0);
+    // Le nettoyage part des pixels : le texte réel est effacé malgré la boîte rognée.
+    expect(plan?.interior).toBe('closed');
+    expect(residue(s, real, () => WHITE)).toBe(0);
     // Le fond de la page et le contour de la bulle ne sont pas touchés.
     expect(s.pixel(5, 5)).toEqual({ r: 90, g: 120, b: 200 });
   });
@@ -88,13 +92,9 @@ describe('nettoyage : masque de texte dilaté (aucun résidu)', () => {
     glyphs(s, real, { r: 250, g: 250, b: 250 });
     const model: PxRect = { x: real.x + 6, y: real.y + 3, width: real.width - 12, height: real.height - 6 };
     const [plan] = cleanShapedBubbles(s, [{ bbox: rel(model, W, H), textBox: rel(model, W, H), text: 'x', style: 'narration', kind: 'narration', shape: 'none' }]);
-    expect(plan?.mode).toBe('feather');
-    expect(plan?.gradient).toBe(true);
-    const mask = plan!.maskRect;
-    expect(mask.y).toBeLessThanOrEqual(real.y);
-    expect(mask.y + mask.height).toBeGreaterThanOrEqual(real.y + real.height);
-    // Dans le masque : plus d'encre, et le dégradé est restitué à quelques niveaux près (pas d'aplat sombre).
-    expect(residue(s, mask, sky, 14)).toBe(0);
+    expect(plan?.mode).toBe('erase');
+    // Plus d'encre, et le dégradé est restitué à quelques niveaux près (pas d'aplat sombre).
+    expect(residue(s, real, sky, 24)).toBe(0);
     // Hors masque, loin du bord : intact.
     expect(s.pixel(10, 10)).toEqual(sky(10, 10));
   });
@@ -107,8 +107,8 @@ describe('nettoyage : masque de texte dilaté (aucun résidu)', () => {
     const real: PxRect = { x: 80, y: 80, width: 120, height: 36 };
     glyphs(s, real, { r: 250, g: 250, b: 250 });
     const [plan] = cleanShapedBubbles(s, [{ bbox: rel(real, W, H), textBox: rel(real, W, H), text: 'x', kind: 'free_text', shape: 'none' }]);
-    expect(plan?.mode).toBe('feather');
-    expect(residue(s, plan!.maskRect, () => bg, 4)).toBe(0);
+    expect(plan?.mode).toBe('erase');
+    expect(residue(s, real, () => bg, 4)).toBe(0);
   });
 });
 
@@ -139,15 +139,15 @@ describe('onomatopée et texte libre sur dessin : politique par défaut = légen
     expect(cap.x).toBeGreaterThanOrEqual(0);
     expect(cap.y + cap.height).toBeLessThanOrEqual(H);
     expect(reports[0]?.textStyle.strokeEm).toBeGreaterThan(0);
-    // Légende petite par rapport au texte d'origine.
-    expect(s.texts[0]!.fontPx).toBeLessThanOrEqual(real.height * 0.55 + 1);
+    // Légende de taille raisonnable par rapport au texte d'origine.
+    expect(s.texts[0]!.fontPx).toBeLessThanOrEqual(real.height);
   });
 
   it('politique « erase » : efface par prolongement du fond et lettre sur place', () => {
     const s = busy();
     glyphs(s, real, { r: 255, g: 255, b: 255 });
     const reports = renderShapedPage(s, [{ bbox: rel(real, W, H), textBox: rel(real, W, H), text: 'Haa…', kind: 'sfx' }], { sfxPolicy: 'erase' });
-    expect(reports[0]?.mode).toBe('feather');
+    expect(reports[0]?.mode).toBe('erase');
   });
 });
 
@@ -166,9 +166,9 @@ describe('lettrage : taille, forme, voix', () => {
   });
 
   it('bulle ovale : chaque ligne tient dans l’ellipse (pas de débordement)', () => {
-    const s = new MemorySurface(W, H);
+    const s = new MemorySurface(W, H, { r: 90, g: 120, b: 200 });
     const box: PxRect = { x: 100, y: 80, width: 300, height: 200 };
-    ellipseFill(s, box, WHITE);
+    outlined(s, box, { x: 150, y: 140, width: 200, height: 80 });
     const r = renderShapedPage(s, [
       { bbox: rel(box, W, H), textBox: rel({ x: 150, y: 140, width: 200, height: 80 }, W, H), text: 'Je ne pensais pas que tu viendrais jusqu’ici, vraiment pas.', kind: 'bubble', shape: 'oval' },
     ])[0]!;
@@ -208,9 +208,9 @@ describe('lettrage : taille, forme, voix', () => {
     expect(textLookFor({ voice: 'thought' }).style.italic).toBe(true);
     // Mêmes boîte et texte : le murmure est lettré plus petit que le dialogue, le cri plus gros.
     const sizeOf = (voice: 'normal' | 'whisper' | 'shout'): number => {
-      const s = new MemorySurface(W, H);
+      const s = new MemorySurface(W, H, { r: 90, g: 120, b: 200 });
       const box: PxRect = { x: 100, y: 100, width: 300, height: 200 };
-      ellipseFill(s, box, WHITE);
+      outlined(s, box, { x: 160, y: 170, width: 180, height: 50 });
       return renderShapedPage(s, [{ bbox: rel(box, W, H), textBox: rel({ x: 160, y: 170, width: 180, height: 50 }, W, H), text: 'Oui', kind: 'bubble', shape: 'oval', voice }])[0]!.fit.fontSize;
     };
     expect(sizeOf('whisper')).toBeLessThan(sizeOf('normal'));

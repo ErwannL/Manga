@@ -53,8 +53,11 @@ export interface Surface {
   fillRect(rect: PxRect, color: Rgb): void;
   /** Largeur en pixels de `text` (une seule ligne) à la taille de police donnée. */
   measureText(text: string, fontPx: number): number;
-  /** Dessine une ligne centrée horizontalement sur `centerX`, dont le haut est à `top`. */
-  drawText(text: string, centerX: number, top: number, fontPx: number, color: Rgb): void;
+  /**
+   * Dessine une ligne centrée horizontalement sur `centerX`, dont le haut est à `top`. `rotation` : fait pivoter la ligne autour du
+   * point (`cx`, `cy`) (texte incliné d'une onomatopée) ; absent : texte droit.
+   */
+  drawText(text: string, centerX: number, top: number, fontPx: number, color: Rgb, rotation?: TextRotation): void;
   /** Choisit la police des mesures et dessins suivants (famille, graisse, italique). Absent : police unique. */
   useTextStyle?(style: TextStyle): void;
   /** Direction du texte des mesures et dessins suivants (canvas : `ctx.direction`). Absent : direction par défaut. */
@@ -68,11 +71,20 @@ export interface Surface {
   drawPixels?(rect: PxRect, rgba: Uint8ClampedArray): void;
 }
 
+/** Rotation d'une ligne de texte : angle en radians (sens horaire) autour du point (`cx`, `cy`). */
+export interface TextRotation {
+  angle: number;
+  cx: number;
+  cy: number;
+}
+
 /** Police BD (texte courant), d'affichage (cris, onomatopées, voix démoniaque) ou à chasse fixe (voix robotique). */
 export interface TextStyle {
   family: 'comic' | 'display' | 'mono';
   bold: boolean;
   italic: boolean;
+  /** Graisse légère (300), vraie police fine (murmure) ; la pile `light` de la famille BD. */
+  light?: boolean;
   /** Épaisseur du contour du texte en fraction de la taille de police (absent : sans contour). */
   strokeEm?: number;
   /** Couleur du contour. */
