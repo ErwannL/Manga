@@ -85,6 +85,7 @@ const frDict = {
   'home.lang.body':
     '{brand} lit le japonais, le coréen, le chinois et l’anglais, puis traduit vers {total} langues. Le français et l’anglais sont testés à fond : c’est là que la qualité est optimale. Les {beta} autres sont en bêta. Elles marchent, parfois très bien, parfois moins. Nous préférons vous le dire.',
   'home.lang.optimal': 'Qualité optimale, testée',
+  'home.lang.greetLabel': 'L’héroïne vous dit bonjour en plusieurs langues',
   'home.lang.betaTitle': '{n} langues en bêta · qualité variable',
 
   'home.why.title': 'Pourquoi {brand} ?',
