@@ -1,4 +1,4 @@
-import { MAX_STRIP_TILES, STRIP_ASPECT_THRESHOLD, isTallStrip, orderByReading } from '@manga/shared';
+import { MAX_STRIP_TILES, STRIP_ASPECT_THRESHOLD, editDistance, isTallStrip, orderByReading } from '@manga/shared';
 import type { Bubble, ReadingDirection } from '@manga/shared';
 import { ENCODE_QUALITY, fitWithin, pickSmallest } from './downscale.js';
 import type { EncodedImage, PreparedImage, Rasterizer, Size } from './downscale.js';
@@ -15,7 +15,12 @@ export { MAX_STRIP_TILES, STRIP_ASPECT_THRESHOLD, isTallStrip };
 /** Hauteur d'une tranche = largeur × ce rapport (avant réduction au côté long maximal). */
 export const TILE_HEIGHT_RATIO = 1.4;
 /** Part de la hauteur d'une tranche partagée avec la suivante (au minimum). */
-export const TILE_OVERLAP = 0.12;
+export const TILE_OVERLAP = 0.25;
+/**
+ * Recouvrement minimal en part de la LARGEUR de la bande : au moins la hauteur d'une grande bulle de webtoon (≈ 0,3 × largeur),
+ * pour qu'une bulle coupée par le bord bas d'une tranche soit vue entière par la suivante.
+ */
+export const MIN_TILE_OVERLAP_WIDTH_RATIO = 0.35;
 /** Au-delà de `MAX_STRIP_TILES` tranches, la hauteur des tranches grandit jusqu'à ce facteur ; au-delà, la fin de la bande n'est pas traduite. */
 export const MAX_TILE_GROWTH = 2;
 
@@ -49,11 +54,12 @@ export interface TileOptions {
  */
 export function planTiles(size: Size, options: TileOptions = {}): TilePlan {
   const { width, height } = size;
-  const overlap = Math.min(0.5, Math.max(0, options.overlap ?? TILE_OVERLAP));
   const maxTiles = Math.max(1, Math.min(MAX_STRIP_TILES, Math.floor(options.maxTiles ?? MAX_STRIP_TILES)));
   const baseHeight = Math.max(1, Math.round(width * (options.heightRatio ?? TILE_HEIGHT_RATIO)));
   if (height <= baseHeight) return { size, tiles: [{ index: 0, y: 0, height }], truncated: false, coveredHeight: height };
 
+  // Recouvrement : la part demandée, relevée pour atteindre au moins MIN_TILE_OVERLAP_WIDTH_RATIO × largeur.
+  const overlap = Math.min(0.5, Math.max(0, options.overlap ?? TILE_OVERLAP, (width * MIN_TILE_OVERLAP_WIDTH_RATIO) / baseHeight));
   const keep = 1 - overlap;
   // Hauteur minimale pour couvrir toute la bande avec `maxTiles` tranches.
   const fitHeight = Math.ceil(height / (1 + (maxTiles - 1) * keep));
@@ -239,14 +245,36 @@ export const DEDUP = {
   textContainment: 0.8,
   /** Boîtes quasi identiques : doublon même si les textes lus diffèrent. */
   iouIdentical: 0.8,
+  /** Deux boîtes de tranches différentes qui se recouvrent à plus de 50 % (IoU) sont la même bulle, quelle que soit la lecture du texte. */
+  iouAny: 0.5,
 } as const;
 
 /** Vrai si deux bulles (repère commun) désignent la même bulle de la bande. */
 export function isDuplicateBubble(a: Bubble, b: Bubble): boolean {
   const { iou, overMin } = overlapRatios(a.bbox, b.bbox);
-  if (iou >= DEDUP.iouIdentical) return true;
+  if (iou >= DEDUP.iouIdentical || iou >= DEDUP.iouAny) return true;
   if (iou >= DEDUP.iou && textSimilarity(a.sourceText, b.sourceText) >= DEDUP.textSimilarity) return true;
-  return overMin >= DEDUP.overMin && textContainment(a.sourceText, b.sourceText) >= DEDUP.textContainment;
+  if (overMin < DEDUP.overMin) return false;
+  if (textContainment(a.sourceText, b.sourceText) >= DEDUP.textContainment) return true;
+  // Centre de l'une dans la boîte de l'autre et textes courts à une faute d'OCR près (ex. 사제 / 사세) : même bulle.
+  return centerInside(a.bbox, b.bbox) && nearlySameShortText(a.sourceText, b.sourceText);
+}
+
+const centerInside = (a: Box, b: Box): boolean => {
+  const inside = (p: Box, q: Box): boolean => {
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    return cx >= q.x && cx <= q.x + q.w && cy >= q.y && cy <= q.y + q.h;
+  };
+  return inside(a, b) || inside(b, a);
+};
+
+/** Textes d'au plus 8 caractères (hors ponctuation) qui ne diffèrent que d'un caractère : une même lecture de l'OCR à une confusion près. */
+function nearlySameShortText(a: string, b: string): boolean {
+  const x = normalizeText(a);
+  const y = normalizeText(b);
+  if (x === '' || y === '' || [...x].length > 8 || [...y].length > 8) return false;
+  return editDistance(x, y, 1) <= 1;
 }
 
 interface Candidate {

@@ -4,7 +4,8 @@ import type { TranslateRequest, Translation, Translator } from '../types.js';
 import {
   DEFAULT_MODEL,
   PipelineOutputError,
-  parseJsonResponse,
+  STRICT_JSON_REMINDER,
+  requestJson,
   reportCost,
   systemFor,
   requestOptions,
@@ -76,20 +77,23 @@ export class AnthropicTranslator implements Translator {
     };
 
     context.signal?.throwIfAborted();
-    const response = await this.options.client.messages.create(
-      {
-        model: this.model,
-        // Mode lean : ~200 tokens de marge + ~150 par bulle (JSON + traduction), borné à 4096.
-        max_tokens: this.options.lean ? Math.min(4096, 200 + 150 * items.length) : 4096,
-        system: systemFor(TRANSLATOR_SYSTEM_PROMPT, this.options.lean),
-        ...(this.options.lean ? { output_config: { effort: this.options.lean.effort } } : {}),
-        messages: [{ role: 'user', content: JSON.stringify(payload) }],
-      },
-      requestOptions(context.signal),
+    const raw = await requestJson(
+      (strict) =>
+        this.options.client.messages.create(
+          {
+            model: this.model,
+            // Mode lean : ~200 tokens de marge + ~150 par bulle (JSON + traduction), borné à 4096.
+            max_tokens: this.options.lean ? Math.min(4096, 200 + 150 * items.length) : 4096,
+            system: systemFor(TRANSLATOR_SYSTEM_PROMPT, this.options.lean),
+            ...(this.options.lean ? { output_config: { effort: this.options.lean.effort } } : {}),
+            messages: [{ role: 'user', content: strict ? `${STRICT_JSON_REMINDER}\n${JSON.stringify(payload)}` : JSON.stringify(payload) }],
+          },
+          requestOptions(context.signal),
+        ),
+      (response) => reportCost(this.options.onCost, response, this.model, this.pricing),
     );
-    await reportCost(this.options.onCost, response, this.model, this.pricing);
 
-    const parsed = translationOutputSchema.safeParse(parseJsonResponse(response));
+    const parsed = translationOutputSchema.safeParse(raw);
     if (!parsed.success) {
       throw new PipelineOutputError(`Sortie de traduction invalide : ${parsed.error.message}`);
     }

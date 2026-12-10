@@ -304,4 +304,5 @@ export const en: Record<SiteKey, string> = {
   'account.apiErr.QUOTA_EXCEEDED': 'Page quota used up: upgrade your plan or buy credits.',
   'account.apiErr.PIPELINE_FAILED': 'The translation service is temporarily unavailable, please try again later.',
   'account.apiErr.PIPELINE_TIMEOUT': 'The translation service took too long to respond, please try again later.',
+  'account.apiErr.PIPELINE_BAD_OUTPUT': 'The translation service returned an unreadable answer for this part of the page. Nothing more was attempted; try again later.',
 };

@@ -5,11 +5,13 @@ import type { Bubble, BubbleDetector, OcrEngine, OcrResult, Page, StageOptions }
 import {
   DEFAULT_MODEL,
   PipelineOutputError,
-  parseJsonResponse,
+  STRICT_JSON_REMINDER,
+  requestJson,
   reportCost,
   systemFor,
   requestOptions,
   type AnthropicAdapterOptions,
+  type MessageParams,
   type Pricing,
 } from './anthropic-common.js';
 import { resolvePricing } from './pricing.js';
@@ -74,11 +76,28 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
   }
 
   private async callModel(page: Page, signal: AbortSignal | undefined): Promise<VisionOutput> {
-    const response = await this.options.client.messages.create(
-      {
+    const raw = await requestJson(
+      (strict) => this.options.client.messages.create(this.params(page, strict), requestOptions(signal)),
+      (response) => reportCost(this.options.onCost, response, this.model, this.pricing),
+    );
+    const parsed = visionOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new PipelineOutputError(`Sortie vision invalide : ${parsed.error.message}`);
+    }
+    const ids = new Set<string>();
+    for (const b of parsed.data.bubbles) {
+      if (ids.has(b.id)) throw new PipelineOutputError(`Sortie vision invalide : id de bulle dupliqué (${b.id})`);
+      ids.add(b.id);
+    }
+    return parsed.data;
+  }
+
+  /** `strict` : unique nouvel essai après une réponse illisible (rappel « JSON seul », périmètre réduit : max_tokens plus bas, sans polygones). */
+  private params(page: Page, strict: boolean): MessageParams {
+    return {
         model: this.model,
-        // Nombre de bulles inconnu avant l'appel : max_tokens reste à 4096 (un JSON tronqué serait invalide).
-        max_tokens: 4096,
+        // Nombre de bulles inconnu avant l'appel : max_tokens reste à 4096 (un JSON tronqué serait invalide) ; réduit au nouvel essai.
+        max_tokens: strict ? 2048 : 4096,
         system: systemFor(SYSTEM_PROMPT, this.options.lean),
         ...(this.options.lean ? { output_config: { effort: this.options.lean.effort } } : {}),
         messages: [
@@ -102,24 +121,13 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
                   .filter((t) => t !== '')
                   .join(' '),
               },
+              ...(strict
+                ? [{ type: 'text' as const, text: `${STRICT_JSON_REMINDER} Pas de "polygon" ; seulement les bulles les plus nettes.` }]
+                : []),
             ],
           },
         ],
-      },
-      requestOptions(signal),
-    );
-    await reportCost(this.options.onCost, response, this.model, this.pricing);
-
-    const parsed = visionOutputSchema.safeParse(parseJsonResponse(response));
-    if (!parsed.success) {
-      throw new PipelineOutputError(`Sortie vision invalide : ${parsed.error.message}`);
-    }
-    const ids = new Set<string>();
-    for (const b of parsed.data.bubbles) {
-      if (ids.has(b.id)) throw new PipelineOutputError(`Sortie vision invalide : id de bulle dupliqué (${b.id})`);
-      ids.add(b.id);
-    }
-    return parsed.data;
+    };
   }
 
   async detect(page: Page, options?: StageOptions): Promise<Bubble[]> {

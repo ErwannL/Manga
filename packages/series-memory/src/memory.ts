@@ -57,6 +57,19 @@ export class SeriesMemoryService {
   }
 
   /**
+   * Tous les termes sources connus de la série (glossaire, noms et alias des personnages), pour rapprocher une
+   * lecture d'OCR approximative d'un terme connu (`recall` ne rend que les termes déjà présents à l'identique dans le texte).
+   */
+  async sourceTerms(): Promise<string[]> {
+    const { store, seriesId } = this.options;
+    const [glossary, characters] = await Promise.all([store.listGlossary(seriesId), store.listCharacters(seriesId)]);
+    const terms = new Set<string>();
+    for (const g of glossary) terms.add(g.sourceTerm);
+    for (const c of characters) for (const n of [c.sourceName, ...c.aliases]) terms.add(n);
+    return [...terms].slice(0, 500);
+  }
+
+  /**
    * Entrées pertinentes pour les textes donnés : correspondance exacte, insensible à la casse, noms et alias
    * de personnages inclus. Priorité : termes verrouillés, personnages, autres termes, expressions ; borné.
    */

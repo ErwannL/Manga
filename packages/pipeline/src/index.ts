@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './langs.js';
 export * from './reading-order.js';
 export * from './pipeline.js';
+export * from './glossary-snap.js';
 export * from './factory.js';
 export * from './models.js';
 export * from './adapters/fake.js';

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SeriesMemoryService } from '@manga/series-memory';
 import type { Lang, Page, PipelineResult, TranslatedPage } from '@manga/pipeline';
+import { PipelineOutputError } from '@manga/pipeline';
 import { ECO_PAGE_COST_FACTOR, ECO_QUOTA_PAGES, LANGS, MAX_IMAGE_BASE64_LENGTH, NO_SERIES_MEMORY_VERSION, translatePageRequestSchema } from '@manga/shared';
 import type { Bubble, ImageMimeType, SeriesWarningDto, TranslatePageResponse } from '@manga/shared';
 import { AppError } from '../errors.js';
@@ -260,6 +261,9 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         await refundOnce();
         if (timedOut) {
           throw new AppError(504, 'PIPELINE_TIMEOUT', 'Le service de traduction a mis trop de temps à répondre, réessayez plus tard');
+        }
+        if (err instanceof PipelineOutputError && err.code === 'PIPELINE_BAD_OUTPUT') {
+          throw new AppError(502, 'PIPELINE_BAD_OUTPUT', 'Le service de traduction a renvoyé une réponse illisible pour cette partie de la page, réessayez plus tard');
         }
         throw pipelineFailure();
       } finally {

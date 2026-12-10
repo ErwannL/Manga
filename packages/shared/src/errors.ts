@@ -37,6 +37,7 @@ export const API_ERROR_CODES = [
   'QUOTA_EXCEEDED',
   'PIPELINE_FAILED',
   'PIPELINE_TIMEOUT',
+  'PIPELINE_BAD_OUTPUT',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 

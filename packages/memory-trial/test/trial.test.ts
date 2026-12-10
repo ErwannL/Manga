@@ -148,12 +148,12 @@ describe('aucun réessai, aucune fuite de clé', () => {
     expect(JSON.parse(await readFile(resultsFile, 'utf8'))).toEqual(report);
   });
 
-  it('une réponse JSON invalide n\'est pas rejouée', async () => {
-    const client = cannedClient(await loadCanned('consistent'), { rawAt: { 1: 'pas du json' } });
+  it('une réponse JSON invalide : un seul nouvel essai, puis arrêt', async () => {
+    const client = cannedClient(await loadCanned('consistent'), { rawAt: { 1: 'pas du json', 2: 'toujours pas du json' } });
     const report = await runMemoryTrial({ fixturesDir, resultsFile: await outFile(), client, maxCostMicroEur: DEFAULT_MAX_COST_MICROEUR });
-    expect(client.calls).toHaveLength(2);
+    expect(client.calls).toHaveLength(3);
     expect(report.error).toContain('ch1-p1');
-    expect(report.totals.calls).toBe(2); // le coût de l'appel invalide est compté
+    expect(report.totals.calls).toBe(3); // le coût de chaque appel invalide est compté
   });
 
   it("masque la clé dans les erreurs écrites et n'écrit jamais de clé dans le JSON", async () => {
