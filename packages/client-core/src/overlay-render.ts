@@ -121,6 +121,7 @@ export function toSpecs(bubbles: readonly Bubble[]): ShapedBubbleSpec[] {
     voice: b.voice,
     fill: b.fill,
     ink: b.ink,
+    sourceText: b.sourceText,
   }));
 }
 

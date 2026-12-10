@@ -56,7 +56,23 @@ export function toResponseBubbles(
       ...(b.polygon && b.polygon.length >= 3
         ? { polygon: b.polygon.slice(0, 256).map((p) => ({ x: clamp01(p.x / size.width), y: clamp01(p.y / size.height) })) }
         : {}),
+      ...(b.textBox
+        ? {
+            textBox: {
+              x: clamp01(b.textBox.x / size.width),
+              y: clamp01(b.textBox.y / size.height),
+              w: clamp01(b.textBox.width / size.width),
+              h: clamp01(b.textBox.height / size.height),
+            },
+          }
+        : {}),
       ...(b.style ? { style: b.style } : {}),
+      ...(b.kind ? { kind: b.kind } : {}),
+      ...(b.shape ? { shape: b.shape } : {}),
+      ...(b.voice ? { voice: b.voice } : {}),
+      ...(b.fill ? { fill: b.fill } : {}),
+      ...(b.ink ? { ink: b.ink } : {}),
+      ...(b.orientation ? { orientation: b.orientation } : {}),
       sourceText: ocr.text,
       translatedText: translation.text,
       ...(translation.status === 'untranslated' ? { status: 'untranslated' as const } : {}),

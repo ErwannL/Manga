@@ -11,13 +11,14 @@ import {
   dilationPad,
   edgeInterpolatedPixels,
   flatPixels,
+  floodInterior,
   growRect,
   inkExtent,
   intersectRect,
-  readRect,
   sampleRing,
   unionRect,
 } from './mask.js';
+import type { FloodRegion } from './mask.js';
 import type { RenderOptions } from './render.js';
 import { boundsRect, containsPoint, insetShape, scaleShape, shapeBounds, shapeFromBubble } from './shape.js';
 import type { Shape } from './shape.js';
@@ -40,6 +41,8 @@ export interface ShapedBubbleSpec {
   /** Fond de la bulle et encre d'origine (`#rrggbb`) vus par le modèle : indices, les pixels font foi. */
   fill?: string | undefined;
   ink?: string | undefined;
+  /** Texte d'origine : sert à estimer la taille des caractères d'origine (la traduction n'est pas lettrée beaucoup plus petite). */
+  sourceText?: string | undefined;
   /** Taille de police imposée (px) ; sinon la plus grande qui tient. */
   fontSize?: number | null | undefined;
 }
@@ -67,6 +70,8 @@ export interface ShapedPlan {
   maskRect: PxRect;
   kind: LetterKind;
   look: TextLook;
+  /** Taille estimée des caractères d'origine (px), 0 si inconnue. */
+  sourceGlyph: number;
   /** Zone de la légende en mode `caption`. */
   captionRect?: PxRect;
   /** Remplissage des bords en dégradé (anneau non uni) plutôt qu'en aplat. */
@@ -123,6 +128,9 @@ const corners = (r: PxRect): Array<[number, number]> => [
 /** Part du rayon de la forme réservée au trait et aux picots du bord, selon le contour. */
 const SHAPE_INSET: Record<LetterShape, number> = { oval: 0.1, cloud: 0.12, jagged: 0.15, rect: 0.06, none: 0.03 };
 
+/** Rayon (part de l'ellipse de la boîte) dans lequel le masque doit rester : les picots et nuages ont un bord intérieur plus rentré. */
+const ELLIPSE_SAFE: Record<LetterShape, number> = { oval: 0.94, rect: 1, none: 1, cloud: 0.88, jagged: 0.82 };
+
 /** Taille de police minimale lisible, proportionnelle à la largeur de la page. */
 const legibleMin = (surface: Surface): number => clamp(Math.round(surface.width * 0.012), 9, 14);
 
@@ -139,7 +147,7 @@ function textExtent(surface: Surface, bboxPx: PxRect, textPx: PxRect | undefined
     return found ?? clampRect({ x: bboxPx.x + mx, y: bboxPx.y + my, width: bboxPx.width - 2 * mx, height: bboxPx.height - 2 * my }, W, H) ?? bboxPx;
   }
   // Texte sans bulle : la boîte du modèle est souvent trop courte (jambages, ombre) ; on cherche l'encre un peu au-delà.
-  const search = clampRect(growRect(bboxPx, Math.round(bboxPx.width * 0.1) + 2, Math.round(bboxPx.height * 0.3) + 2), W, H);
+  const search = clampRect(growRect(bboxPx, Math.round(bboxPx.width * 0.1) + 2, Math.round(bboxPx.height * 0.12) + 2), W, H);
   if (!search) return bboxPx;
   const ring = sampleRing(surface, search, 4, 1);
   const found = inkExtent(surface, search, ring.median);
@@ -198,22 +206,53 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
   const kind = spec.kind ?? kindFromStyle(spec.style);
   const voice = spec.voice ?? voiceFromStyle(spec.style);
   const look = textLookFor({ kind, voice, style: spec.style });
-  const shapeHint: LetterShape = spec.shape ?? (kind === 'bubble' ? 'oval' : kind === 'narration' ? (spec.polygon ? 'rect' : 'none') : 'none');
+  let shapeHint: LetterShape = spec.shape ?? (kind === 'bubble' ? 'oval' : kind === 'narration' ? (spec.polygon ? 'rect' : 'none') : 'none');
+  // Bandeau hérité sans forme : si le bord intérieur de sa boîte est un aplat, c'est un cadre rectangulaire.
+  if (!spec.shape && kind === 'narration' && !spec.polygon) {
+    const inner = growRect(bboxPx, -8, -8);
+    if (inner.width > 8 && inner.height > 8 && sampleRing(surface, inner, 3, 0).spread <= 6) shapeHint = 'rect';
+  }
   // Texte dans un contour (bulle ou bandeau cadré) : on remplit avec la couleur de la bulle ; sinon avec celle du dessin autour.
   const framed = (kind === 'bubble' || kind === 'narration') && (shapeHint !== 'none' || spec.polygon !== undefined);
   const bubbleShape = shapeFromBubble(spec.bbox, spec.polygon, kind === 'narration' || shapeHint === 'rect' ? 'narration' : undefined, W, H);
   if (!bubbleShape) return undefined;
 
   const bubbleBg = (): Rgb => bubbleFill(surface, bubbleShape, { x: 0, y: 0, width: 0, height: 0 }).background;
-  const ext = textExtent(surface, bboxPx, textPx, framed, bubbleBg);
-  const clipBox = unionRect(bboxPx, ext);
+  let ext = textExtent(surface, bboxPx, textPx, framed, bubbleBg);
+  // Intérieur réel de la bulle (le trait du contour arrête la diffusion) : la boîte du modèle est souvent décalée ou trop grande,
+  // alors que les glyphes, eux, sont des trous exacts dans le fond de la bulle.
+  let interior: FloodRegion | undefined;
+  if (framed) {
+    const lim = clampRect(growRect(bboxPx, Math.round(bboxPx.width * 0.25), Math.round(bboxPx.height * 0.25)), W, H);
+    const flooded = lim ? floodInterior(surface, ext, bubbleFill(surface, bubbleShape, ext).background, lim) : undefined;
+    // Plausible : pas démesuré par rapport à la boîte du modèle.
+    if (flooded && flooded.bounds.width * flooded.bounds.height <= 2.2 * bboxPx.width * bboxPx.height) {
+      interior = flooded;
+      if (flooded.ink) ext = flooded.ink;
+    }
+  }
+  // Dans un contour, le masque s'arrête en deçà du trait (quelques px à l'intérieur de la boîte), sauf si le texte lui-même y touche.
+  const outline = clamp(Math.round(0.03 * Math.min(bboxPx.width, bboxPx.height)), 2, 5);
+  const clipBox = unionRect(clampRect(growRect(bboxPx, -outline, -outline), W, H) ?? bboxPx, ext);
 
   // Masque : boîte serrée dilatée. Dans un contour, jamais au-delà de la bulle (le trait est préservé) ni hors de sa forme.
   let mask = dilatedMask(ext, W, H);
-  if (framed) {
+  if (framed && interior) {
+    // Intérieur connu : le masque reste dans la zone diffusée (jamais sur le trait), sa taille réduite par paliers au besoin.
+    const inside = (m: PxRect): boolean => [...corners(m), [m.x + m.width / 2, m.y], [m.x + m.width / 2, m.y + m.height], [m.x, m.y + m.height / 2], [m.x + m.width, m.y + m.height / 2]].every(([x, y]) => interior!.contains(x! - (x! >= m.x + m.width ? 1 : 0), y! - (y! >= m.y + m.height ? 1 : 0)));
+    const full = dilationPad(ext);
+    mask = ext;
+    for (const k of [1, 0.6, 0.3]) {
+      const m = dilatedMask(ext, W, H, Math.round(full * k));
+      if (inside(m)) {
+        mask = m;
+        break;
+      }
+    }
+  } else if (framed) {
     mask = intersectRect(mask, clipBox) ?? ext;
     if (bubbleShape.kind !== 'rect') {
-      const inside = (x: number, y: number): boolean => (bubbleShape.kind === 'polygon' ? containsPoint(bubbleShape, x, y) : inEllipse(clipBox, x, y, 1.03));
+      const inside = (x: number, y: number): boolean => (bubbleShape.kind === 'polygon' ? containsPoint(bubbleShape, x, y) : inEllipse(clipBox, x, y, ELLIPSE_SAFE[shapeHint]));
       const full = dilationPad(ext);
       for (const k of [1, 0.6, 0.3, 0]) {
         const m = intersectRect(dilatedMask(ext, W, H, Math.round(full * k)), clipBox) ?? ext;
@@ -242,15 +281,18 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
     }
   }
 
+  // Taille des caractères d'origine : surface du texte / nombre de caractères (case ~ 1 x 1,25).
+  const chars = [...(spec.sourceText ?? '').replace(/\s+/g, '')].length;
+  const sourceGlyph = chars > 0 ? Math.sqrt((ext.width * ext.height) / (chars * 1.25)) : 0;
   const cleanShape: Shape = { kind: 'rect', x: mask.x, y: mask.y, width: mask.width, height: mask.height };
   if (mode === 'caption') {
     const captionRect = captionArea(surface, ext);
     const captionShape: Shape = { kind: 'rect', x: captionRect.x, y: captionRect.y, width: captionRect.width, height: captionRect.height };
-    return { shape: bubbleShape, cleanShape, textShape: captionShape, background, mode, textRect: ext, maskRect: mask, kind, look, captionRect };
+    return { shape: bubbleShape, cleanShape, textShape: captionShape, background, mode, textRect: ext, maskRect: mask, kind, look, sourceGlyph, captionRect };
   }
 
   // Zone du texte traduit : la bulle (réunie au masque, qui est effacé) ; sans bulle, uniquement le masque effacé.
-  const region = framed ? unionRect(bboxPx, mask) : mask;
+  const region = framed ? (interior ? unionRect(interior.bounds, mask) : unionRect(bboxPx, mask)) : mask;
   const regionClamped = clampRect(region, W, H) ?? region;
   let shape: Shape;
   if (framed && spec.polygon && bubbleShape.kind === 'polygon') shape = bubbleShape;
@@ -263,7 +305,7 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
   const small = Math.min(b.right - b.left, b.bottom - b.top);
   const inset = options.padding ?? Math.max(framed ? 3 : 2, Math.round(small * SHAPE_INSET[framed ? shapeHint : 'none']));
   const textShape = insetShape(shape, inset);
-  return { shape, cleanShape, textShape, background, mode, textRect: ext, maskRect: mask, kind, look, ...(gradient ? { gradient } : {}) };
+  return { shape, cleanShape, textShape, background, mode, textRect: ext, maskRect: mask, kind, look, sourceGlyph, ...(gradient ? { gradient } : {}) };
 }
 
 /** Peint le masque : aplat de la couleur de la bulle, ou prolongement des bords du dessin avec un bord adouci. */
@@ -321,7 +363,11 @@ export function letterShapedBubbles(
     // Fond sous la légende : c'est le dessin, on l'échantillonne là où elle sera écrite.
     let background = plan.background;
     if (caption && plan.captionRect) background = sampleRing(surface, plan.captionRect, 3, 0).median;
-    const fg = caption ? textColorFor(background) : inkFor(background, spec.ink, look);
+    const crisp = caption ? textColorFor(background) : inkFor(background, spec.ink, look);
+    // Murmure : texte adouci de 30 % vers le fond.
+    const fg: Rgb = look.soft
+      ? { r: Math.round(crisp.r * 0.7 + background.r * 0.3), g: Math.round(crisp.g * 0.7 + background.g * 0.3), b: Math.round(crisp.b * 0.7 + background.b * 0.3) }
+      : crisp;
     const textStyle: TextStyle = { ...look.style };
     if (caption) {
       textStyle.strokeEm = 0.16;
@@ -343,8 +389,14 @@ export function letterShapedBubbles(
     else if (caption) maxFont = Math.max(minFont, Math.min(height * 0.7, plan.textRect.height * 0.55));
     else {
       maxFont = Math.max(minFont, Math.round((boxy ? 0.85 : 0.3) * height * look.sizeFactor));
+      // Petite bulle : la traduction peut être lettrée à peu près à la taille d'origine (si elle y tient).
+      if (plan.sourceGlyph > 0) maxFont = Math.max(maxFont, Math.round(plan.sourceGlyph * 1.05 * look.sizeFactor));
       // Texte sans bulle : jamais beaucoup plus gros que le texte d'origine.
-      if (plan.kind !== 'bubble' || boxy) maxFont = Math.min(maxFont, Math.max(minFont, Math.round(plan.textRect.height * 1.25 * look.sizeFactor)));
+      if (plan.kind !== 'bubble' || boxy) {
+        let cap = Math.round(plan.textRect.height * 1.25 * Math.min(look.sizeFactor, 1.15));
+        if (plan.sourceGlyph > 0) cap = Math.min(cap, Math.round(plan.sourceGlyph * 1.3 * Math.min(look.sizeFactor, 1.15)));
+        maxFont = Math.min(maxFont, Math.max(minFont, cap));
+      }
     }
     const fitWith = (shape: typeof plan.textShape, min: number): ShapeFitResult =>
       fitInShape({

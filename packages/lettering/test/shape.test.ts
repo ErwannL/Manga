@@ -166,7 +166,7 @@ describe('renderShapedPage', () => {
   /** MemorySurface qui sait remplir une forme et mémorise le style de texte demandé. */
   class ShapeSurface extends MemorySurface {
     styles: TextStyle[] = [];
-    useTextStyle(style: TextStyle): void {
+    override useTextStyle(style: TextStyle): void {
       this.styles.push(style);
     }
     fillShape(shape: Shape, c: { r: number; g: number; b: number }): void {

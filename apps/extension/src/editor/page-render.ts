@@ -5,7 +5,20 @@ import type { EditDoc } from './state.js';
 
 /** Bulles éditées vers entrées du lettrage en forme (mêmes règles que l'overlay : contour, style, taille imposée). */
 export function specsFromDoc(doc: EditDoc): ShapedBubbleSpec[] {
-  return doc.bubbles.map((b) => ({ bbox: b.bbox, polygon: b.polygon, style: b.style, text: b.text, fontSize: b.fontSize }));
+  return doc.bubbles.map((b) => ({
+    bbox: b.bbox,
+    polygon: b.polygon,
+    style: b.style,
+    text: b.text,
+    fontSize: b.fontSize,
+    textBox: b.textBox,
+    kind: b.kind,
+    shape: b.shape,
+    voice: b.voice,
+    fill: b.fill,
+    ink: b.ink,
+    sourceText: b.sourceText,
+  }));
 }
 
 /**

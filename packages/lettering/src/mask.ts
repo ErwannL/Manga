@@ -246,3 +246,135 @@ export function flatPixels(area: PxRect, color: Rgb): Uint8ClampedArray {
   for (let i = 0; i < area.width * area.height; i++) out.set([color.r, color.g, color.b, 255], i * 4);
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Intérieur réel d'une bulle : remplissage par diffusion depuis le texte, borné par le trait du contour.
+
+export interface FloodRegion {
+  /** Boîte englobante de l'intérieur (coordonnées de la surface). */
+  bounds: PxRect;
+  /** Le pixel (x, y) de la surface est-il à l'intérieur (fond de la bulle, hors encre) ? */
+  contains(x: number, y: number): boolean;
+  /** Étendue exacte de l'encre : pixels qui ne sont pas du fond mais sont entourés de fond de tous les côtés (les glyphes, pas le trait du contour). */
+  ink?: PxRect;
+}
+
+/**
+ * Intérieur d'une bulle : zone connexe de pixels proches de `background` (à `tol` près) qui touche `seed` (la boîte du
+ * texte donnée par le modèle), cherchée dans `limit`. Le trait du contour arrête la diffusion. Les glyphes sont des trous
+ * entourés de fond sur les quatre axes : leur boîte donne l'étendue exacte du texte, indépendamment de la boîte du modèle.
+ * Undefined si la diffusion déborde de `limit` (contour ouvert : le fond de la page a la couleur de la bulle) ou si rien
+ * ne démarre dans `seed`.
+ */
+export function floodInterior(surface: Surface, seed: PxRect, background: Rgb, limit: PxRect, tol = 40): FloodRegion | undefined {
+  const read = readRect(surface, limit);
+  if (!read) return undefined;
+  const { rect, pixels } = read;
+  const { width, height, data } = pixels;
+  const n = width * height;
+  const passable = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    if (colorDistance({ r: data[o] ?? 0, g: data[o + 1] ?? 0, b: data[o + 2] ?? 0 }, background) <= tol) passable[i] = 1;
+  }
+  const seen = new Uint8Array(n);
+  const stack: number[] = [];
+  for (let y = Math.max(0, seed.y - rect.y); y < Math.min(height, seed.y + seed.height - rect.y); y++)
+    for (let x = Math.max(0, seed.x - rect.x); x < Math.min(width, seed.x + seed.width - rect.x); x++) {
+      const i = y * width + x;
+      if (passable[i] && !seen[i]) {
+        seen[i] = 1;
+        stack.push(i);
+      }
+    }
+  if (stack.length === 0) return undefined;
+  let x0 = width;
+  let y0 = height;
+  let x1 = -1;
+  let y1 = -1;
+  const push = (j: number): void => {
+    if (passable[j] && !seen[j]) {
+      seen[j] = 1;
+      stack.push(j);
+    }
+  };
+  while (stack.length > 0) {
+    const i = stack.pop()!;
+    const x = i % width;
+    const y = (i - x) / width;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (x > 0) push(i - 1);
+    if (x < width - 1) push(i + 1);
+    if (y > 0) push(i - width);
+    if (y < height - 1) push(i + width);
+  }
+  // Déborde de la zone de recherche : contour ouvert, résultat inutilisable (sauf bord d'image).
+  const touches = (x0 <= 0 && rect.x > 0) || (y0 <= 0 && rect.y > 0) || (x1 >= width - 1 && rect.x + width < surface.width) || (y1 >= height - 1 && rect.y + height < surface.height);
+  if (touches) return undefined;
+
+  // Trous : pixels hors diffusion qui ont du fond diffusé à gauche, à droite, au-dessus et en dessous.
+  const left = new Uint8Array(n);
+  const right = new Uint8Array(n);
+  const up = new Uint8Array(n);
+  const down = new Uint8Array(n);
+  for (let y = 0; y < height; y++) {
+    let f = 0;
+    for (let x = 0; x < width; x++) {
+      left[y * width + x] = f;
+      if (seen[y * width + x]) f = 1;
+    }
+    f = 0;
+    for (let x = width - 1; x >= 0; x--) {
+      right[y * width + x] = f;
+      if (seen[y * width + x]) f = 1;
+    }
+  }
+  for (let x = 0; x < width; x++) {
+    let f = 0;
+    for (let y = 0; y < height; y++) {
+      up[y * width + x] = f;
+      if (seen[y * width + x]) f = 1;
+    }
+    f = 0;
+    for (let y = height - 1; y >= 0; y--) {
+      down[y * width + x] = f;
+      if (seen[y * width + x]) f = 1;
+    }
+  }
+  const rows = new Uint32Array(height);
+  const cols = new Uint32Array(width);
+  let holes = 0;
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const i = y * width + x;
+      if (!seen[i] && left[i] && right[i] && up[i] && down[i]) {
+        rows[y] = (rows[y] ?? 0) + 1;
+        cols[x] = (cols[x] ?? 0) + 1;
+        holes++;
+      }
+    }
+  let ink: PxRect | undefined;
+  if (holes >= 6) {
+    let ya = y0;
+    while (ya <= y1 && (rows[ya] ?? 0) < 2) ya++;
+    let yb = y1;
+    while (yb > ya && (rows[yb] ?? 0) < 2) yb--;
+    let xa = x0;
+    while (xa <= x1 && (cols[xa] ?? 0) < 2) xa++;
+    let xb = x1;
+    while (xb > xa && (cols[xb] ?? 0) < 2) xb--;
+    if (ya <= y1 && xa <= x1) ink = { x: rect.x + xa, y: rect.y + ya, width: xb - xa + 1, height: yb - ya + 1 };
+  }
+  return {
+    bounds: { x: rect.x + x0, y: rect.y + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 },
+    contains: (gx, gy) => {
+      const x = Math.floor(gx) - rect.x;
+      const y = Math.floor(gy) - rect.y;
+      return x >= 0 && y >= 0 && x < width && y < height && seen[y * width + x] === 1;
+    },
+    ...(ink ? { ink } : {}),
+  };
+}

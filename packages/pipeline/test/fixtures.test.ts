@@ -59,6 +59,7 @@ describe('fixtures CJK', () => {
       'LICENSE.md',
       'formats',
       'make-format-fixtures.mjs',
+      'make-quality-fixtures.mjs',
       'overlay-ko-thought.json',
       'overlay-ko-thought.png',
       'page-01-ja.png',
@@ -66,6 +67,7 @@ describe('fixtures CJK', () => {
       'page-03-zh.png',
       'page-04-en.png',
       'pages.json',
+      'quality',
       'results',
     ]);
   });
