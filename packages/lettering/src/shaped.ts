@@ -2,12 +2,12 @@ import { luminance, textColorFor } from './background.js';
 import { relToPx } from './geometry.js';
 import { fitInShape } from './fit-shape.js';
 import type { ShapeFitResult } from './fit-shape.js';
-import { frameLineMask, glyphFallback, glyphFallbackPatch, interiorPatch, interiorTextShape, locateInterior } from './interior.js';
+import { contourDarkness, frameLineMask, glyphFallback, glyphFallbackPatch, inkResidue, interiorPatch, interiorTextShape, locateInterior, opaqueInteriorPatch, translucentPatch } from './interior.js';
 import type { PaintPatch } from './interior.js';
 import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
 import type { TextLook } from './look.js';
 import { clampRect, growRect, sampleRing } from './mask.js';
-import { analyzeOnArt, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect, unrotatedSize } from './onart.js';
+import { analyzeOnArt, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect, sfxArtPatch, unrotatedSize } from './onart.js';
 import { floodComponent } from './pixelops.js';
 import type { RenderOptions } from './render.js';
 import { insetShape, shapeBounds, shapeFromBubble } from './shape.js';
@@ -120,13 +120,29 @@ export function contrastRatio(a: Rgb, b: Rgb): number {
 const SHAPE_INSET: Record<LetterShape, number> = { oval: 0.1, cloud: 0.12, jagged: 0.15, rect: 0.06, none: 0.03 };
 
 /**
- * Part de contours structurels (visage, personnage) du voisinage au-delà de laquelle le texte posé sur le dessin n'est pas effacé : on garde
- * l'original et on écrit une légende. En dessous, fond lisse, grainé, fumé ou éclaboussé : effacement et lettrage sur place.
+ * Part de contours structurels (visage, personnage) du voisinage au-delà de laquelle un texte libre (pas une onomatopée, voir
+ * `SFX_IMPOSSIBLE_DETAIL`) posé sur le dessin n'est pas effacé : on garde l'original et on écrit une légende. En dessous, fond lisse, grainé, fumé ou éclaboussé : effacement et lettrage sur place.
  */
 export const BUSY_DETAIL = 0.3;
 /** Onomatopée de grande taille (hauteur d'encre en px) : le décor chargé autour pèse moins, on tolère un peu plus de détail avant de renoncer à l'effacer. */
 const LARGE_SFX_PX = 100;
 const LARGE_SFX_BUSY_BONUS = 0.06;
+
+/**
+ * Onomatopée sur le dessin impossible à effacer proprement (seul cas où elle garde une légende) : ses glyphes dilatés couvrent plus de
+ * `SFX_IMPOSSIBLE_COVER` (60 %) de sa boîte ET le voisinage est un dessin très détaillé (part de contours structurels au-delà de
+ * `SFX_IMPOSSIBLE_DETAIL`, un visage en gros plan). Partout ailleurs, même sur un personnage ou un vêtement, elle est effacée par
+ * reconstruction et la traduction est redessinée par-dessus, grande, dans le même style : elle masque le reste de la reconstruction.
+ */
+export const SFX_IMPOSSIBLE_COVER = 0.6;
+export const SFX_IMPOSSIBLE_DETAIL = 0.45;
+
+/** Vrai si l'onomatopée analysée tombe dans le cas « impossible » (voir `SFX_IMPOSSIBLE_COVER`). */
+export function sfxImpossible(an: { erase: Uint8Array; ink: PxRect; detail: number }): boolean {
+  let covered = 0;
+  for (const v of an.erase) covered += v;
+  return an.detail > SFX_IMPOSSIBLE_DETAIL && covered > SFX_IMPOSSIBLE_COVER * Math.max(1, an.ink.width * an.ink.height);
+}
 
 /** Panneau de taille « affiche » (côtés minimal et maximal de la zone de texte, px) : assez grand pour qu'une légende ait un sens. */
 const POSTER_MIN_SIDE = 60;
@@ -201,6 +217,12 @@ const emptyPlan = (shape: Shape, kind: LetterKind, look: TextLook, bboxPx: PxRec
   sourceGlyph: 0,
 });
 
+
+/** Pixels d'encre résiduelle tolérés après reconstruction d'une bulle translucide (au-delà : aplat opaque). */
+const TRANSLUCENT_MAX_RESIDUE = 40;
+/** Bulle translucide : part minimale du pourtour faite d'un trait sombre, et décalage maximal (part de la hauteur de la boîte) de la recherche. */
+const TRANSLUCENT_MIN_CONTOUR = 0.6;
+const TRANSLUCENT_MAX_SHIFT = 0.25;
 
 /** Écart de luminance (0..255) au fond au-delà duquel un pixel de la pièce n'est plus « du fond ». */
 const DIRTY_LUM_GAP = 30;
@@ -287,10 +309,18 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
     const input = located?.input ?? base;
     const an = located?.analysis;
     if (an) {
-      const patch = interiorPatch(an);
-      // Jamais d'effacement à moitié : si la pièce de nettoyage ne rend pas un fond propre (fantômes de glyphes, traits non reconstruits),
-      // on garde l'original et on légende la traduction.
-      if (patchIsDirty(patch, an.fill)) return captionPlan(surface, bubbleShape, an.ink, kind, look, glyphSize(an.ink));
+      let patch = interiorPatch(an);
+      // Jamais d'effacement à moitié. Pièce « sale » (fond non uni : bulle translucide où le dessin se voit au travers) : les glyphes
+      // sont reconstruits par exemplaires à partir du voile et du dessin voisins ; s'il reste de l'encre, tout l'intérieur est repeint en
+      // aplat de la couleur de la bulle (le contour reste intact). Le texte est toujours lettré dans la bulle, jamais en légende.
+      if (patchIsDirty(patch, an.fill)) {
+        // Seulement pour une vraie bulle : trait sombre tout autour, trouvée à la boîte du modèle (pas une zone claire du dessin trouvée
+        // par la recherche décalée). Sinon, comme avant : l'original reste et la traduction va en légende.
+        const dy = located?.dy ?? 0;
+        if (contourDarkness(an) < TRANSLUCENT_MIN_CONTOUR || Math.abs(dy) > TRANSLUCENT_MAX_SHIFT * bboxPx.height) return captionPlan(surface, bubbleShape, an.ink, kind, look, glyphSize(an.ink));
+        const veil = translucentPatch(an);
+        patch = inkResidue(an, veil) <= TRANSLUCENT_MAX_RESIDUE ? veil : opaqueInteriorPatch(an);
+      }
       const textShape = interiorTextShape(an.interior, an.rect);
       const ink = an.ink;
       const fallbackShape = insetShape(bubbleShape, Math.round(Math.min(bboxPx.width, bboxPx.height) * 0.08));
@@ -352,13 +382,15 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
     return captionPlan(surface, bubbleShape, onArtSeed, kind, look, glyphSize(onArtSeed));
   }
   const an = policy === 'caption' ? undefined : analyzeOnArt(surface, onArtSeed);
+  // Onomatopée sur le dessin : toujours effacée (reconstruction par exemplaires) et redessinée en place, sauf cas impossible.
+  const sfxOnArt = kind === 'sfx' && an !== undefined && !an.smooth && !sfxImpossible(an);
   const calm = an !== undefined && (an.smooth || policy === 'erase' || an.detail <= BUSY_DETAIL + (an.ink.height >= LARGE_SFX_PX ? LARGE_SFX_BUSY_BONUS : 0));
   // Garde-fou qualité : on mesure la pièce de nettoyage réellement produite ; un raccord visible avec le dessin (plaques, blocs sur un
   // personnage ou un vêtement) rend l'effacement pire que le texte d'origine : on garde l'original et on écrit une légende au calme.
-  const guarded = calm && policy !== 'erase' ? onArtPatch(an) : undefined;
-  const residual = guarded !== undefined && an !== undefined && !an.smooth ? inpaintResidual(an, guarded) : undefined;
+  const guarded = sfxOnArt ? sfxArtPatch(surface, an, exclude) : calm && policy !== 'erase' ? onArtPatch(an) : undefined;
+  const residual = !sfxOnArt && guarded !== undefined && an !== undefined && !an.smooth ? inpaintResidual(an, guarded) : undefined;
   const damaged = residual !== undefined && (residual.seamRatio > DAMAGED_SEAM_RATIO || (residual.energyRatio < DAMAGED_ENERGY_RATIO && residual.ringEnergy > DAMAGED_RING_ENERGY && residual.area >= DAMAGED_MIN_AREA));
-  if (an && calm && !damaged) {
+  if (an && (calm || sfxOnArt) && !damaged) {
     const patch = guarded ?? onArtPatch(an);
     const maskRect = patchBounds(patch);
     // Narration claire sur fond sombre : l'analyse prend parfois l'ombre douce (large, la plus « profonde ») pour le remplissage et le
@@ -642,7 +674,12 @@ export function letterShapedBubbles(
     if (!plan || plan.mode === 'skip' || spec.text.trim() === '') return;
     const caption = plan.mode === 'caption';
     const redraw = plan.mode === 'erase';
-    const look: TextLook = redraw ? { ...plan.look, style: { family: 'comic', bold: true, italic: false }, upper: false, sizeFactor: 1, heavy: false } : plan.look;
+    // Texte redessiné en place : police BD grasse ; onomatopée : police d'affichage en capitales, comme une onomatopée dessinée.
+    const look: TextLook = redraw
+      ? plan.kind === 'sfx'
+        ? { ...plan.look, style: { family: 'display', bold: false, italic: false }, upper: true, sizeFactor: 1, heavy: false }
+        : { ...plan.look, style: { family: 'comic', bold: true, italic: false }, upper: false, sizeFactor: 1, heavy: false }
+      : plan.look;
     // Fond sous la légende : c'est le dessin, on l'échantillonne là où elle sera écrite.
     const background = plan.background;
     const crisp = redraw && plan.redraw ? plan.redraw.fill : caption ? textColorFor(background) : inkFor(background, spec.ink, look);
