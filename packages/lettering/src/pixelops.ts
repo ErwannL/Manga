@@ -17,19 +17,22 @@ export function distanceToZero(inside: Uint8Array, w: number, h: number): Float3
   const n = Math.max(pw, ph);
   const v = new Int32Array(n);
   const z = new Float64Array(n + 1);
-  const d = new Float64Array(n);
   const line = new Float64Array(n);
-  const pass = (len: number, get: (i: number) => number, set: (i: number, val: number) => void): void => {
-    for (let i = 0; i < len; i++) line[i] = get(i);
+  // Passe 1D sur une ligne (début `base`, pas `stride`), en place.
+  const pass = (len: number, base: number, stride: number): void => {
+    for (let i = 0; i < len; i++) line[i] = f[base + i * stride]!;
     let k = 0;
     v[0] = 0;
     z[0] = -INF;
     z[1] = INF;
     for (let q = 1; q < len; q++) {
-      let s = (line[q]! + q * q - (line[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+      const lq = line[q]! + q * q;
+      let p = v[k]!;
+      let s = (lq - (line[p]! + p * p)) / (2 * q - 2 * p);
       while (s <= z[k]!) {
         k--;
-        s = (line[q]! + q * q - (line[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+        p = v[k]!;
+        s = (lq - (line[p]! + p * p)) / (2 * q - 2 * p);
       }
       k++;
       v[k] = q;
@@ -40,12 +43,11 @@ export function distanceToZero(inside: Uint8Array, w: number, h: number): Float3
     for (let q = 0; q < len; q++) {
       while (z[k + 1]! < q) k++;
       const p = v[k]!;
-      d[q] = (q - p) * (q - p) + line[p]!;
+      f[base + q * stride] = (q - p) * (q - p) + line[p]!;
     }
-    for (let i = 0; i < len; i++) set(i, d[i]!);
   };
-  for (let x = 0; x < pw; x++) pass(ph, (i) => f[i * pw + x]!, (i, val) => (f[i * pw + x] = val));
-  for (let y = 0; y < ph; y++) pass(pw, (i) => f[y * pw + i]!, (i, val) => (f[y * pw + i] = val));
+  for (let x = 0; x < pw; x++) pass(ph, x, pw);
+  for (let y = 0; y < ph; y++) pass(pw, y * pw, 1);
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = Math.sqrt(f[(y + 1) * pw + (x + 1)]!);
   return out;

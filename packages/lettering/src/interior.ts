@@ -3,6 +3,7 @@
 // des pixels sans glyphe), zone de texte inscrite (transformée en distance) et pièce de peinture (glyphes dilatés, bord adouci,
 // jamais hors de l'intérieur).
 import { clampRect, colorDistance, growRect, intersectRect, unionRect } from './mask.js';
+import { refineGlyphs } from './glyph-refine.js';
 import { dilate3, dilateDisk, distanceToZero, erodeDisk, fillHoles, floodComponent, inpaintHarmonic, modeColor, softMask, toFloatRgb } from './pixelops.js';
 import type { MaskShape } from './shape.js';
 import type { Pixels, PxRect, Rgb, Surface } from './types.js';
@@ -16,8 +17,12 @@ export interface InteriorAnalysis {
   pixels: Pixels;
   /** 1 = intérieur de la bulle, glyphes compris, trait du contour exclu. */
   interior: Uint8Array;
-  /** 1 = pixels d'encre (hors fond) à l'intérieur. */
+  /** 1 = pixels d'encre (hors fond) : glyphes, ponctuation et parties collées au contour (jamais le contour). */
   glyph: Uint8Array;
+  /** 1 = halo des glyphes (anti-crénelage, artefacts JPEG) à effacer en plus. */
+  halo: Uint8Array;
+  /** 1 = zone peignable : l'intérieur élargi à ce que le contour fermé enferme (bande translucide), hors contour. */
+  reach: Uint8Array;
   fill: Rgb;
   /** Boîte exacte des glyphes (coordonnées de la surface). */
   ink: PxRect;
@@ -186,11 +191,16 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
       }
       let holes = 0;
       let area = 0;
+      let solid = 0;
       for (let i = 0; i < n; i++) {
         if (!filled[i]) continue;
         area++;
+        if (grown[i]) solid++;
         if (!grown[i] && inSeed[i]) holes++;
       }
+      // Le fond de la bulle en est la majeure partie : un anneau fin (le trait du contour, glyphes collés compris) qui enferme la bulle
+      // n'est pas « le fond ».
+      if (solid < 0.35 * area) return undefined;
       // Les glyphes sont une minorité de l'intérieur : sinon c'est un anneau de fond autour d'autre chose (une bulle, un personnage).
       if (holes < 6 || holes > 0.5 * area) return undefined;
       if (area > 2.6 * input.bbox.width * input.bbox.height || area < 0.25 * seedCount) return undefined;
@@ -227,8 +237,12 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   }
   if (!chosen) return undefined;
 
-  // Glyphes : pixels de l'intérieur qui s'écartent du fond.
-  const glyph = new Uint8Array(n);
+  // Glyphes : pixels de l'intérieur qui s'écartent du fond, puis affinage (ponctuation, glyphes collés au contour, halo).
+  const glyph0 = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (chosen.interior[i] && dist(i, chosen.fill) > tol) glyph0[i] = 1;
+  const seedW = { x: input.seed.x - win.x, y: input.seed.y - win.y, width: input.seed.width, height: input.seed.height };
+  const refined = refineGlyphs({ pixels: px, interior: chosen.interior, glyph: glyph0, fill: chosen.fill, seed: seedW });
+  const glyph = refined.glyph;
   let gx0 = w;
   let gy0 = h;
   let gx1 = -1;
@@ -236,8 +250,7 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   const rows = new Uint32Array(h);
   const cols = new Uint32Array(w);
   for (let i = 0; i < n; i++) {
-    if (!chosen.interior[i] || dist(i, chosen.fill) <= tol) continue;
-    glyph[i] = 1;
+    if (!glyph[i]) continue;
     const x = i % w;
     const y = (i - x) / w;
     rows[y] = (rows[y] ?? 0) + 1;
@@ -247,7 +260,7 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   for (let x = 0; x < w; x++) if ((cols[x] ?? 0) >= 2) { gx0 = Math.min(gx0, x); gx1 = Math.max(gx1, x); }
   if (gx1 < 0 || gy1 < 0) return undefined;
   const ink = { x: win.x + gx0, y: win.y + gy0, width: gx1 - gx0 + 1, height: gy1 - gy0 + 1 };
-  return { rect: win, pixels: px, interior: chosen.interior, glyph, fill: chosen.fill, ink, closure: chosen.closure };
+  return { rect: win, pixels: px, interior: chosen.interior, glyph, halo: refined.halo, reach: refined.reach, fill: chosen.fill, ink, closure: chosen.closure };
 }
 
 /** Pièce de peinture : un rectangle de pixels RGBA, alpha > 0 seulement là où il faut peindre. */
@@ -263,8 +276,11 @@ export interface PaintPatch {
 export function interiorPatch(an: InteriorAnalysis, dilation = 3): PaintPatch {
   const { width: w, height: h } = an.pixels;
   const n = w * h;
-  const erase = dilate3(an.glyph, w, h, dilation, an.interior);
-  const soft = dilate3(erase, w, h, 1, an.interior);
+  const reach = an.reach;
+  const grown = dilate3(an.glyph, w, h, dilation, reach);
+  const erase = new Uint8Array(n);
+  for (let i = 0; i < n; i++) erase[i] = grown[i] || (an.halo[i] && reach[i]) ? 1 : 0;
+  const soft = dilate3(erase, w, h, 1, reach);
   const rgb = toFloatRgb(an.pixels.data, n);
   const known = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
@@ -272,13 +288,13 @@ export function interiorPatch(an: InteriorAnalysis, dilation = 3): PaintPatch {
       rgb[i * 3] = an.fill.r;
       rgb[i * 3 + 1] = an.fill.g;
       rgb[i * 3 + 2] = an.fill.b;
-    } else known[i] = an.interior[i] ?? 0;
+    } else known[i] = reach[i] ?? 0;
   }
   inpaintHarmonic(rgb, w, h, soft, known, 40);
   const alpha = softMask(erase, w, h);
   const out = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) {
-    if (!an.interior[i]) continue;
+    if (!reach[i]) continue;
     const a = erase[i] ? 1 : Math.min(1, alpha[i]! * 1.5);
     if (a <= 0) continue;
     out[i * 4] = rgb[i * 3]!;

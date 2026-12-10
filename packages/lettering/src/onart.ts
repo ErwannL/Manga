@@ -11,6 +11,8 @@ import type { Pixels, PxRect, Rgb, Surface } from './types.js';
 const EDGE_THRESHOLD = 18;
 /** Part maximale de pixels de contour pour qu'un fond soit jugé « uni ou dégradé doux ». */
 export const SMOOTH_EDGE_DENSITY = 0.05;
+/** Écart au fond (plus grand écart par canal) au-delà duquel un pixel collé aux glyphes est du halo (artefacts JPEG, anti-crénelage). */
+const HALO_MIN = 3;
 
 export interface OnArtAnalysis {
   rect: PxRect;
@@ -82,6 +84,108 @@ function inkColors(px: Pixels, use: Uint8Array): { a: Rgb; b?: Rgb } | undefined
 }
 
 const lum = (c: Rgb): number => 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+
+/**
+ * Inclinaison (radians, sens horaire, 0 si inutile ou peu fiable) des lignes d'un texte, d'après le masque de ses glyphes. Les composantes
+ * connexes sont regroupées en lignes (profil de projection à l'angle qui aligne le mieux les lignes) ; chaque ligne d'au moins 3
+ * composantes donne une droite de base (régression des centres) ; l'angle est la médiane des lignes, sinon celui du profil. Plage 2..20°.
+ */
+export function estimateTilt(mask: Uint8Array, w: number, h: number): number {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let i = 0; i < mask.length; i++)
+    if (mask[i]) {
+      xs.push(i % w);
+      ys.push(Math.floor(i / w));
+    }
+  if (xs.length < 12) return 0;
+  const deg = Math.PI / 180;
+  const score = (a: number): number => {
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const hist = new Map<number, number>();
+    for (let k = 0; k < xs.length; k++) {
+      const v = Math.round(ys[k]! * c - xs[k]! * sn);
+      hist.set(v, (hist.get(v) ?? 0) + 1);
+    }
+    let sum = 0;
+    for (const n of hist.values()) sum += n * n;
+    return sum;
+  };
+  let best = 0;
+  let bestScore = score(0);
+  const flat = bestScore;
+  for (let d = -20; d <= 20; d += 0.5) {
+    if (d === 0) continue;
+    const sc = score(d * deg);
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = d;
+    }
+  }
+  for (let d = best - 0.5; d <= best + 0.5; d += 0.125) {
+    const sc = score(d * deg);
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = d;
+    }
+  }
+  const profile = bestScore >= 1.06 * flat ? best * deg : 0;
+  // Droites de base par ligne.
+  const joined = dilate3(mask, w, h, 1);
+  const seen = new Uint8Array(w * h);
+  const cents: Array<{ x: number; y: number; h: number }> = [];
+  for (let i = 0; i < joined.length; i++) {
+    if (!joined[i] || seen[i]) continue;
+    const comp = floodComponent(joined, w, h, i, seen);
+    let sx = 0, sy = 0, y0 = h, y1 = -1, cnt = 0;
+    for (const p of comp.pixels) {
+      if (!mask[p]) continue;
+      const x = p % w;
+      const y = (p - x) / w;
+      sx += x;
+      sy += y;
+      cnt++;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    if (cnt >= 6) cents.push({ x: sx / cnt, y: sy / cnt, h: y1 - y0 + 1 });
+  }
+  const ref = profile;
+  const c = Math.cos(ref);
+  const sn = Math.sin(ref);
+  const sorted = cents.map((p) => ({ ...p, v: p.y * c - p.x * sn })).sort((a, b) => a.v - b.v);
+  const heights = cents.map((p) => p.h).sort((a, b) => a - b);
+  const gap = 0.6 * (heights[Math.floor(heights.length / 2)] ?? 8);
+  const lines: Array<typeof sorted> = [];
+  for (const p of sorted) {
+    const last = lines[lines.length - 1];
+    if (last && p.v - last[last.length - 1]!.v <= gap) last.push(p);
+    else lines.push([p]);
+  }
+  const slopes: number[] = [];
+  for (const line of lines) {
+    if (line.length < 3) continue;
+    const mx = line.reduce((a, p) => a + p.x, 0) / line.length;
+    const my = line.reduce((a, p) => a + p.y, 0) / line.length;
+    let sxx = 0;
+    let sxy = 0;
+    for (const p of line) {
+      sxx += (p.x - mx) * (p.x - mx);
+      sxy += (p.x - mx) * (p.y - my);
+    }
+    if (sxx < 1e-6) continue;
+    slopes.push(Math.atan(sxy / sxx));
+  }
+  let angle = profile;
+  if (slopes.length > 0) {
+    slopes.sort((a, b) => a - b);
+    const med = slopes[Math.floor(slopes.length / 2)]!;
+    if (Math.abs(med - profile) <= 6 * deg) angle = med;
+  }
+  if (Math.abs(angle) > 20 * deg || Math.abs(angle) < 2 * deg) return 0;
+  return angle;
+}
 
 /** Analyse un texte sur le dessin : `ext` est sa boîte (modèle ou pixels). Undefined si aucun glyphe n'est trouvé. */
 export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | undefined {
@@ -162,6 +266,19 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
     const comp = floodComponent(joined, w, h, i, seen);
     let touches = false;
     let fills = 0;
+    // Trait de cadre ou de case qui traverse la région d'un bord à l'autre : pas du texte.
+    let cx0 = w, cy0 = h, cx1 = -1, cy1 = -1;
+    for (const p of comp.pixels) {
+      const x = p % w;
+      const y = (p - x) / w;
+      if (x < cx0) cx0 = x;
+      if (x > cx1) cx1 = x;
+      if (y < cy0) cy0 = y;
+      if (y > cy1) cy1 = y;
+    }
+    const spanV = cy1 - cy0 + 1 >= 0.85 * h && cx1 - cx0 + 1 <= Math.max(8, 0.06 * w);
+    const spanH = cx1 - cx0 + 1 >= 0.85 * w && cy1 - cy0 + 1 <= Math.max(8, 0.06 * h);
+    if (spanV || spanH) continue;
     for (const p of comp.pixels) {
       if (inWide[p] && cand0[p]) touches = true;
       if (cand0[p] && colorDistance(rgbAt(px, p), fillGuess) <= 56) fills++;
@@ -172,47 +289,27 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
   }
   let count = 0;
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
-  let sx = 0, sy = 0;
   for (let i = 0; i < n; i++) {
     if (!cand[i]) continue;
     count++;
     const x = i % w;
     const y = (i - x) / w;
-    sx += x;
-    sy += y;
     if (x < x0) x0 = x;
     if (x > x1) x1 = x;
     if (y < y0) y0 = y;
     if (y > y1) y1 = y;
   }
   if (count < 12) return undefined;
-  // Inclinaison : axe principal des pixels de glyphe, si le bloc est assez allongé.
-  const mx = sx / count;
-  const my = sy / count;
-  let sxx = 0, syy = 0, sxy = 0;
-  for (let i = 0; i < n; i++) {
-    if (!cand[i]) continue;
-    const dx = (i % w) - mx;
-    const dy = Math.floor(i / w) - my;
-    sxx += dx * dx;
-    syy += dy * dy;
-    sxy += dx * dy;
-  }
-  const tr = sxx + syy;
-  const det = sxx * syy - sxy * sxy;
-  const disc = Math.sqrt(Math.max(0, (tr * tr) / 4 - det));
-  const l1 = tr / 2 + disc;
-  const l2 = Math.max(1e-6, tr / 2 - disc);
-  let angle = 0;
-  if (Math.sqrt(l1 / l2) >= 1.6) {
-    angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-    if (Math.abs(angle) > (20 * Math.PI) / 180 || Math.abs(angle) < (2 * Math.PI) / 180) angle = 0;
-  }
-  // Zone effacée : glyphes dilatés de 3 px + halo (pixels un peu écartés du fond, collés aux glyphes : anti-crénelage, ombre).
+  // Inclinaison : ligne de base des lignes de texte (régression sur les centres des composantes), repli sur le profil de projection.
+  const angle = estimateTilt(cand, w, h);
+  // Zone effacée : glyphes dilatés de 3 px + halo (pixels un peu écartés du fond, collés aux glyphes : anti-crénelage, artefacts JPEG,
+  // ombre), jusqu'à 7 px de pas en pas depuis les glyphes.
   const core = dilate3(cand, w, h, 3);
-  const near3 = dilate3(cand, w, h, 4);
+  const faint = new Uint8Array(n);
+  for (let i = 0; i < n; i++) faint[i] = colorDistance(rgbAt(px, i), { r: bg[i * 3] ?? 0, g: bg[i * 3 + 1] ?? 0, b: bg[i * 3 + 2] ?? 0 }) > HALO_MIN ? 1 : 0;
+  const halo = dilate3(cand, w, h, 7, faint);
   const erase = new Uint8Array(n);
-  for (let i = 0; i < n; i++) erase[i] = core[i] || (near3[i] && diff[i]) ? 1 : 0;
+  for (let i = 0; i < n; i++) erase[i] = core[i] || halo[i] ? 1 : 0;
   // Densité de contours du dessin autour (hors glyphes dilatés) : fond uni ou dégradé doux si faible.
   const edges = edgeMap(px);
   const wide = dilate3(erase, w, h, 2);
