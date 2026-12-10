@@ -3,6 +3,7 @@ import '../styles/fonts.css';
 import '../styles/global.css';
 import { LEGAL_NAV, SITE_NAME, isCurrent, mainNav } from '../lib/nav';
 import { LANGS, ROUTES, siteTranslator } from '../i18n';
+import { STUDIO_URL } from '../lib/config';
 import type { Lang, RouteKey } from '../i18n';
 
 interface Props {
@@ -99,6 +100,7 @@ const ogLocale = (l: Lang): string => (l === 'fr' ? 'fr_FR' : 'en_US');
           <div>
             <p class="wordmark" aria-hidden="true">{SITE_NAME}<span>.</span></p>
             <p>{t.t('footer.about', { brand: SITE_NAME })}</p>
+            {STUDIO_URL && <p data-testid="studio-link"><a href={STUDIO_URL}>{t.t('footer.studio')}</a></p>}
           </div>
           <nav aria-label={t.t('nav.legal')}>
             <ul>

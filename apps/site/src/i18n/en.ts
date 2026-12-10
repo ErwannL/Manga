@@ -24,6 +24,7 @@ export const en: Record<SiteKey, string> = {
   'footer.about':
     '{brand} helps you translate content you have the right to process. The service does not host or distribute any page or image. No trackers and no advertising cookies on this site.',
   'footer.legalNote': 'Legal documents are available in French',
+  'footer.studio': 'A Kalyos studio project',
   'cast.lead.alt': 'Anime-style illustration: a young woman with long wavy dark hair and round glasses, showing the extension on her phone.',
   'cast.mascot.alt': 'Anime-style illustration: the same young woman, in profile, pointing at the buttons.',
   'cast.heroine.alt': 'Anime-style illustration: the same young woman, smiling and waving.',

@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly PUBLIC_EXTENSION_ZIP_URL?: string;
   readonly PUBLIC_CHROME_STORE_URL?: string;
   readonly PUBLIC_EDGE_STORE_URL?: string;
+  /** Site du studio Kalyos (lien « Un projet du studio Kalyos » en pied de page ; absent = pas de lien). */
+  readonly PUBLIC_STUDIO_URL?: string;
 }
 interface ImportMeta {
   readonly env: ImportMetaEnv;

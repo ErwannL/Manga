@@ -1,0 +1,10 @@
+[Unit]
+Description=Lumiraw : vérifie main toutes les 15 minutes
+
+[Timer]
+OnBootSec=8min
+OnUnitActiveSec=15min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

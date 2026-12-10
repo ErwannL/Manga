@@ -1,0 +1,57 @@
+#!/bin/bash
+# Met à jour le site Lumiraw (apps/site, statique) depuis main sur le serveur games : clone, npm ci, build
+# (comme vercel.json : shared, zip de l'extension, site), bascule du lien /srv/lumiraw/site, vérification ;
+# retour au build précédent en cas d'échec. Le commit refusé est noté dans /srv/lumiraw/failed (--force pour le relancer).
+set -euo pipefail
+REPO=https://github.com/ErwannL/Manga
+BRANCH=main
+BASE=/srv/lumiraw
+REL=$BASE/releases
+SITE=$BASE/site
+PORT=8790
+
+# Un seul build lourd à la fois sur games (Kalyos et Lumiraw partagent ce verrou).
+exec 9>/run/lock/games-build.lock
+flock 9
+
+as_lumiraw() { runuser -u lumiraw -- env HOME=$BASE PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 ASTRO_TELEMETRY_DISABLED=1 "$@"; }
+
+head=$(git ls-remote "$REPO" "refs/heads/$BRANCH" | cut -f1)
+[ -n "$head" ] || { echo "lumiraw-update : branche $BRANCH introuvable"; exit 1; }
+current=$(basename "$(dirname "$(readlink -f "$SITE" 2>/dev/null || echo none/none)")")
+if [ "${1:-}" != "--force" ]; then
+  [ "$current" = "$head" ] && exit 0
+  grep -qx "$head" "$BASE/failed" 2>/dev/null && exit 0
+fi
+echo "lumiraw-update : $current -> $head"
+
+tmp=$REL/.build-$head
+rm -rf "$tmp"
+as_lumiraw git clone -q --depth 1 --branch "$BRANCH" "$REPO" "$tmp"
+head=$(as_lumiraw git -C "$tmp" rev-parse HEAD)
+dir=$REL/$head
+fail() { echo "lumiraw-update : échec ($1)"; echo "$head" >> "$BASE/failed"; rm -rf "$tmp"; exit 1; }
+cd "$tmp"
+as_lumiraw nice -n 10 npm ci --no-audit --no-fund || fail "npm ci"
+as_lumiraw bash -c 'set -a; . /etc/lumiraw-site.env; set +a
+  nice -n 10 npm run build -w @manga/shared &&
+  nice -n 10 npm run package -w @manga/extension -- --site &&
+  nice -n 10 npm run build -w @manga/site' || fail "build"
+cd /
+mkdir -p "$dir"
+mv "$tmp/apps/site/dist" "$dir/dist"
+rm -rf "$tmp"
+
+previous=$(readlink -f "$SITE" 2>/dev/null || true)
+ln -sfn "$dir/dist" "$SITE.new" && mv -T "$SITE.new" "$SITE"
+if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/")" = 200 ]; then
+  echo "lumiraw-update : $head en ligne"
+  ls -1dt "$REL"/*/ | tail -n +4 | xargs -r rm -rf
+  exit 0
+fi
+echo "$head" >> "$BASE/failed"
+if [ -n "$previous" ] && [ -d "$previous" ]; then
+  ln -sfn "$previous" "$SITE.new" && mv -T "$SITE.new" "$SITE"
+  echo "lumiraw-update : retour à $(basename "$(dirname "$previous")")"
+fi
+exit 1

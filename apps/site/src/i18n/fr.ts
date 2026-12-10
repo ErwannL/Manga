@@ -22,6 +22,7 @@ const frDict = {
   'footer.about':
     '{brand} aide à traduire des contenus que vous avez le droit de traiter. Le service n’héberge ni ne diffuse aucune page ou image. Aucun traceur ni cookie publicitaire sur ce site.',
   'footer.legalNote': 'Documents juridiques en français',
+  'footer.studio': 'Un projet du studio Kalyos',
   'cast.lead.alt': 'Illustration de style anime : une jeune femme aux longs cheveux bruns ondulés et aux lunettes rondes, qui montre l’extension sur son téléphone.',
   'cast.mascot.alt': 'Illustration de style anime : la même jeune femme, de profil, qui montre du doigt les boutons.',
   'cast.heroine.alt': 'Illustration de style anime : la même jeune femme, souriante, qui salue de la main.',
