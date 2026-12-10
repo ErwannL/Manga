@@ -476,7 +476,7 @@ Points à connaître :
 ## Déploiement
 
 **Site vitrine en ligne sur le serveur « games »** : https://games.unicorn-geological.ts.net:8443 (Lumiraw est le projet 2 du portail Kalyos,
-https://games.unicorn-geological.ts.net). Site statique seulement, mis à jour depuis `main` : [`deploy/games/README.md`](deploy/games/README.md).
+https://games.unicorn-geological.ts.net). Site statique seulement, construit par GitHub Actions à chaque push sur `main` (branche `site-games`) : [`deploy/games/README.md`](deploy/games/README.md).
 
 Architecture de production (régions UE) : **Neon** (Postgres managé, Francfort) ← **Render** (API Fastify, Francfort) ← **Vercel** (site statique) et extension navigateur. Chaque service se connecte lui-même au dépôt GitHub depuis son tableau de bord : **aucun workflow GitHub Actions ne déploie** (la CI reste lint, tests, build). Les secrets ne sont jamais committés : ils se saisissent dans les tableaux de bord.
 

@@ -1,0 +1,43 @@
+# Construit le site Lumiraw (statique) pour le serveur « games » et le publie sur la branche `site-games`.
+# Le serveur (Celeron sans AVX) ne peut pas lancer les binaires natifs d'Astro : il récupère seulement ces fichiers
+# (voir deploy/games/README.md).
+name: Site Lumiraw (serveur games)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site-games
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      - name: Build (mêmes étapes que apps/site/vercel.json)
+        run: npm run build -w @manga/shared && npm run package -w @manga/extension -- --site && npm run build -w @manga/site
+        env:
+          PUBLIC_SITE_URL: https://games.unicorn-geological.ts.net:8443
+          PUBLIC_STUDIO_URL: https://games.unicorn-geological.ts.net
+      - name: Publier sur la branche site-games
+        working-directory: apps/site/dist
+        run: |
+          git init -q -b site-games
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Site Lumiraw pour games, construit depuis ${GITHUB_SHA}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" site-games

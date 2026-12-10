@@ -11,19 +11,25 @@ Seul le site statique est hébergé ici. L'API (`apps/api`, Postgres, Stripe, An
 sans `PUBLIC_API_URL`, les pages compte, essai et paiement affichent leur état « service non configuré ».
 La mise en service complète (Neon, Render, Vercel, Stripe…) reste celle du README principal.
 
+## Build : GitHub Actions, pas le serveur
+
+Le CPU de games (Intel Celeron N2840, sans AVX) plante sur les binaires natifs du build Astro 7
+(« Illegal instruction »). Le workflow `.github/workflows/site-games.yml` construit donc le site à chaque push sur
+`main` (mêmes étapes que `apps/site/vercel.json`, avec `PUBLIC_SITE_URL=https://games.unicorn-geological.ts.net:8443`
+et `PUBLIC_STUDIO_URL=https://games.unicorn-geological.ts.net` pour le lien « Un projet du studio Kalyos » du pied
+de page) et pousse le résultat sur la branche **`site-games`** (fichiers statiques seulement, réécrite à chaque build :
+ne pas y travailler).
+
 ## Fichiers sur le serveur
 
-- `/srv/lumiraw/site` : lien vers `releases/<commit>/dist` (les 3 derniers builds sont gardés).
-- `/etc/lumiraw-site.env` (`640 root:lumiraw`) : variables du build,
-  `PUBLIC_SITE_URL=https://games.unicorn-geological.ts.net:8443` et `PUBLIC_STUDIO_URL=https://games.unicorn-geological.ts.net`
-  (lien « Un projet du studio Kalyos » du pied de page).
-- `/etc/caddy/sites/lumiraw.caddy` : ce dossier (en-têtes repris de `apps/site/vercel.json`).
+- `/srv/lumiraw/site` : lien vers `releases/<commit de site-games>` (les 3 derniers sont gardés).
+- `/etc/caddy/sites/lumiraw.caddy` : ce dossier (en-têtes repris de `apps/site/vercel.json`), importé par
+  `/etc/caddy/Caddyfile` (`import sites/*.caddy`).
 
 ## Mise à jour
 
-`lumiraw-update.timer` lance `/usr/local/sbin/lumiraw-update` toutes les 15 minutes : si `main` a changé, clone,
-`npm ci`, build (mêmes étapes que `vercel.json`), bascule du lien, vérification, retour arrière si échec (commit noté
-dans `/srv/lumiraw/failed`). Verrou partagé avec Kalyos (`/run/lock/games-build.lock`) : un seul build à la fois.
+`lumiraw-update.timer` lance `/usr/local/sbin/lumiraw-update` toutes les 5 minutes : si `site-games` a changé, clone,
+bascule du lien, vérification, retour arrière si échec. Aucun npm ni build sur le serveur.
 
 ```sh
 sudo systemctl start lumiraw-update        # forcer une vérification
@@ -35,12 +41,14 @@ journalctl -u lumiraw-update
 
 ```sh
 sudo useradd --system --home-dir /srv/lumiraw --create-home --shell /usr/sbin/nologin lumiraw
-sudo install -d -o lumiraw -g lumiraw /srv/lumiraw/releases
+sudo chmod 755 /srv/lumiraw && sudo install -d -o lumiraw -g lumiraw -m 755 /srv/lumiraw/releases
 sudo install -m 755 lumiraw-update /usr/local/sbin/
 sudo install -m 644 lumiraw-update.service lumiraw-update.timer /etc/systemd/system/
 sudo install -d /etc/caddy/sites && sudo install -m 644 lumiraw.caddy /etc/caddy/sites/
-# /etc/lumiraw-site.env (640 root:lumiraw), puis :
 sudo systemctl reload caddy && sudo systemctl daemon-reload && sudo /usr/local/sbin/lumiraw-update --force
 sudo systemctl enable --now lumiraw-update.timer
 sudo tailscale funnel --bg --https=8443 http://127.0.0.1:8790
 ```
+
+Limite connue : sans API déployée, le zip de l'extension proposé au téléchargement vise `http://localhost:3000`
+(`MANGA_API_URL` absente au build).

@@ -1,5 +1,5 @@
 [Unit]
-Description=Lumiraw : mise à jour du site depuis main (build sur games)
+Description=Lumiraw : mise à jour du site depuis la branche site-games
 After=network-online.target
 Wants=network-online.target
 
