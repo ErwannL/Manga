@@ -189,8 +189,41 @@ export type BubbleStyle = z.infer<typeof bubbleStyleSchema>;
 export const pointSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
 export type Point = z.infer<typeof pointSchema>;
 
+/** Nature de la zone de texte : bulle, bandeau de narration, onomatopée dessinée ou texte libre sur le dessin. */
+export const TEXT_KINDS = ['bubble', 'narration', 'sfx', 'free_text'] as const;
+export const textKindSchema = z.enum(TEXT_KINDS);
+export type TextKind = z.infer<typeof textKindSchema>;
+
+/** Forme du contour de la bulle. */
+export const BUBBLE_SHAPES = ['oval', 'rect', 'jagged', 'cloud', 'none'] as const;
+export const bubbleShapeSchema = z.enum(BUBBLE_SHAPES);
+export type BubbleShape = z.infer<typeof bubbleShapeSchema>;
+
+/** Voix du texte : pilote police, taille, couleurs et contour du lettrage. */
+export const VOICES = ['normal', 'shout', 'whisper', 'robotic', 'demonic', 'thought', 'sign'] as const;
+export const voiceSchema = z.enum(VOICES);
+export type Voice = z.infer<typeof voiceSchema>;
+
+export const TEXT_ORIENTATIONS = ['horizontal', 'vertical'] as const;
+export const textOrientationSchema = z.enum(TEXT_ORIENTATIONS);
+export type TextOrientation = z.infer<typeof textOrientationSchema>;
+
+/** Couleur CSS hexadécimale `#rrggbb`. */
+export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
 export const bubbleSchema = z.object({
+  /** Boîte de la bulle (ou de la zone de texte quand il n'y a pas de bulle). */
   bbox: bboxSchema,
+  /** Boîte SERRÉE du texte d'origine (relative à l'image) : zone à effacer, plus petite que `bbox`. Absent : déduite de `bbox`. */
+  textBox: bboxSchema.optional(),
+  kind: textKindSchema.optional(),
+  shape: bubbleShapeSchema.optional(),
+  /** Voix du texte (absent : normale). */
+  voice: voiceSchema.optional(),
+  /** Couleur de fond de la bulle et couleur de l'encre d'origine, telles que vues par le modèle. */
+  fill: hexColorSchema.optional(),
+  ink: hexColorSchema.optional(),
+  orientation: textOrientationSchema.optional(),
   /** Contour de la bulle (relatif à l'image), si le détecteur le fournit ; sinon le lettrage utilise l'ellipse inscrite dans `bbox`. */
   polygon: z.array(pointSchema).min(3).max(256).optional(),
   /** Absent : bulle de dialogue ordinaire. */

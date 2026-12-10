@@ -1,5 +1,5 @@
-import { cleanBubbles, letterBubbles, pxToRel } from '@manga/lettering';
-import type { BubbleSpec, RenderOptions, Surface } from '@manga/lettering';
+import { cleanShapedBubbles, letterShapedBubbles, pxToRel } from '@manga/lettering';
+import type { RenderOptions, ShapedBubbleSpec, Surface } from '@manga/lettering';
 import type { Bubble, Cleaner, Letterer, Page, Translation } from '../types.js';
 
 /**
@@ -13,9 +13,23 @@ export interface RasterBackend {
   export(surface: Surface, source: Page): Promise<Page>;
 }
 
-const rel = (page: Page, bubble: Bubble) => pxToRel(bubble.bbox, page.width, page.height);
+/** Bulle du pipeline (pixels) vers entrée du nettoyage et du lettrage en forme (relatif à l'image). */
+function specOf(page: Page, bubble: Bubble, text: string): ShapedBubbleSpec {
+  return {
+    bbox: pxToRel(bubble.bbox, page.width, page.height),
+    text,
+    ...(bubble.textBox ? { textBox: pxToRel(bubble.textBox, page.width, page.height) } : {}),
+    ...(bubble.polygon ? { polygon: bubble.polygon.map((p) => ({ x: p.x / page.width, y: p.y / page.height })) } : {}),
+    ...(bubble.style ? { style: bubble.style } : {}),
+    ...(bubble.kind ? { kind: bubble.kind } : {}),
+    ...(bubble.shape ? { shape: bubble.shape } : {}),
+    ...(bubble.voice ? { voice: bubble.voice } : {}),
+    ...(bubble.fill ? { fill: bubble.fill } : {}),
+    ...(bubble.ink ? { ink: bubble.ink } : {}),
+  };
+}
 
-/** Efface le texte d'origine (couleur de fond dominante du bord de chaque bulle). Opt-in : remplace `NoopCleaner`. */
+/** Efface le texte d'origine (masque de la boîte serrée dilatée : aplat de la couleur de la bulle, ou prolongement du fond ; onomatopées conservées). Opt-in : remplace `NoopCleaner`. */
 export class SurfaceCleaner implements Cleaner {
   constructor(
     private readonly backend: RasterBackend,
@@ -25,16 +39,16 @@ export class SurfaceCleaner implements Cleaner {
   async clean(page: Page, bubbles: Bubble[]): Promise<Page> {
     if (bubbles.length === 0) return page;
     const surface = await this.backend.open(page);
-    cleanBubbles(
+    cleanShapedBubbles(
       surface,
-      bubbles.map((b) => rel(page, b)),
+      bubbles.map((b) => specOf(page, b, '')),
       this.options,
     );
     return this.backend.export(surface, page);
   }
 }
 
-/** Dessine les traductions, centrées, à la plus grande taille qui tient. Opt-in : remplace `NoopLetterer`. */
+/** Dessine les traductions dans la forme de chaque bulle, à la plus grande taille qui tient, avec la typographie de sa voix. Opt-in : remplace `NoopLetterer`. */
 export class SurfaceLetterer implements Letterer {
   constructor(
     private readonly backend: RasterBackend,
@@ -44,8 +58,11 @@ export class SurfaceLetterer implements Letterer {
   async letter(page: Page, placements: Array<{ bubble: Bubble; translation: Translation }>): Promise<Page> {
     if (placements.length === 0) return page;
     const surface = await this.backend.open(page);
-    const specs: BubbleSpec[] = placements.map((p) => ({ bbox: rel(page, p.bubble), text: p.translation.text }));
-    letterBubbles(surface, specs, this.options);
+    letterShapedBubbles(
+      surface,
+      placements.map((p) => specOf(page, p.bubble, p.translation.text)),
+      this.options,
+    );
     return this.backend.export(surface, page);
   }
 }

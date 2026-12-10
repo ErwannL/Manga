@@ -17,6 +17,7 @@ import type {
   Translation,
   Translator,
   TranslatedPage,
+  TranslateRequest,
   TranslationPipeline,
 } from './types.js';
 
@@ -49,6 +50,32 @@ function dominantLang(results: OcrResult[]): Lang | undefined {
     }
   }
   return best;
+}
+
+/**
+ * Traduction complète : toute région sans traduction exploitable (absente, invalide, doublon) est redemandée dans UN seul
+ * appel groupé, limité à ces identifiants. Ce qui manque encore ensuite reste marqué `untranslated` (texte d'origine) :
+ * jamais d'abandon silencieux. Une erreur du second appel laisse simplement les régions concernées non traduites.
+ */
+export async function translateComplete(translator: Translator, request: TranslateRequest): Promise<Translation[]> {
+  const { items, context } = request;
+  const first = await translator.translate(request);
+  const byId = new Map(first.map((t) => [t.bubbleId, t]));
+  const done = (t: Translation | undefined): boolean => t !== undefined && t.status !== 'untranslated';
+  const missing = items.filter((i) => !done(byId.get(i.bubbleId)));
+  if (missing.length > 0) {
+    context.signal?.throwIfAborted();
+    try {
+      const again = await translator.translate({ ...request, items: missing });
+      for (const t of again) if (done(t) && missing.some((m) => m.bubbleId === t.bubbleId)) byId.set(t.bubbleId, t);
+    } catch (e) {
+      if (context.signal?.aborted) throw e;
+    }
+  }
+  // Ordre d'entrée conservé ; une région toujours sans traduction garde son texte d'origine.
+  return items.map(
+    (i): Translation => byId.get(i.bubbleId) ?? { bubbleId: i.bubbleId, text: i.text, targetLang: context.targetLang, status: 'untranslated' },
+  );
 }
 
 /** Enchaîne détection → OCR → traduction → nettoyage → lettrage. */
@@ -98,16 +125,22 @@ export class StagedPipeline implements TranslationPipeline {
       signal?.throwIfAborted();
     }
 
-    const styleById = new Map(bubbles.map((b) => [b.id, b.style]));
+    const byBubble = new Map(bubbles.map((b) => [b.id, b]));
     const items = ocrResults.map((r) => {
-      const style = styleById.get(r.bubbleId);
-      return { bubbleId: r.bubbleId, text: r.text, sourceLang: r.sourceLang, ...(style ? { style } : {}) };
+      const b = byBubble.get(r.bubbleId);
+      return {
+        bubbleId: r.bubbleId,
+        text: r.text,
+        sourceLang: r.sourceLang,
+        ...(b?.style ? { style: b.style } : {}),
+        ...(b?.voice && b.voice !== 'normal' ? { voice: b.voice } : {}),
+      };
     });
     let translations: Translation[] = context.skipTranslation
       ? items.map((i) => ({ bubbleId: i.bubbleId, text: i.text, targetLang: context.targetLang, status: 'untranslated' as const }))
       : ocrResults.length === 0
         ? []
-        : await translator.translate({ page, items, context });
+        : await translateComplete(translator, { page, items, context });
 
     signal?.throwIfAborted();
 

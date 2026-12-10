@@ -45,7 +45,7 @@ describe('routage du modèle par palier de langue (carte 266)', () => {
       expect(call).not.toHaveProperty('thinking');
     }
     expect(client.calls[0]?.max_tokens).toBe(4096); // vision : nombre de bulles inconnu avant l'appel
-    expect(client.calls[1]?.max_tokens).toBe(200 + 150 * 2); // traduction : selon le nombre de bulles
+    expect(client.calls[1]?.max_tokens).toBe(300 + 220 * 2); // traduction : selon le nombre de bulles
     expect(costs.map((c) => c.model)).toEqual(['claude-haiku-5-5', 'claude-haiku-5-5']);
     // 1000 tokens entrée à 0,10 $ et 100 sortie à 0,50 $ par MTok, converti à 0,92
     expect(costs[0]?.costMicroEur).toBe(Math.ceil((1000 * 92_000 + 100 * 460_000) / 1_000_000));

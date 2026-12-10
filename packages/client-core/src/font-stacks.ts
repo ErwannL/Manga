@@ -4,11 +4,14 @@
  */
 export const COMIC_FAMILY = 'Overlay Comic Neue';
 export const DISPLAY_FAMILY = 'Overlay Bangers';
+/** Voix robotique : chasse fixe, polices système (aucune police embarquée). */
+export const MONO_STACK = '"DejaVu Sans Mono", "Liberation Mono", "Courier New", Menlo, Consolas, ui-monospace, monospace';
 
 /** Pile CSS complète : police embarquée, puis repli système proche (si le chargement échouait). */
 export const FONT_STACKS = {
   comic: `"${COMIC_FAMILY}", "Comic Neue", "Comic Sans MS", "Chalkboard SE", "Segoe UI", system-ui, sans-serif`,
   display: `"${DISPLAY_FAMILY}", Bangers, Impact, "Arial Black", sans-serif`,
+  mono: MONO_STACK,
 } as const;
 
 /**
@@ -70,10 +73,10 @@ const quoted = (families: readonly string[]): string => families.map((f) => `"${
  * ponctuation), puis des familles système génériques de l'écriture de la langue, puis `sans-serif`.
  * Langues latines ou inconnues : piles inchangées (`FONT_STACKS`). Aucune police n'est embarquée pour les autres écritures.
  */
-export function fontStackFor(langCode: string | undefined): { readonly comic: string; readonly display: string } {
+export function fontStackFor(langCode: string | undefined): { readonly comic: string; readonly display: string; readonly mono: string } {
   const script = langCode ? scriptOf(langCode) : undefined;
   if (!script) return FONT_STACKS;
   const extra = quoted(SCRIPT_FALLBACKS[script]);
   const withScript = (stack: string): string => stack.replace(/, sans-serif$/, `, ${extra}, sans-serif`);
-  return { comic: withScript(FONT_STACKS.comic), display: withScript(FONT_STACKS.display) };
+  return { comic: withScript(FONT_STACKS.comic), display: withScript(FONT_STACKS.display), mono: FONT_STACKS.mono };
 }

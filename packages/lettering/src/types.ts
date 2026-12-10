@@ -61,14 +61,29 @@ export interface Surface {
   useTextDirection?(direction: 'ltr' | 'rtl'): void;
   /** Remplit une forme (ellipse, polygone…) ; absent : le rectangle englobant est rempli par `fillRect`. */
   fillShape?(shape: Shape, color: Rgb): void;
+  /**
+   * Compose (source-over) des pixels RGBA sur `rect` (4 octets par pixel, alpha inclus) : sert aux remplissages dégradés
+   * et aux bords adoucis du nettoyage. Absent : le nettoyage retombe sur des aplats (`fillRect`), sans bord adouci.
+   */
+  drawPixels?(rect: PxRect, rgba: Uint8ClampedArray): void;
 }
 
-/** Police BD (texte courant) ou d'affichage (cris et onomatopées). */
+/** Police BD (texte courant), d'affichage (cris, onomatopées, voix démoniaque) ou à chasse fixe (voix robotique). */
 export interface TextStyle {
-  family: 'comic' | 'display';
+  family: 'comic' | 'display' | 'mono';
   bold: boolean;
   italic: boolean;
+  /** Épaisseur du contour du texte en fraction de la taille de police (absent : sans contour). */
+  strokeEm?: number;
+  /** Couleur du contour. */
+  strokeColor?: Rgb;
 }
 
 /** Nature d'une bulle (mêmes valeurs que `BubbleStyle` de l'API). */
 export type LetterStyle = 'speech' | 'thought' | 'shout' | 'sfx' | 'narration';
+/** Nature de la zone de texte (mêmes valeurs que `TextKind` de l'API). */
+export type LetterKind = 'bubble' | 'narration' | 'sfx' | 'free_text';
+/** Contour de la bulle (mêmes valeurs que `BubbleShape` de l'API). */
+export type LetterShape = 'oval' | 'rect' | 'jagged' | 'cloud' | 'none';
+/** Voix du texte (mêmes valeurs que `Voice` de l'API). */
+export type LetterVoice = 'normal' | 'shout' | 'whisper' | 'robotic' | 'demonic' | 'thought' | 'sign';
