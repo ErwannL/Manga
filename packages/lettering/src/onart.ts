@@ -360,7 +360,19 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
     }
     const meanA = na === 0 ? 0 : da / na;
     const meanB = nb === 0 ? 0 : db / nb;
-    const fillCls = meanA >= meanB ? 1 : 2;
+    // Le contour enveloppe le remplissage : c'est la classe qui borde l'extérieur du masque (pixels de glyphe voisins d'un pixel hors
+    // glyphe) ; le remplissage est l'autre. Repli sur la profondeur moyenne quand les deux bordent autant.
+    let edgeA = 0;
+    let edgeB = 0;
+    for (let y = 1; y < h - 1; y++)
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        if (!cand[i]) continue;
+        if (cand[i - 1] && cand[i + 1] && cand[i - w] && cand[i + w]) continue;
+        if (cls[i] === 1) edgeA++;
+        else edgeB++;
+      }
+    const fillCls = edgeA + edgeB >= 12 && Math.abs(edgeA - edgeB) > 0.1 * (edgeA + edgeB) ? (edgeA < edgeB ? 1 : 2) : meanA >= meanB ? 1 : 2;
     if (fillCls === 1) {
       fillColor = colors.a;
       outlineColor = colors.b;
@@ -470,6 +482,67 @@ export function onArtPatch(an: OnArtAnalysis): PaintPatch {
   return { rect: an.rect, rgba: out };
 }
 
+/** Mesure de la qualité d'un nettoyage sur le dessin (pièce de peinture comparée à son voisinage non peint). */
+export interface InpaintResidual {
+  /** Écart moyen (plus grand écart par canal) entre un pixel peint au bord de la pièce et son voisin non peint, rapporté à l'écart naturel de deux voisins du dessin (1 = raccord invisible). */
+  seamRatio: number;
+  /** Énergie de gradient de l'intérieur peint / énergie du dessin voisin : bien en dessous de 1 = zone lissée sur un dessin détaillé. */
+  energyRatio: number;
+  /** Énergie de gradient (par pixel) du dessin autour de la pièce. */
+  ringEnergy: number;
+  /** Pixels entièrement peints. */
+  area: number;
+}
+
+/**
+ * Qualité de l'effacement : continuité au bord de la pièce (« raccord ») et énergie de gradient de l'intérieur reconstruit comparée à celle
+ * du dessin voisin. Un effacement qui réussit prolonge le dessin (raccord ≈ écart naturel, énergie comparable) ; sur une zone détaillée
+ * (visage, vêtement), la reconstruction produit des plaques lissées ou des blocs : raccord élevé, énergie très inférieure.
+ */
+export function inpaintResidual(an: OnArtAnalysis, patch: PaintPatch): InpaintResidual {
+  const { width: w, height: h } = an.pixels;
+  const n = w * h;
+  const alpha = (i: number): number => patch.rgba[i * 4 + 3] ?? 0;
+  const painted = new Uint8Array(n);
+  let area = 0;
+  for (let i = 0; i < n; i++) if (alpha(i) >= 250) { painted[i] = 1; area++; }
+  const any = new Uint8Array(n);
+  for (let i = 0; i < n; i++) any[i] = alpha(i) > 0 ? 1 : 0;
+  const ringMask = dilate3(any, w, h, 12);
+  const orig = (i: number, c: number): number => an.pixels.data[i * 4 + c] ?? 0;
+  const pat = (i: number, c: number): number => patch.rgba[i * 4 + c] ?? 0;
+  let seamSum = 0;
+  let seamN = 0;
+  let natSum = 0;
+  let natN = 0;
+  let inSum = 0;
+  let inN = 0;
+  let ringSum = 0;
+  let ringN = 0;
+  const diff = (a: (i: number, c: number) => number, i: number, b: (i: number, c: number) => number, j: number): number => Math.max(Math.abs(a(i, 0) - b(j, 0)), Math.abs(a(i, 1) - b(j, 1)), Math.abs(a(i, 2) - b(j, 2)));
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      if (painted[i]) {
+        for (const j of [i - 1, i + 1, i - w, i + w]) {
+          if (!painted[j]) { seamSum += diff(pat, i, orig, j); seamN++; }
+        }
+        if (painted[i + 1] && painted[i + w]) { inSum += diff(pat, i, pat, i + 1) + diff(pat, i, pat, i + w); inN++; }
+      } else if (!any[i] && ringMask[i] && !any[i + 1] && !any[i + w]) {
+        const g = diff(orig, i, orig, i + 1) + diff(orig, i, orig, i + w);
+        natSum += g / 2;
+        natN++;
+        ringSum += g;
+        ringN++;
+      }
+    }
+  const nat = natN === 0 ? 0 : natSum / natN;
+  const seam = seamN === 0 ? 0 : seamSum / seamN;
+  const ringEnergy = ringN === 0 ? 0 : ringSum / ringN;
+  const inEnergy = inN === 0 ? 0 : inSum / inN;
+  return { seamRatio: seam / (nat + 2), energyRatio: inEnergy / (ringEnergy + 1), ringEnergy, area };
+}
+
 /**
  * Emplacement d'une légende `width` x `height` autour de `ext` : le rectangle de plus faible densité de contours (le dessin y est
  * calme : ni visage ni trait fin), pas trop loin du texte, sans recouvrir `ext`. Undefined si rien ne tient dans la surface.
@@ -530,6 +603,9 @@ const isFramePx = (d: ArrayLike<number>, o: number): boolean => {
   return mx < 90 && mx - Math.min(r, g, b) < 40;
 };
 
+/** Épaisseur maximale (px) d'un trait de cadre de case. */
+const MAX_FRAME_THICKNESS = 14;
+
 /**
  * Bornes de la case qui contient `ink` : depuis chaque bord des glyphes, on cherche vers l'extérieur le premier trait de cadre (colonne ou
  * ligne sombre et neutre sur au moins 85 % de l'étendue du texte), sinon le bord de l'image. Le texte redessiné reste dedans.
@@ -556,10 +632,28 @@ export function panelBounds(surface: Surface, ink: PxRect): PanelBounds {
     for (let x = ix0; x <= ix1; x++) if (isFramePx(data, (y * w + x) * 4)) dark++;
     return dark >= 0.85 * ink.width;
   };
-  for (let x = ix0 - 1; x >= 0; x--) if (colFrame(x)) { out.left = area.x + x + 1; break; }
-  for (let x = ix1 + 1; x < w; x++) if (colFrame(x)) { out.right = area.x + x - 1; break; }
-  for (let y = iy0 - 1; y >= 0; y--) if (rowFrame(y)) { out.top = area.y + y + 1; break; }
-  for (let y = iy1 + 1; y < h; y++) if (rowFrame(y)) { out.bottom = area.y + y - 1; break; }
+  // Un trait de cadre est fin (quelques pixels) : une plage sombre plus épaisse est du dessin (nuit, ombre), pas un cadre.
+  const scan = (from: number, step: number, limit: number, isFrame: (v: number) => boolean): number | undefined => {
+    for (let v = from; step > 0 ? v < limit : v >= limit; v += step) {
+      if (!isFrame(v)) continue;
+      let run = 0;
+      for (let u = v; step > 0 ? u < limit : u >= limit; u += step) {
+        if (!isFrame(u)) break;
+        run++;
+      }
+      if (run <= MAX_FRAME_THICKNESS) return v;
+      v += step * (run - 1);
+    }
+    return undefined;
+  };
+  const l = scan(ix0 - 1, -1, 0, colFrame);
+  if (l !== undefined) out.left = area.x + l + 1;
+  const r = scan(ix1 + 1, 1, w, colFrame);
+  if (r !== undefined) out.right = area.x + r - 1;
+  const t = scan(iy0 - 1, -1, 0, rowFrame);
+  if (t !== undefined) out.top = area.y + t + 1;
+  const b = scan(iy1 + 1, 1, h, rowFrame);
+  if (b !== undefined) out.bottom = area.y + b - 1;
   return out;
 }
 

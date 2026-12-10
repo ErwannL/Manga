@@ -54,7 +54,9 @@ interface Token {
  */
 export function tokenize(text: string, lang?: string): Token[] {
   const out: Token[] = [];
-  for (const word of text.split(/[ \t\r\n]+/)) {
+  // Typographie française : espace insécable avant « ? ! : ; » et autour des guillemets (jamais de ligne qui commence par « ? »).
+  const tight = isSpacelessLang(lang) ? text : text.replace(/[ \t]+([?!:;»])/g, '\u00A0$1').replace(/(«)[ \t]+/g, '$1\u00A0');
+  for (const word of tight.split(/[ \t\r\n]+/)) {
     if (word === '') continue;
     if (isSpacelessLang(lang)) {
       splitWords(word, lang).forEach((part, i) => out.push({ text: part, glue: i > 0 }));
@@ -144,7 +146,8 @@ function layoutAt(input: ShapeFitInput, tokens: readonly Token[], size: number, 
     const finalLines = lines;
     return finalLines.map((text, i) => {
       const slot = placed[i]!;
-      return { text, centerX: (slot.left + slot.right) / 2, top: slot.top, width: measure(text) };
+      // L'espace insécable n'a servi qu'à ne pas couper : la ligne est dessinée avec une espace ordinaire (même chasse).
+      return { text: text.replaceAll('\u00A0', ' '), centerX: (slot.left + slot.right) / 2, top: slot.top, width: measure(text) };
     });
   }
   return undefined;

@@ -288,14 +288,20 @@ interface Candidate {
   tileIndex: number;
   /** Touche un bord intérieur de sa tranche : probablement coupée. */
   clipped: boolean;
+  /** Distance (part de la hauteur de la tranche) entre la bulle et le bord intérieur le plus proche de sa tranche : le modèle situe mieux ce qui est loin du bord. */
+  margin: number;
 }
 
-/** Préférence entre deux versions d'une même bulle : entière plutôt que coupée, puis texte le plus long, puis la plus grande, puis la première tranche. */
+/** Écart de marge au-delà duquel la version la plus éloignée du bord de sa tranche est préférée. */
+const MARGIN_GAP = 0.04;
+
+/** Préférence entre deux versions d'une même bulle : entière plutôt que coupée, puis texte le plus long, puis la plus éloignée du bord de sa tranche, puis la plus grande, puis la première tranche. */
 function better(a: Candidate, b: Candidate): Candidate {
   if (a.clipped !== b.clipped) return a.clipped ? b : a;
   const la = normalizeText(a.bubble.sourceText).length;
   const lb = normalizeText(b.bubble.sourceText).length;
   if (la !== lb) return la > lb ? a : b;
+  if (Math.abs(a.margin - b.margin) > MARGIN_GAP) return a.margin > b.margin ? a : b;
   const areaA = a.bubble.bbox.w * a.bubble.bbox.h;
   const areaB = b.bubble.bbox.w * b.bubble.bbox.h;
   if (areaA !== areaB) return areaA > areaB ? a : b;
@@ -341,7 +347,8 @@ export function mergeTileBubbles(stripHeight: number, results: readonly TileBubb
       const top = raw.bbox.y;
       const bottom = raw.bbox.y + raw.bbox.h;
       const clipped = (tile.index > 0 && top <= CLIP_EDGE) || (tile.index < lastIndex && bottom >= 1 - CLIP_EDGE);
-      const candidate: Candidate = { bubble: bubbleToStrip(raw, tile, stripHeight), tileIndex: tile.index, clipped };
+      const margin = Math.max(0, Math.min(tile.index > 0 ? top : 1, tile.index < lastIndex ? 1 - bottom : 1));
+      const candidate: Candidate = { bubble: bubbleToStrip(raw, tile, stripHeight), tileIndex: tile.index, clipped, margin };
       const at = kept.findIndex((k) => k.tileIndex !== tile.index && isDuplicateBubble(k.bubble, candidate.bubble));
       const existing = at >= 0 ? kept[at] : undefined;
       if (existing === undefined) kept.push(candidate);

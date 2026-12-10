@@ -99,9 +99,15 @@ function unitsOf(paragraph: string, lang: string | undefined): Unit[] {
  * japonais, chinois quand `lang` est donnée), respecte les retours explicites (`\n`) et coupe par graphème les
  * mots plus larges que `maxWidth`. Ne retourne aucune ligne vide.
  */
-export function wrapText(text: string, maxWidth: number, measure: MeasureLine, lang?: string): string[] {
+/** Marqueur d'espace insécable (zone d'usage privé : jamais coupé par `\\s`). */
+const TIGHT = '\uE000';
+
+export function wrapText(text: string, maxWidth: number, rawMeasure: MeasureLine, lang?: string): string[] {
   const lines: string[] = [];
-  for (const paragraph of text.split(/\r?\n/)) {
+  // Typographie française : pas de retour à la ligne avant « ? ! : ; » ni après « « » (l'espace est insécable : un marqueur, rendu en espace).
+  const measure: MeasureLine = (t) => rawMeasure(t.replaceAll(TIGHT, ' '));
+  const tight = text.replace(/[ \t]+([?!:;»])/g, `${TIGHT}$1`).replace(/(«)[ \t]+/g, `$1${TIGHT}`);
+  for (const paragraph of tight.split(/\r?\n/)) {
     let line = '';
     for (const unit of unitsOf(paragraph, lang)) {
       const candidate = line ? `${line}${unit.glue ? '' : ' '}${unit.text}` : unit.text;
@@ -120,5 +126,5 @@ export function wrapText(text: string, maxWidth: number, measure: MeasureLine, l
     }
     if (line) lines.push(line);
   }
-  return lines;
+  return lines.map((l) => l.replaceAll(TIGHT, ' '));
 }

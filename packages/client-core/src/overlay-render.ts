@@ -113,6 +113,16 @@ export class LayerSurface implements Surface {
       this.target.strokeText(text, centerX, top);
     }
     this.target.fillStyle = css(color);
+    const shadow = this.style.shadowEm;
+    if (shadow && shadow > 0) {
+      // Ombre portée douce, deux passes pour la profondeur : texte clair sur fond sombre.
+      this.target.shadowColor = css(this.style.shadowColor ?? { r: 0, g: 0, b: 0 });
+      this.target.shadowBlur = fontPx * shadow;
+      this.target.fillText(text, centerX, top);
+      this.target.fillText(text, centerX, top);
+      this.target.shadowColor = 'rgba(0,0,0,0)';
+      this.target.shadowBlur = 0;
+    }
     this.target.fillText(text, centerX, top);
     if (stroke && stroke > 0) {
       // Liseré fin de la couleur du texte : bouche les coutures d'anti-crénelage entre contours superposés d'un glyphe, par où le contour

@@ -12,6 +12,8 @@ import type { Pixels, PxRect, Rgb, Surface } from './types.js';
 export const FILL_TOLERANCE = 40;
 /** Contour ouvert : marge (px) dont on élargit la boîte du texte quand elle s'ajoute à l'ellipse de la bulle. */
 const BOUNDED_SEED_MARGIN = 14;
+/** Recherche décalée : échelle de la forme de la boîte à laquelle le fond débordant est rogné. */
+const CLIP_LEAK_SCALE = 1.15;
 
 export interface InteriorAnalysis {
   /** Fenêtre d'analyse (coordonnées de la surface). */
@@ -41,6 +43,11 @@ export interface InteriorInput {
   /** Couleur de fond indiquée par le modèle (candidate parmi d'autres). */
   hint?: Rgb | undefined;
   tol?: number;
+  /**
+   * Boîte candidate d'une recherche décalée : le fond peut déborder de la fenêtre (deux bulles se touchent, contour interrompu) ; il est
+   * alors rogné à la forme de la boîte un peu élargie plutôt que refusé.
+   */
+  clipLeak?: boolean;
 }
 
 const inEllipse = (box: PxRect, x: number, y: number, scale: number): boolean => {
@@ -135,6 +142,19 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
     x1: input.seed.x - win.x + input.seed.width + BOUNDED_SEED_MARGIN,
     y1: input.seed.y - win.y + input.seed.height + BOUNDED_SEED_MARGIN,
   };
+  const insideBox = (p: number, scale: number): boolean => {
+    const x = (p % w) + 0.5;
+    const y = Math.floor(p / w) + 0.5;
+    return input.barrier === 'ellipse' ? inEllipse(bboxW, x, y, scale) : x >= bboxW.x - 3 && x <= bboxW.x + bboxW.width + 3 && y >= bboxW.y - 3 && y <= bboxW.y + bboxW.height + 3;
+  };
+  // Un trait qui traverse la bulle (cadre de case vu par transparence) la coupe en deux parts de fond : une part franche, entièrement
+  // dans l'ellipse de la boîte du modèle et assez grande, est une partie de la bulle (la ligne de texte du dessous), pas du décor.
+  const splitPart = (pixels: number[]): boolean => {
+    if (input.barrier !== 'ellipse' || pixels.length < 0.03 * ((Math.PI / 4) * input.bbox.width * input.bbox.height)) return false;
+    let inside = 0;
+    for (const p of pixels) if (insideBox(p, 1.0)) inside++;
+    return inside >= 0.9 * pixels.length;
+  };
   const tryCandidate = (c: Rgb, bounded: boolean): Attempt | undefined => {
     const passable = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
@@ -156,7 +176,11 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
       const comps: Array<{ pixels: number[]; overlap: number; leak: boolean }> = [];
       for (let i = 0; i < n; i++) {
         if (!inSeed[i] || !eroded[i] || seen[i]) continue;
-        const comp = floodComponent(eroded, w, h, i, seen);
+        const flooded = floodComponent(eroded, w, h, i, seen);
+        const comp = input.clipLeak
+          ? { ...flooded, pixels: flooded.pixels.filter((p) => insideBox(p, CLIP_LEAK_SCALE)) }
+          : flooded;
+        if (comp.pixels.length === 0) continue;
         let x0 = w;
         let y0 = h;
         let x1 = -1;
@@ -179,7 +203,8 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
       if (best.leak) return undefined;
       const core = new Uint8Array(n);
       for (const comp of comps) {
-        if (comp.leak || (comp !== best && comp.overlap < Math.max(20, 0.02 * seedCount))) continue;
+        if (comp.leak) continue;
+        if (comp !== best && comp.overlap < Math.max(20, 0.02 * seedCount) && !splitPart(comp.pixels)) continue;
         for (const p of comp.pixels) core[p] = 1;
       }
       // Rendu à sa taille : dilatation géodésique dans le fond.
@@ -246,6 +271,10 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   }
   if (!chosen) return undefined;
 
+  // Contour ouvert : l'intérieur n'est que la forme de la boîte du modèle ; les caractères qui en dépassent (bord de ligne, ligne
+  // en dessous) sont repris par proximité des glyphes déjà trouvés.
+  adoptNearbyInk(px, w, h, chosen.interior, chosen.fill, tol, (i, scale) => insideBox(i, scale), chosen.closure === 'bounded' ? 1.2 : 0.93);
+
   // Glyphes : pixels de l'intérieur qui s'écartent du fond, puis affinage (ponctuation, glyphes collés au contour, halo).
   const glyph0 = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (chosen.interior[i] && dist(i, chosen.fill) > tol) glyph0[i] = 1;
@@ -270,6 +299,141 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   if (gx1 < 0 || gy1 < 0) return undefined;
   const ink = { x: win.x + gx0, y: win.y + gy0, width: gx1 - gx0 + 1, height: gy1 - gy0 + 1 };
   return { rect: win, pixels: px, interior: chosen.interior, glyph, halo: refined.halo, reach: refined.reach, fill: chosen.fill, ink, closure: chosen.closure };
+}
+
+/** Longueur minimale (px) d'une plage sombre continue pour être un trait de cadre (et non le trait d'un glyphe). */
+const FRAME_RUN = 70;
+
+/**
+ * Pixels des longs traits droits (cadre de case, bord de bulle rectiligne) : plages continues, horizontales ou verticales, d'au moins
+ * `FRAME_RUN` px de pixels `dark` (écartés du fond). Un trait de glyphe est bien plus court. Sert à séparer les glyphes d'un trait qui les touche.
+ */
+export function frameLineMask(w: number, h: number, dark: Uint8Array): Uint8Array {
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    let x = 0;
+    while (x < w) {
+      if (!dark[y * w + x]) { x++; continue; }
+      let e = x;
+      while (e < w && dark[y * w + e]) e++;
+      if (e - x >= FRAME_RUN) for (let k = x; k < e; k++) out[y * w + k] = 1;
+      x = e;
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let y = 0;
+    while (y < h) {
+      if (!dark[y * w + x]) { y++; continue; }
+      let e = y;
+      while (e < h && dark[e * w + x]) e++;
+      if (e - y >= FRAME_RUN) for (let k = y; k < e; k++) out[k * w + x] = 1;
+      y = e;
+    }
+  }
+  return out;
+}
+
+/**
+ * Reprend dans `interior` les caractères voisins du texte trouvé qui dépassent de la forme bornée : amas d'encre petits (taille d'un
+ * caractère, au plus 2,2 fois la taille de référence), proches (à moins de deux caractères) du texte, entourés de fond. Le trait du
+ * contour, un cadre de case ou un morceau du dessin sont de grands amas ou n'ont pas de fond autour : ils ne sont jamais repris.
+ * Deux passes : une ligne reprise permet de reprendre la suivante.
+ */
+export function adoptNearbyInk(px: Pixels, w: number, h: number, interior: Uint8Array, fill: Rgb, tol: number, within?: (i: number, scale: number) => boolean, centerScale = 1.2): void {
+  const n = w * h;
+  const near = (i: number): boolean => colorDistance({ r: px.data[i * 4] ?? 0, g: px.data[i * 4 + 1] ?? 0, b: px.data[i * 4 + 2] ?? 0 }, fill) <= tol;
+  const ink = new Uint8Array(n);
+  const nonFill = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (!near(i)) nonFill[i] = 1;
+  const lines = frameLineMask(w, h, nonFill);
+  // Les traits de cadre sont ôtés de l'encre : un glyphe qui les touche redevient un amas isolé de la taille d'un caractère.
+  for (let i = 0; i < n; i++) if (!near(i) && !lines[i]) ink[i] = 1;
+  const joined = dilate3(ink, w, h, 1);
+  const seen = new Uint8Array(n);
+  interface C { pixels: number[]; x0: number; y0: number; x1: number; y1: number; inside: number; depth: number }
+  const fillY = 0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b;
+  const lumAt = (i: number): number => 0.299 * (px.data[i * 4] ?? 0) + 0.587 * (px.data[i * 4 + 1] ?? 0) + 0.114 * (px.data[i * 4 + 2] ?? 0);
+  const comps: C[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!joined[i] || seen[i]) continue;
+    const fc = floodComponent(joined, w, h, i, seen);
+    const c: C = { pixels: [], x0: w, y0: h, x1: -1, y1: -1, inside: 0, depth: 0 };
+    for (const p of fc.pixels) {
+      if (!ink[p]) continue;
+      const x = p % w;
+      const y = (p - x) / w;
+      c.pixels.push(p);
+      if (x < c.x0) c.x0 = x;
+      if (x > c.x1) c.x1 = x;
+      if (y < c.y0) c.y0 = y;
+      if (y > c.y1) c.y1 = y;
+      if (interior[p]) c.inside++;
+      c.depth = Math.max(c.depth, Math.abs(fillY - lumAt(p)));
+    }
+    if (c.pixels.length >= 4) comps.push(c);
+  }
+  // Taille de référence d'un caractère : médiane de la plus grande dimension des amas du texte déjà dans l'intérieur.
+  const sizes = comps.filter((c) => c.inside >= 0.6 * c.pixels.length && c.pixels.length >= 12).map((c) => Math.max(c.x1 - c.x0 + 1, c.y1 - c.y0 + 1)).sort((a, b) => a - b);
+  if (sizes.length < 3) return;
+  const ref = Math.max(8, sizes[sizes.length >> 1]!);
+  // Contraste de l'encre du texte : un amas bien plus pâle (rideau, ombre du décor) n'est pas du texte.
+  const depths = comps.filter((c) => c.inside >= 0.6 * c.pixels.length && c.pixels.length >= 12).map((c) => c.depth).sort((a, b) => a - b);
+  const refDepth = depths[depths.length >> 1]!;
+  let tx0 = w, ty0 = h, tx1 = -1, ty1 = -1;
+  for (const c of comps) {
+    if (c.inside < 0.6 * c.pixels.length || c.pixels.length < 12) continue;
+    tx0 = Math.min(tx0, c.x0); ty0 = Math.min(ty0, c.y0); tx1 = Math.max(tx1, c.x1); ty1 = Math.max(ty1, c.y1);
+  }
+  const adopted = new Set<C>();
+  const adoptedPx = new Uint8Array(n);
+  for (let pass = 0; pass < 3; pass++) {
+    for (const c of comps) {
+      if (adopted.has(c) || c.inside >= 0.6 * c.pixels.length) continue;
+      if (within && !within(Math.round((c.y0 + c.y1) / 2) * w + Math.round((c.x0 + c.x1) / 2), centerScale)) continue;
+      const cw = c.x1 - c.x0 + 1;
+      const ch = c.y1 - c.y0 + 1;
+      // Un amas large mais bas est une ligne de caractères reliés par un trait de cadre vu par transparence.
+      if ((cw > 2.2 * ref && !(ch <= 1.7 * ref && cw <= 12 * ref)) || ch > 2.2 * ref || c.depth < 0.75 * refDepth) continue;
+      if (c.x1 < tx0 - 1.5 * ref || c.x0 > tx1 + 1.5 * ref || c.y1 < ty0 - 1.4 * ref || c.y0 > ty1 + 1.4 * ref) continue;
+      // Entouré de fond : anneau de 4 px autour de la boîte de l'amas, hors encre. Un morceau de glyphe coupé par un trait (cadre, bord) a
+      // pour voisin le texte déjà retenu : il compte aussi.
+      let ringN = 0;
+      let ringFill = 0;
+      let ringText = 0;
+      for (let y = Math.max(0, c.y0 - 4); y <= Math.min(h - 1, c.y1 + 4); y++)
+        for (let x = Math.max(0, c.x0 - 4); x <= Math.min(w - 1, c.x1 + 4); x++) {
+          if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) continue;
+          if (lines[y * w + x]) continue;
+          ringN++;
+          if (near(y * w + x)) ringFill++;
+          if (ink[y * w + x] && (interior[y * w + x] || adoptedPx[y * w + x])) ringText++;
+        }
+      if (ringN === 0 || (ringFill < 0.5 * ringN && !(ringText >= 6 && c.depth >= 0.9 * refDepth))) continue;
+      adopted.add(c);
+      for (const p of c.pixels) adoptedPx[p] = 1;
+      tx0 = Math.min(tx0, c.x0); ty0 = Math.min(ty0, c.y0); tx1 = Math.max(tx1, c.x1); ty1 = Math.max(ty1, c.y1);
+    }
+  }
+  // Pixels réellement repris (un amas large : seulement ses traits foncés dans la forme de la bulle) ; jamais le contour voisin.
+  const taken = new Uint8Array(n);
+  for (const c of adopted) {
+    const wide = c.x1 - c.x0 + 1 > 2.2 * ref;
+    for (const p of c.pixels) {
+      // Un amas large (ligne reliée par un trait) : seuls les traits foncés, dans la forme de la bulle, sont du texte.
+      if (wide && ((within && !within(p, 1.0)) || Math.abs(fillY - lumAt(p)) < 0.6 * refDepth)) continue;
+      taken[p] = 1;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    if (!taken[i]) continue;
+    const px0 = i % w;
+    const py0 = (i - px0) / w;
+    for (let y = Math.max(0, py0 - 3); y <= Math.min(h - 1, py0 + 3); y++)
+      for (let x = Math.max(0, px0 - 3); x <= Math.min(w - 1, px0 + 3); x++) {
+        const j = y * w + x;
+        if (near(j) || taken[j]) interior[j] = 1;
+      }
+  }
 }
 
 /** Pièce de peinture : un rectangle de pixels RGBA, alpha > 0 seulement là où il faut peindre. */
@@ -312,6 +476,45 @@ function withThinStrokes(data: ArrayLike<number>, soft: Uint8Array, known: Uint8
 }
 
 /**
+ * Un trait de cadre de case vu à travers une bulle translucide traverse parfois les glyphes : leur effacement le coupe (tirets). Pour
+ * chaque ligne, chaque tronçon effacé encadré de deux pixels de trait non effacés est refermé par interpolation linéaire de ces deux
+ * pixels (au plus 160 px), pour les seuls pixels du trait.
+ */
+function restoreFrameLines(an: InteriorAnalysis, erase: Uint8Array, rgb: Float32Array): void {
+  const { width: w, height: h } = an.pixels;
+  const n = w * h;
+  const nonFill = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const c = { r: an.pixels.data[i * 4] ?? 0, g: an.pixels.data[i * 4 + 1] ?? 0, b: an.pixels.data[i * 4 + 2] ?? 0 };
+    if (colorDistance(c, an.fill) > FILL_TOLERANCE) nonFill[i] = 1;
+  }
+  const lines = frameLineMask(w, h, nonFill);
+  for (let y = 0; y < h; y++) {
+    let lineCount = 0;
+    for (let x = 0; x < w; x++) if (lines[y * w + x] && !erase[y * w + x]) lineCount++;
+    // Pas de trait long sur cette ligne (hors zone effacée) : rien à refermer.
+    if (lineCount < 40) continue;
+    let x = 0;
+    while (x < w) {
+      const i = y * w + x;
+      if (!erase[i]) { x++; continue; }
+      let e = x;
+      while (e < w && erase[y * w + e]) e++;
+      const l = x - 1;
+      const r = e;
+      if (l >= 0 && r < w && r - l <= 160 && nonFill[y * w + l] && nonFill[y * w + r]) {
+        for (let k = x; k < e; k++) {
+          if (!nonFill[y * w + k]) continue;
+          const t = (k - l) / (r - l);
+          for (let c = 0; c < 3; c++) rgb[(y * w + k) * 3 + c] = (an.pixels.data[(y * w + l) * 4 + c] ?? 0) * (1 - t) + (an.pixels.data[(y * w + r) * 4 + c] ?? 0) * t;
+        }
+      }
+      x = e;
+    }
+  }
+}
+
+/**
  * Peinture de l'intérieur d'une bulle : les glyphes dilatés (`dilation` px, 3 par défaut) sont reconstruits à partir des pixels de fond
  * voisins (aplat, ou dégradé de la bulle), bord adouci de 1 px, le tout borné à l'intérieur : aucun pixel hors de l'intérieur n'est touché.
  */
@@ -333,6 +536,7 @@ export function interiorPatch(an: InteriorAnalysis, dilation = 3): PaintPatch {
     } else known[i] = reach[i] ?? 0;
   }
   inpaintByCluster(rgb, w, h, withThinStrokes(an.pixels.data, soft, known, w, h), known, 40);
+  restoreFrameLines(an, erase, rgb);
   const alpha = softMask(erase, w, h);
   const out = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) {
@@ -499,4 +703,147 @@ export function glyphFallbackPatch(fb: GlyphFallback, dilation = 2): PaintPatch 
     out[i * 4 + 3] = Math.round(a * 255);
   }
   return { rect: fb.rect, rgba: out };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Localisation robuste : la boîte du modèle peut être décalée (jusqu'à ~1/2 hauteur) ; on cherche le vrai amas de glyphes.
+
+export interface LocateOptions {
+  /** Nombre de caractères du texte d'origine (hors espaces) : taille attendue de l'amas de glyphes ; 0 si inconnu. */
+  chars?: number;
+  /** Boîtes des AUTRES bulles de la page : l'intérieur retenu ne doit pas être le leur. */
+  others?: readonly PxRect[];
+}
+
+export interface LocatedInterior {
+  analysis: InteriorAnalysis;
+  /** Entrée utilisée (décalée par rapport à celle demandée quand le modèle a mal calé la boîte). */
+  input: InteriorInput;
+  /** Décalage vertical (px) retenu par rapport à la boîte du modèle. */
+  dy: number;
+}
+
+const shiftRect = (r: PxRect, dy: number): PxRect => ({ x: r.x, y: r.y + dy, width: r.width, height: r.height });
+
+/** Nombre d'amas d'encre (composantes jointes par 1 px) des glyphes d'une analyse. */
+function glyphClusters(an: InteriorAnalysis): number {
+  const w = an.rect.width;
+  const h = an.rect.height;
+  const joined = dilate3(an.glyph, w, h, 1);
+  const seen = new Uint8Array(w * h);
+  let count = 0;
+  for (let i = 0; i < w * h; i++) {
+    if (!joined[i] || seen[i]) continue;
+    const comp = floodComponent(joined, w, h, i, seen);
+    if (comp.pixels.length >= 6) count++;
+  }
+  return count;
+}
+
+/**
+ * Part (0..1) du pourtour de l'intérieur (anneau de 2 px autour) formée de pixels nettement plus sombres que le fond : le trait du
+ * contour d'une bulle. Une queue ou une brèche en retire un peu ; une plage claire du dessin n'en a presque pas.
+ */
+export function contourDarkness(an: InteriorAnalysis): number {
+  const { width: w, height: h } = an.pixels;
+  const ring = dilate3(an.interior, w, h, 3);
+  const fillY = 0.299 * an.fill.r + 0.587 * an.fill.g + 0.114 * an.fill.b;
+  let total = 0;
+  let dark = 0;
+  for (let i = 0; i < w * h; i++) {
+    if (!ring[i] || an.interior[i]) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    // Le bord de la fenêtre n'est pas un contour.
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) continue;
+    total++;
+    const o = i * 4;
+    const lum = 0.299 * (an.pixels.data[o] ?? 0) + 0.587 * (an.pixels.data[o + 1] ?? 0) + 0.114 * (an.pixels.data[o + 2] ?? 0);
+    if (fillY - lum > 90) dark++;
+  }
+  return total === 0 ? 0 : dark / total;
+}
+
+const glyphCount = (an: InteriorAnalysis): number => {
+  let n = 0;
+  for (const v of an.glyph) n += v;
+  return n;
+};
+
+/** Vrai si la fenêtre contient des pixels nettement plus sombres que son pixel le plus clair (traits, glyphes), au moins 0,2 %. */
+function hasInk(surface: Surface, r: PxRect): boolean {
+  const clipped = clampRect(r, surface.width, surface.height);
+  if (!clipped) return false;
+  const { data } = surface.getPixels(clipped);
+  const n = data.length / 4;
+  let maxY = 0;
+  const lum = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    lum[i] = 0.299 * (data[i * 4] ?? 0) + 0.587 * (data[i * 4 + 1] ?? 0) + 0.114 * (data[i * 4 + 2] ?? 0);
+    if (lum[i]! > maxY) maxY = lum[i]!;
+  }
+  let dark = 0;
+  for (let i = 0; i < n; i++) if (maxY - lum[i]! > 80) dark++;
+  return dark >= 0.002 * n;
+}
+
+const boxArea = (r: PxRect): number => r.width * r.height;
+const overlapArea = (a: PxRect, b: PxRect): number => {
+  const i = intersectRect(a, b);
+  return i ? boxArea(i) : 0;
+};
+
+/**
+ * Intérieur de la bulle, avec recherche autour de la boîte du modèle quand elle est mal calée. L'analyse à la boîte donnée est gardée
+ * si le contour est fermé ; sinon (introuvable, ou contour « ouvert » parce que la fenêtre d'analyse coupait la bulle) on rejoue
+ * l'analyse avec la boîte et le point de départ décalés verticalement (± jusqu'à une hauteur de bulle). Un candidat n'est retenu que s'il
+ * est fermé, si son amas de glyphes a la taille attendue du texte d'origine (nombre d'amas ≈ nombre de caractères), s'il recouvre
+ * assez la boîte du modèle et s'il n'est pas l'intérieur d'une autre bulle ; le moins décalé l'emporte à qualité égale.
+ */
+export function locateInterior(surface: Surface, input: InteriorInput, options: LocateOptions = {}): LocatedInterior | undefined {
+  const first = analyzeInterior(surface, input);
+  const chars = options.chars ?? 0;
+  const others = options.others ?? [];
+  const step = Math.max(12, Math.round(input.bbox.height * 0.2));
+  /** Écart de logarithme au nombre de caractères attendu, ou undefined si l'analyse n'est pas plausible (pas du texte de cette bulle). */
+  const plausible = (an: InteriorAnalysis): number | undefined => {
+    // Le fond a la couleur annoncée par le modèle (une zone de peau ou de décor claire n'est pas une bulle blanche).
+    if (input.hint && colorDistance(an.fill, input.hint) > 45) return undefined;
+    // Entourée d'un trait sombre : une zone claire du dessin (peau, mur) n'a pas de contour.
+    if (colorDistance(an.fill, input.hint ?? an.fill) > 22 && contourDarkness(an) < 0.5) return undefined;
+    // L'amas de glyphes a une taille qui compte face à la bulle.
+    if (boxArea(an.ink) < 0.05 * boxArea(input.bbox)) return undefined;
+    if (chars > 0) {
+      const r = glyphClusters(an) / chars;
+      if (r < 0.25 || r > 8) return undefined;
+      return 0.3 * Math.abs(Math.log(r));
+    }
+    return 0;
+  };
+  if (first && first.closure === 'closed' && plausible(first) !== undefined) return { analysis: first, input, dy: 0 };
+  let best: { located: LocatedInterior; score: number } | undefined;
+  // À battre : l'analyse à la boîte du modèle (contour ouvert ou implausible), 15 % d'encre de plus au moins.
+  const density = (an: InteriorAnalysis): number => Math.min(1, glyphCount(an) / Math.max(1, 0.25 * boxArea(an.ink)));
+  const floor = first ? 1.15 * glyphCount(first) * density(first) : 0;
+  for (const k of [1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) {
+    const dy = k * step;
+    const shifted: InteriorInput = { ...input, clipLeak: true, bbox: shiftRect(input.bbox, dy), seed: shiftRect(input.seed, dy) };
+    if (shifted.bbox.y < 0 || shifted.bbox.y + shifted.bbox.height > surface.height) continue;
+    // Rien à trouver dans une fenêtre sans encre (aplat) : on évite l'analyse complète.
+    if (!hasInk(surface, shifted.bbox)) continue;
+    const an = analyzeInterior(surface, shifted);
+    if (!an || an.closure !== 'closed') continue;
+    // Doit recouvrir la boîte du modèle (le vrai contour la croise) et ne pas être une autre bulle.
+    if (overlapArea(an.ink, input.bbox) + overlapArea(an.rect, input.bbox) < 0.25 * boxArea(input.bbox)) continue;
+    const cx = an.ink.x + an.ink.width / 2;
+    const cy = an.ink.y + an.ink.height / 2;
+    if (others.some((o) => cx > o.x + 0.15 * o.width && cx < o.x + 0.85 * o.width && cy > o.y + 0.15 * o.height && cy < o.y + 0.85 * o.height)) continue;
+    const p = plausible(an);
+    if (p === undefined) continue;
+    // Le vrai intérieur enferme TOUT le texte : le candidat qui contient le plus d'encre l'emporte (un décalage trop court n'en voit qu'une partie).
+    const score = glyphCount(an) * density(an) * (1 - 0.02 * Math.abs(k)) - 40 * p;
+    if (score > floor && (!best || score > best.score)) best = { located: { analysis: an, input: shifted, dy }, score };
+  }
+  if (best) return best.located;
+  return first ? { analysis: first, input, dy: 0 } : undefined;
 }
