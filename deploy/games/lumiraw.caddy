@@ -1,6 +1,6 @@
 # Site Lumiraw (statique) pour le Funnel Tailscale https://games.unicorn-geological.ts.net:8443.
 # En-têtes repris de apps/site/vercel.json ; URL sans extension ni slash final (cleanUrls, trailingSlash: false).
-http://127.0.0.1:8790 {
+http://:8790 {
 	bind 127.0.0.1
 	root * /srv/lumiraw/site
 	encode gzip
