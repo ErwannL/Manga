@@ -61,20 +61,25 @@ describe('AnthropicVisionAdapter', () => {
       { x: 200, y: 400 },
     ]);
     expect(ocr).toEqual([
-      { bubbleId: 'b1', text: 'こんにちは', sourceLang: 'ja', confidence: 0.97 },
-      { bubbleId: 'b2', text: '元気?', sourceLang: 'ja', confidence: 0.9 },
+      { bubbleId: 'b1', text: 'こんにちは', sourceLang: 'ja', detectedLang: 'ja', confidence: 0.97 },
+      { bubbleId: 'b2', text: '元気?', sourceLang: 'ja', detectedLang: 'ja', confidence: 0.9 },
     ]);
   });
 
   it.each([
     ['JSON invalide', 'pas du json'],
-    ['langue hors liste', JSON.stringify({ bubbles: [{ id: 'b', bbox: { x: 0, y: 0, width: 1, height: 1 }, text: 'x', lang: 'de', confidence: 1 }] })],
     ['coordonnées hors 0..1', JSON.stringify({ bubbles: [{ id: 'b', bbox: { x: 0, y: 0, width: 5, height: 1 }, text: 'x', lang: 'en', confidence: 1 }] })],
     ['champ manquant', JSON.stringify({ bubbles: [{ id: 'b', text: 'x' }] })],
     ['ids dupliqués', JSON.stringify({ bubbles: [1, 2].map(() => ({ id: 'b', bbox: { x: 0, y: 0, width: 1, height: 1 }, text: 'x', lang: 'en', confidence: 1 })) })],
   ])('rejette une sortie malformée : %s', async (_name, text) => {
     const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text }, { text }]) });
     await expect(adapter.detect(makePage(0))).rejects.toBeInstanceOf(PipelineOutputError);
+  });
+
+  it('accepte une langue source hors liste : la page n’échoue pas', async () => {
+    const text = JSON.stringify({ bubbles: [{ id: 'b', bbox: { x: 0, y: 0, width: 1, height: 1 }, text: 'x', lang: 'de', confidence: 1 }] });
+    const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text }]) });
+    expect(await adapter.detect(makePage(0))).toHaveLength(1);
   });
 
   it('accepte une réponse entourée de clôtures ```json', async () => {

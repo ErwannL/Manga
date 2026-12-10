@@ -69,6 +69,11 @@ export interface OcrResult {
   /** Texte lu, après d'éventuelles corrections (`corrections`). */
   text: string;
   sourceLang: Lang;
+  /**
+   * Langue réellement détectée pour cette région (étiquette BCP-47 principale, ex. `es`), pour comparer à la langue cible région par
+   * région et pour les langues hors liste (acceptées : la page n'échoue pas). `und` = indéterminée.
+   */
+  detectedLang?: string;
   /** 0..1 */
   confidence: number;
   /** Corrections post-OCR appliquées à `text` (absent = texte tel que lu). */

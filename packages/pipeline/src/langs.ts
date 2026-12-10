@@ -9,3 +9,22 @@ export type SourceLang = (typeof SOURCE_LANGS)[number];
 /** Langues cibles : la liste fermée de `@manga/shared` (fr et en recommandées, le reste en bêta). */
 export type { TargetLanguageCode };
 export { isTargetLanguage } from '@manga/shared';
+
+const KNOWN: ReadonlySet<string> = new Set(['ja', 'ko', 'zh', 'en', 'fr']);
+
+/** Étiquette de langue lue dans une sortie de modèle : sous-étiquette principale en minuscules (`zh-Hant` → `zh`) ; `und` si illisible. */
+export function normalizeLangTag(raw: unknown): string {
+  if (typeof raw !== 'string') return 'und';
+  const primary = raw.trim().toLowerCase().split(/[-_]/)[0] ?? '';
+  return /^[a-z]{2,3}$/.test(primary) ? primary : 'und';
+}
+
+/** Langue prise en charge (liste de `@manga/shared`) pour une étiquette, ou undefined (langue inconnue : acceptée mais sans traitement dédié). */
+export function toKnownLang(tag: string): Lang | undefined {
+  return KNOWN.has(tag) ? (tag as Lang) : undefined;
+}
+
+/** Vrai si l'étiquette détectée est la langue cible (même sous-étiquette principale) : rien à traduire. */
+export function isTargetLangTag(tag: string | undefined, target: string): boolean {
+  return tag !== undefined && tag !== 'und' && tag === normalizeLangTag(target);
+}
