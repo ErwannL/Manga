@@ -298,33 +298,39 @@ export function inpaintHarmonic(rgb: Float32Array, w: number, h: number, unknown
     }
     frontier = next;
   }
-  // Relaxation harmonique (4 voisins) sur les pixels reconstruits.
-  const inSet = (j: number): boolean => assigned[j] === 1;
+  // Relaxation harmonique (4 voisins) sur les pixels reconstruits. Voisins pré-calculés (tableaux typés) : boucle chaude sans fermeture.
+  const m = order.length;
+  const idx = Int32Array.from(order);
+  const nb = new Int32Array(m * 4);
+  const cnt = new Uint8Array(m);
+  for (let k = 0; k < m; k++) {
+    const i = idx[k]!;
+    const x = i % w;
+    const y = (i - x) / w;
+    let c = 0;
+    if (x > 0 && assigned[i - 1]) nb[k * 4 + c++] = i - 1;
+    if (x < w - 1 && assigned[i + 1]) nb[k * 4 + c++] = i + 1;
+    if (y > 0 && assigned[i - w]) nb[k * 4 + c++] = i - w;
+    if (y < h - 1 && assigned[i + w]) nb[k * 4 + c++] = i + w;
+    cnt[k] = c;
+  }
   for (let it = 0; it < iterations; it++) {
-    for (const i of order) {
-      const x = i % w;
-      const y = (i - x) / w;
+    for (let k = 0; k < m; k++) {
+      const c = cnt[k]!;
+      if (c === 0) continue;
       let r = 0;
       let g = 0;
       let b = 0;
-      let n = 0;
-      const add = (j: number): void => {
-        if (inSet(j)) {
-          r += rgb[j * 3]!;
-          g += rgb[j * 3 + 1]!;
-          b += rgb[j * 3 + 2]!;
-          n++;
-        }
-      };
-      if (x > 0) add(i - 1);
-      if (x < w - 1) add(i + 1);
-      if (y > 0) add(i - w);
-      if (y < h - 1) add(i + w);
-      if (n > 0) {
-        rgb[i * 3] = r / n;
-        rgb[i * 3 + 1] = g / n;
-        rgb[i * 3 + 2] = b / n;
+      for (let q = 0; q < c; q++) {
+        const j = nb[k * 4 + q]! * 3;
+        r += rgb[j]!;
+        g += rgb[j + 1]!;
+        b += rgb[j + 2]!;
       }
+      const i3 = idx[k]! * 3;
+      rgb[i3] = r / c;
+      rgb[i3 + 1] = g / c;
+      rgb[i3 + 2] = b / c;
     }
   }
 }

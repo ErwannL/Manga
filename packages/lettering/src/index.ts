@@ -13,3 +13,4 @@ export * from './pixelops.js';
 export * from './interior.js';
 export * from './onart.js';
 export * from './glyph-refine.js';
+export * from './texture.js';

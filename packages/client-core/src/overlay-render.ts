@@ -114,6 +114,13 @@ export class LayerSurface implements Surface {
     }
     this.target.fillStyle = css(color);
     this.target.fillText(text, centerX, top);
+    if (stroke && stroke > 0) {
+      // Liseré fin de la couleur du texte : bouche les coutures d'anti-crénelage entre contours superposés d'un glyphe, par où le contour
+      // clair transparaîtrait en filets.
+      this.target.lineWidth = Math.max(1, fontPx * 0.02);
+      this.target.strokeStyle = css(color);
+      this.target.strokeText(text, centerX, top);
+    }
     if (rotation) this.target.restore();
   }
 }
