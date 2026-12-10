@@ -73,7 +73,7 @@ describe('AnthropicVisionAdapter', () => {
     ['champ manquant', JSON.stringify({ bubbles: [{ id: 'b', text: 'x' }] })],
     ['ids dupliqués', JSON.stringify({ bubbles: [1, 2].map(() => ({ id: 'b', bbox: { x: 0, y: 0, width: 1, height: 1 }, text: 'x', lang: 'en', confidence: 1 })) })],
   ])('rejette une sortie malformée : %s', async (_name, text) => {
-    const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text }]) });
+    const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text }, { text }]) });
     await expect(adapter.detect(makePage(0))).rejects.toBeInstanceOf(PipelineOutputError);
   });
 
@@ -152,7 +152,7 @@ describe('AnthropicTranslator', () => {
     ['aucun élément', JSON.stringify({ translations: [] })],
     ['tous les éléments invalides', JSON.stringify({ translations: [{ bubbleId: 'b1', text: 3 }, { id: 'b2' }, null] })],
   ])('rejette une sortie malformée : %s', async (_name, text) => {
-    const translator = new AnthropicTranslator({ client: mockClient([{ text }]) });
+    const translator = new AnthropicTranslator({ client: mockClient([{ text }, { text }]) });
     await expect(translator.translate(request())).rejects.toBeInstanceOf(PipelineOutputError);
   });
 

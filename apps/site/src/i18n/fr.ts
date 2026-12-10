@@ -302,6 +302,7 @@ const frDict = {
   'account.apiErr.QUOTA_EXCEEDED': 'Quota de pages épuisé : passez à un plan supérieur ou achetez des crédits.',
   'account.apiErr.PIPELINE_FAILED': 'Le service de traduction est momentanément indisponible, réessayez plus tard.',
   'account.apiErr.PIPELINE_TIMEOUT': 'Le service de traduction a mis trop de temps à répondre, réessayez plus tard.',
+  'account.apiErr.PIPELINE_BAD_OUTPUT': 'Le service de traduction a renvoyé une réponse illisible pour cette partie de la page. Rien de plus n\'a été tenté, réessayez plus tard.',
 } as const;
 
 export type SiteKey = keyof typeof frDict;

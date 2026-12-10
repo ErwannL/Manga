@@ -44,7 +44,7 @@ function fakeClient(failAt?: number): { translate: (r: TranslatePageRequest) => 
 }
 
 describe('PWA mobile : même découpage que l’extension (@manga/client-core)', () => {
-  it('une bande 800×6000 part en 6 tranches, dans l’ordre, avec tileIndex/tileCount et un chapterId commun', async () => {
+  it('une bande 800×6000 part en 7 tranches, dans l’ordre, avec tileIndex/tileCount et un chapterId commun', async () => {
     const r = raster({ width: 800, height: 6000 });
     const input = await prepareImage(IMG, 1568, r);
     expect(input.kind).toBe('strip');
@@ -53,14 +53,14 @@ describe('PWA mobile : même découpage que l’extension (@manga/client-core)',
 
     const client = fakeClient();
     const out = await translatePrepared(client, input, { sourceLang: 'ko', targetLang: 'fr' });
-    expect(client.requests).toHaveLength(6);
-    expect(client.requests.map((q) => [q.tileIndex, q.tileCount])).toEqual([0, 1, 2, 3, 4, 5].map((i) => [i, 6]));
+    expect(client.requests).toHaveLength(7);
+    expect(client.requests.map((q) => [q.tileIndex, q.tileCount])).toEqual([0, 1, 2, 3, 4, 5, 6].map((i) => [i, 7]));
     expect(new Set(client.requests.map((q) => q.chapterId)).size).toBe(1);
     expect(client.requests[0]?.chapterId).toMatch(/^strip-/);
     expect(client.requests.every((q) => q.readingMode === 'webtoon' && q.sourceLang === 'ko' && q.targetLang === 'fr')).toBe(true);
-    expect(out.pagesCharged).toBe(6);
-    expect(out.quota?.pagesUsed).toBe(6);
-    expect(out.bubbles).toHaveLength(6);
+    expect(out.pagesCharged).toBe(7);
+    expect(out.quota?.pagesUsed).toBe(7);
+    expect(out.bubbles).toHaveLength(7);
     // Bulles fusionnées en coordonnées de la bande, de haut en bas.
     const ys = out.bubbles.map((b) => b.bbox.y);
     expect([...ys].sort((a, b) => a - b)).toEqual(ys);
@@ -109,7 +109,7 @@ describe('PWA mobile : même découpage que l’extension (@manga/client-core)',
     const input = await prepareImage(IMG, 1568, raster({ width: 800, height: 6000 }));
     const client = fakeClient();
     await translatePrepared(client, input, { sourceLang: 'ko', seriesId: SERIES, chapterId: '7' });
-    expect(client.requests).toHaveLength(6);
+    expect(client.requests).toHaveLength(7);
     expect(client.requests.every((q) => q.seriesId === SERIES && q.chapterId === '7')).toBe(true);
   });
 });

@@ -62,6 +62,7 @@ export const en: Record<MessageKey, string> = {
   'apiErr.QUOTA_EXCEEDED': 'Page quota used up: upgrade your plan or buy credits.',
   'apiErr.PIPELINE_FAILED': 'The translation service is temporarily unavailable, please try again later.',
   'apiErr.PIPELINE_TIMEOUT': 'The translation service took too long to respond, please try again later.',
+  'apiErr.PIPELINE_BAD_OUTPUT': 'The translation service returned an unreadable answer for this part of the page. Nothing more was attempted; try again later.',
   'err.canvas': 'Canvas unavailable',
   'err.tileEncode': 'Slice {n} could not be encoded',
   'err.readImage': 'Could not read the image',

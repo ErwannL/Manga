@@ -35,20 +35,21 @@ describe('isTallStrip : seuil 2,5', () => {
 });
 
 describe('planTiles : découpe en tranches qui se recouvrent', () => {
-  it('800×6000 : 6 tranches de 1120 px (largeur × 1,4), recouvrement ≥ 12 %, dernière alignée sur le bas', () => {
+  it('800×6000 : 7 tranches de 1120 px (largeur × 1,4), recouvrement ≥ 25 % (≥ 0,35 × largeur), dernière alignée sur le bas', () => {
     const plan = planTiles({ width: 800, height: 6000 });
-    expect(plan.tiles).toHaveLength(6);
+    expect(plan.tiles).toHaveLength(7);
     expect(plan.truncated).toBe(false);
     expect(plan.coveredHeight).toBe(6000);
     expect(plan.tiles.every((t) => t.height === 1120)).toBe(true);
     expect(plan.tiles[0]).toMatchObject({ index: 0, y: 0 });
-    const last = plan.tiles[5] as Tile;
+    const last = plan.tiles[6] as Tile;
     expect(last.y + last.height).toBe(6000);
     for (let i = 1; i < plan.tiles.length; i++) {
       const prev = plan.tiles[i - 1] as Tile;
       const cur = plan.tiles[i] as Tile;
       const overlap = prev.y + prev.height - cur.y;
-      expect(overlap / prev.height).toBeGreaterThanOrEqual(0.12 - 1e-9);
+      expect(overlap / prev.height).toBeGreaterThanOrEqual(0.25 - 1e-9);
+      expect(overlap).toBeGreaterThanOrEqual(0.35 * 800 - 1);
       expect(cur.y).toBeGreaterThan(prev.y);
     }
   });
@@ -88,6 +89,36 @@ describe('planTiles : découpe en tranches qui se recouvrent', () => {
 
   it('maxTiles personnalisé', () => {
     expect(planTiles({ width: 800, height: 6000 }, { maxTiles: 3 }).tiles.length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('planTiles : aucune bulle n’est coupée à toutes les tranches (bords des tranches)', () => {
+  it('toute bulle haute de ≤ 0,35 × largeur tient entière dans au moins une tranche (bande non tronquée)', () => {
+    for (const [w, h] of [[800, 3000], [800, 6000], [720, 9000], [1000, 12_345]] as const) {
+      const plan = planTiles({ width: w, height: h });
+      expect(plan.truncated).toBe(false);
+      const tall = Math.floor(0.35 * w);
+      for (let y = 0; y + tall <= h; y += 7) {
+        const whole = plan.tiles.some((t) => t.y <= y && y + tall <= t.y + t.height);
+        expect(whole, `bulle y=${y} h=${tall} (${w}×${h})`).toBe(true);
+      }
+    }
+  });
+
+  it('le recouvrement demandé trop faible est relevé à 0,35 × largeur', () => {
+    const plan = planTiles({ width: 800, height: 6000 }, { overlap: 0.01 });
+    const [a, b] = plan.tiles as [Tile, Tile];
+    expect(a.y + a.height - b.y).toBeGreaterThanOrEqual(0.35 * 800 - 1);
+  });
+
+  it('bande tronquée : la dernière tranche couverte reste pleine hauteur et le recouvrement est conservé', () => {
+    const plan = planTiles({ width: 800, height: 40_000 });
+    expect(plan.truncated).toBe(true);
+    for (let i = 1; i < plan.tiles.length; i++) {
+      const prev = plan.tiles[i - 1] as Tile;
+      const cur = plan.tiles[i] as Tile;
+      expect(prev.y + prev.height - cur.y).toBeGreaterThanOrEqual(0.35 * 800 - 1);
+    }
   });
 });
 
@@ -137,7 +168,7 @@ describe('déduplication : IoU + similarité du texte', () => {
 });
 
 describe('mergeTileBubbles : fusion et déduplication dans la zone de recouvrement', () => {
-  // Bande 800×6000, tranches de 1120 aux y = 0, 976, … ; la bulle « P » est à y = 1000..1090 dans le repère de la bande.
+  // Bande 800×6000, tranches de 1120 aux y = 0, 813, … ; la bulle « P » est à y = 1000..1090 dans le repère de la bande.
   const plan = planTiles({ width: 800, height: 6000 });
   const t0 = plan.tiles[0] as Tile;
   const t1 = plan.tiles[1] as Tile;
@@ -169,18 +200,54 @@ describe('mergeTileBubbles : fusion et déduplication dans la zone de recouvreme
   });
 
   it('bulle coupée par les DEUX tranches : texte le plus long, boîte = union des deux vues (≈ bulle entière)', () => {
-    // Bulle réelle 960..1130 : la tranche 0 (jusqu'à 1120) en voit 960..1120, la tranche 1 (dès 976) en voit 976..1130.
-    const a = rel(t0, 960, 160);
-    const b = rel(t1, 976, 154);
+    // Bulle réelle 800..1130 (très haute) : la tranche 0 (jusqu'à 1120) en voit 800..1120, la tranche 1 (dès 813) en voit 813..1130.
+    const a = rel(t0, 800, 320);
+    const b = rel(t1, 813, 317);
     const merged = mergeTileBubbles(6000, [
       { tile: t0, bubbles: [{ ...bubble(0.2, a.y, 0.5, a.h, '응, 공원에 가자', 'Oui, allons au parc'), polygon: [{ x: 0.2, y: a.y }, { x: 0.7, y: a.y }, { x: 0.4, y: a.y + a.h }] }] },
       { tile: t1, bubbles: [bubble(0.2, b.y, 0.5, b.h, '공원에 가자', 'au parc')] },
     ]);
     expect(merged).toHaveLength(1);
     expect(merged[0]?.translatedText).toBe('Oui, allons au parc');
-    expect(merged[0]?.bbox.y).toBeCloseTo(960 / 6000, 6);
-    expect(merged[0]?.bbox.h).toBeCloseTo(170 / 6000, 6);
+    expect(merged[0]?.bbox.y).toBeCloseTo(800 / 6000, 6);
+    expect(merged[0]?.bbox.h).toBeCloseTo(330 / 6000, 6);
     expect(merged[0]?.polygon).toBeUndefined();
+  });
+
+  it('fantôme : même bulle vue par deux tranches avec une faute d’OCR (사제 / 사세) : gardée une seule fois', () => {
+    const a = rel(t0, 900, 100);
+    const b = rel(t1, 905, 100);
+    const merged = mergeTileBubbles(6000, [
+      { tile: t0, bubbles: [{ ...bubble(0.2, a.y, 0.3, a.h, '사제...', 'Maître...') }] },
+      { tile: t1, bubbles: [{ ...bubble(0.2, b.y, 0.3, b.h, '사세…', 'Maître…') }] },
+    ]);
+    expect(merged).toHaveLength(1);
+  });
+
+  it('fantôme : boîtes qui se recouvrent à > 50 % (IoU) = même bulle, même si les textes lus diffèrent beaucoup', () => {
+    const a = rel(t0, 900, 100);
+    const b = rel(t1, 920, 100);
+    const merged = mergeTileBubbles(6000, [
+      { tile: t0, bubbles: [bubble(0.2, a.y, 0.3, a.h, '안녕하세요')] },
+      { tile: t1, bubbles: [bubble(0.2, b.y, 0.3, b.h, '반갑습니다')] },
+    ]);
+    expect(merged).toHaveLength(1);
+  });
+
+  it('centre dans la boîte de l’autre, textes courts à une faute près : doublon ; textes différents : deux bulles', () => {
+    const big = bubble(0.2, 0.2, 0.3, 0.1, '사제');
+    expect(isDuplicateBubble(big, bubble(0.22, 0.21, 0.2, 0.06, '사세'))).toBe(true);
+    expect(isDuplicateBubble(big, bubble(0.22, 0.21, 0.2, 0.06, '제자'))).toBe(false);
+  });
+
+  it('une bulle clairement distincte dans la zone de recouvrement n’est pas supprimée', () => {
+    const a = rel(t0, 850, 80);
+    const b = rel(t1, 1010, 80);
+    const merged = mergeTileBubbles(6000, [
+      { tile: t0, bubbles: [bubble(0.2, a.y, 0.3, a.h, '사제')] },
+      { tile: t1, bubbles: [bubble(0.2, b.y, 0.3, b.h, '사세')] },
+    ]);
+    expect(merged).toHaveLength(2);
   });
 
   it('deux bulles différentes qui se touchent à peine restent distinctes', () => {
@@ -242,7 +309,7 @@ describe('prepareStrip / prepareImage', () => {
   it('chaque tranche est recadrée sur sa région, côté long ≤ 1568, la bande n’est jamais réduite d’un bloc', async () => {
     const raster = fakeRaster({ width: 800, height: 6000 });
     const strip = await prepareStrip(IMG, { width: 800, height: 6000 }, 1568, raster);
-    expect(strip.tiles).toHaveLength(6);
+    expect(strip.tiles).toHaveLength(7);
     expect(raster.calls.every((c) => c.crop && c.crop.width === 800 && c.crop.height === 1120)).toBe(true);
     expect(raster.calls.some((c) => c.size.height === 6000)).toBe(false);
     for (const t of strip.tiles) {

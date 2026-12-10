@@ -1,5 +1,6 @@
 import type { Lang } from './langs.js';
 import { directionForMode } from '@manga/shared';
+import { snapOcrToGlossary } from './glossary-snap.js';
 import { pageReadingDirection, readingDirectionFor, sortReadingOrder, type ReadingDirection } from './reading-order.js';
 import type {
   BubbleDetector,
@@ -11,6 +12,7 @@ import type {
   Page,
   PipelineResult,
   SeriesMemory,
+  SeriesMemoryEntry,
   SeriesWarning,
   Translation,
   Translator,
@@ -85,6 +87,16 @@ export class StagedPipeline implements TranslationPipeline {
     ocrResults = ocrResults
       .filter((r) => rank.has(r.bubbleId) && r.text.trim() !== '')
       .sort((a, b) => (rank.get(a.bubbleId) ?? 0) - (rank.get(b.bubbleId) ?? 0));
+
+    // Mémoire de série : les confusions d'OCR proches d'un terme du glossaire sont rapprochées de ce terme (consigné dans `corrections`).
+    if (series && ocrResults.length > 0) {
+      const lang = dominantLang(ocrResults) ?? hint;
+      const known = series.sourceTerms
+        ? (await series.sourceTerms()).map((source): SeriesMemoryEntry => ({ source, target: '' }))
+        : await series.recall({ sourceLang: lang, targetLang: context.targetLang, texts: ocrResults.map((r) => r.text) });
+      ocrResults = snapOcrToGlossary(ocrResults, known);
+      signal?.throwIfAborted();
+    }
 
     const styleById = new Map(bubbles.map((b) => [b.id, b.style]));
     const items = ocrResults.map((r) => {

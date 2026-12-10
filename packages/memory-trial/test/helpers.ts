@@ -34,6 +34,12 @@ export function cannedClient(
         const n = calls.length;
         calls.push(params);
         if (options.failAt === n) return Promise.reject(options.failWith ?? new Error('panne fournisseur'));
+        const raw = options.rawAt?.[n];
+        if (raw !== undefined) {
+          const k0 = options.scale ?? 1;
+          const r0 = replies[n];
+          return Promise.resolve({ content: [{ type: 'text', text: raw }], usage: { input_tokens: (r0?.input ?? 100) * k0, output_tokens: (r0?.output ?? 50) * k0 } });
+        }
         const reply = replies[n];
         if (!reply) return Promise.reject(new Error('plus de réponse mockée'));
         const isVision = Array.isArray(params.messages[0]?.content);

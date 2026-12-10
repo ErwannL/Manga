@@ -43,12 +43,24 @@ export interface Bubble {
   readingOrder: number;
 }
 
+/** Correction appliquée au texte lu : un passage rapproché d'un terme du glossaire de la série (confusion d'OCR). */
+export interface OcrCorrection {
+  /** Passage lu par l'OCR. */
+  from: string;
+  /** Terme source du glossaire qui le remplace dans `text`. */
+  to: string;
+  reason: 'glossary';
+}
+
 export interface OcrResult {
   bubbleId: string;
+  /** Texte lu, après d'éventuelles corrections (`corrections`). */
   text: string;
   sourceLang: Lang;
   /** 0..1 */
   confidence: number;
+  /** Corrections post-OCR appliquées à `text` (absent = texte tel que lu). */
+  corrections?: OcrCorrection[];
 }
 
 /** `translated` : traduction du modèle ; `untranslated` : bulle absente ou invalide dans la sortie du modèle, `text` = texte d'origine. */
@@ -103,6 +115,8 @@ export interface SeriesEnforceInput {
 /** Hook de mémoire de série (glossaire, noms, ton), implémenté par `@manga/series-memory`. */
 export interface SeriesMemory {
   recall(query: { sourceLang: Lang; targetLang: TargetLang; texts: string[] }): Promise<SeriesMemoryEntry[]>;
+  /** Tous les termes sources connus (glossaire, noms) : sert à corriger les confusions d'OCR proches d'un terme (`recall` ne rend que les termes présents à l'identique). */
+  sourceTerms?(): Promise<string[]>;
   remember?(entries: SeriesMemoryEntry[]): Promise<void>;
   /** Vérifie les traductions d'une page contre le glossaire et corrige les termes verrouillés. */
   enforce?(input: SeriesEnforceInput): Promise<{ items: Array<{ id: string; target: string }>; warnings: SeriesWarning[] }>;

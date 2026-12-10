@@ -5,6 +5,7 @@ import {
   NoopCleaner,
   NoopLetterer,
   StagedPipeline,
+  PipelineOutputError,
   createPipeline,
 } from '@manga/pipeline';
 import type { PipelineConfig, TranslationPipeline, Translator } from '@manga/pipeline';
@@ -81,6 +82,20 @@ describe('POST /pages/translate : échec du pipeline', () => {
     expect(res.json()).toMatchObject({ error: 'PIPELINE_FAILED' });
     expect(res.body).not.toContain('sk-ant');
     expect(res.body).not.toContain('secret');
+    expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+  });
+
+  it('sortie du modèle illisible après le nouvel essai : 502 PIPELINE_BAD_OUTPUT, sans fuite, quota remboursé', async () => {
+    const badOutput: TranslationPipeline = {
+      processPage: () => Promise.reject(new PipelineOutputError('illisible', 'raw secret text', 'PIPELINE_BAD_OUTPUT')),
+      processChapter: () => Promise.reject(new Error('unused')),
+    };
+    const app = await appWith(() => badOutput);
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ error: 'PIPELINE_BAD_OUTPUT' });
+    expect(res.body).not.toContain('raw secret text');
     expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
   });
 
