@@ -17,9 +17,9 @@ export interface RenderOptions {
   /** Langue du texte lettré (BCP-47) : césure par mots/graphèmes selon l'écriture. */
   lang?: string;
   /**
-   * Politique pour une onomatopée ou un texte libre sur le dessin : `auto` (défaut) l'efface et le redessine dans le même style si
-   * le fond est uni ou en dégradé doux, sinon garde l'original et écrit la traduction en légende au calme ; `caption` garde toujours
-   * l'original ; `erase` l'efface toujours (reconstruction depuis les pixels voisins).
+   * Politique pour une onomatopée ou un texte libre sur le dessin : `auto` (défaut) l'efface et le redessine dans le même style ; un
+   * texte libre sur un dessin chargé garde l'original avec une légende au calme ; une onomatopée n'a de légende que dans le cas
+   * « impossible » (`SFX_IMPOSSIBLE_COVER` / `SFX_IMPOSSIBLE_DETAIL`) ; `caption` garde toujours l'original ; `erase` l'efface toujours.
    */
   sfxPolicy?: 'auto' | 'caption' | 'erase';
   /**

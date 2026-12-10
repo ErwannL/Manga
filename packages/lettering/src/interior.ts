@@ -4,6 +4,7 @@
 // jamais hors de l'intérieur).
 import { clampRect, colorDistance, growRect, intersectRect, unionRect } from './mask.js';
 import { refineGlyphs } from './glyph-refine.js';
+import { inpaintPatches } from './patchmatch.js';
 import { dilate3, dilateDisk, distanceToZero, erodeDisk, fillHoles, floodComponent, inpaintByCluster, inpaintHarmonic, modeColor, softMask, toFloatRgb } from './pixelops.js';
 import type { MaskShape } from './shape.js';
 import type { Pixels, PxRect, Rgb, Surface } from './types.js';
@@ -48,6 +49,8 @@ export interface InteriorInput {
    * alors rogné à la forme de la boîte un peu élargie plutôt que refusé.
    */
   clipLeak?: boolean;
+  /** Seul un contour fermé est utile (recherche décalée) : la recherche « contour ouvert », coûteuse, est sautée. */
+  closedOnly?: boolean;
 }
 
 const inEllipse = (box: PxRect, x: number, y: number, scale: number): boolean => {
@@ -142,11 +145,23 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
     x1: input.seed.x - win.x + input.seed.width + BOUNDED_SEED_MARGIN,
     y1: input.seed.y - win.y + input.seed.height + BOUNDED_SEED_MARGIN,
   };
-  const insideBox = (p: number, scale: number): boolean => {
-    const x = (p % w) + 0.5;
-    const y = Math.floor(p / w) + 0.5;
-    return input.barrier === 'ellipse' ? inEllipse(bboxW, x, y, scale) : x >= bboxW.x - 3 && x <= bboxW.x + bboxW.width + 3 && y >= bboxW.y - 3 && y <= bboxW.y + bboxW.height + 3;
+  // Masques « dans la forme de la boîte » mémorisés par échelle : testés pixel à pixel des dizaines de fois par analyse.
+  const boxMasks = new Map<number, Uint8Array>();
+  const boxMask = (scale: number): Uint8Array => {
+    let m = boxMasks.get(scale);
+    if (m) return m;
+    m = new Uint8Array(n);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const cx = x + 0.5;
+        const cy = y + 0.5;
+        const inside = input.barrier === 'ellipse' ? inEllipse(bboxW, cx, cy, scale) : cx >= bboxW.x - 3 && cx <= bboxW.x + bboxW.width + 3 && cy >= bboxW.y - 3 && cy <= bboxW.y + bboxW.height + 3;
+        m[y * w + x] = inside ? 1 : 0;
+      }
+    boxMasks.set(scale, m);
+    return m;
   };
+  const insideBox = (p: number, scale: number): boolean => boxMask(scale)[p] === 1;
   // Un trait qui traverse la bulle (cadre de case vu par transparence) la coupe en deux parts de fond : une part franche, entièrement
   // dans l'ellipse de la boîte du modèle et assez grande, est une partie de la bulle (la ligne de texte du dessous), pas du décor.
   const splitPart = (pixels: number[]): boolean => {
@@ -215,13 +230,8 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
       for (let i = 0; i < n; i++) total += filled[i] ?? 0;
       const boxArea = input.barrier === 'ellipse' ? (Math.PI / 4) * input.bbox.width * input.bbox.height : input.bbox.width * input.bbox.height;
       if (total > 1.35 * boxArea) {
-        for (let i = 0; i < n; i++) {
-          if (!filled[i]) continue;
-          const x = (i % w) + 0.5;
-          const y = Math.floor(i / w) + 0.5;
-          const inside = input.barrier === 'ellipse' ? inEllipse(bboxW, x, y, 1.25) : x >= bboxW.x - 3 && x <= bboxW.x + bboxW.width + 3 && y >= bboxW.y - 3 && y <= bboxW.y + bboxW.height + 3;
-          if (!inside) filled[i] = 0;
-        }
+        const big = boxMask(1.25);
+        for (let i = 0; i < n; i++) if (filled[i] && !big[i]) filled[i] = 0;
       }
       let holes = 0;
       let area = 0;
@@ -266,9 +276,7 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
     if (wide && (!chosen || wide.area > chosen.area)) chosen = wide;
     else tol = input.tol ?? FILL_TOLERANCE;
   }
-  if (!chosen) {
-    chosen = search(true);
-  }
+  if (!chosen && !input.closedOnly) chosen = search(true);
   if (!chosen) return undefined;
 
   // Fuite par un col étroit (contour interrompu, queue) : on coupe les cols plus étroits que ~2 r et on garde le corps de la bulle.
@@ -842,6 +850,11 @@ export interface LocatedInterior {
   dy: number;
 }
 
+/** Marge (part de la hauteur de la boîte) entre l'encre et les bords haut et bas de la boîte pour qu'elle soit jugée bien calée. */
+const INK_EDGE_MARGIN = 0.12;
+/** Idem sur les côtés : une encre qui touche les côtés de la boîte comprend souvent des morceaux du trait (intérieur qui fuit). */
+const INK_SIDE_MARGIN = 0.05;
+
 const shiftRect = (r: PxRect, dy: number): PxRect => ({ x: r.x, y: r.y + dy, width: r.width, height: r.height });
 
 /** Nombre d'amas d'encre (composantes jointes par 1 px) des glyphes d'une analyse. */
@@ -971,14 +984,14 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
   const exclude = options.exclude ?? [];
   const step = Math.max(12, Math.round(input.bbox.height * 0.2));
   /** Écart de logarithme au nombre de caractères attendu, ou undefined si l'analyse n'est pas plausible (pas du texte de cette bulle). */
-  const plausible = (an: InteriorAnalysis): number | undefined => {
+  const plausible = (an: InteriorAnalysis, countChars = true): number | undefined => {
     // Le fond a la couleur annoncée par le modèle (une zone de peau ou de décor claire n'est pas une bulle blanche).
     if (input.hint && colorDistance(an.fill, input.hint) > 45) return undefined;
     // Entourée d'un trait sombre : une zone claire du dessin (peau, mur) n'a pas de contour.
     if (colorDistance(an.fill, input.hint ?? an.fill) > 22 && contourDarkness(an) < 0.5) return undefined;
     // L'amas de glyphes a une taille qui compte face à la bulle.
     if (boxArea(an.ink) < 0.05 * boxArea(input.bbox)) return undefined;
-    if (chars > 0) {
+    if (chars > 0 && countChars) {
       const r = glyphClusters(an) / chars;
       if (r < 0.25 || r > 8) return undefined;
       return 0.3 * Math.abs(Math.log(r));
@@ -986,13 +999,25 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
     return 0;
   };
   if (first && first.closure === 'closed' && plausible(first) !== undefined) return { analysis: excludeOtherBubbles(first, exclude), input, dy: 0 };
+  // Contour ouvert mais texte plausible bien à l'intérieur de la boîte du modèle (à distance de ses bords) : la boîte est bien
+  // calée, la recherche décalée (une dizaine d'analyses complètes, l'essentiel du temps de rendu) ne trouverait rien de mieux.
+  if (first && plausible(first, false) !== undefined) {
+    const m = INK_EDGE_MARGIN * input.bbox.height;
+    const mx = INK_SIDE_MARGIN * input.bbox.width;
+    const centred =
+      first.ink.y >= input.bbox.y + m &&
+      first.ink.y + first.ink.height <= input.bbox.y + input.bbox.height - m &&
+      first.ink.x >= input.bbox.x + mx &&
+      first.ink.x + first.ink.width <= input.bbox.x + input.bbox.width - mx;
+    if (centred) return { analysis: excludeOtherBubbles(first, exclude), input, dy: 0 };
+  }
   let best: { located: LocatedInterior; score: number } | undefined;
   // À battre : l'analyse à la boîte du modèle (contour ouvert ou implausible), 15 % d'encre de plus au moins.
   const density = (an: InteriorAnalysis): number => Math.min(1, glyphCount(an) / Math.max(1, 0.25 * boxArea(an.ink)));
   const floor = first ? 1.15 * glyphCount(first) * density(first) : 0;
   for (const k of [1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) {
     const dy = k * step;
-    const shifted: InteriorInput = { ...input, clipLeak: true, bbox: shiftRect(input.bbox, dy), seed: shiftRect(input.seed, dy) };
+    const shifted: InteriorInput = { ...input, clipLeak: true, closedOnly: true, bbox: shiftRect(input.bbox, dy), seed: shiftRect(input.seed, dy) };
     if (shifted.bbox.y < 0 || shifted.bbox.y + shifted.bbox.height > surface.height) continue;
     // Rien à trouver dans une fenêtre sans encre (aplat) : on évite l'analyse complète.
     if (!hasInk(surface, shifted.bbox)) continue;
@@ -1011,4 +1036,78 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
   }
   if (best) return { ...best.located, analysis: excludeOtherBubbles(best.located.analysis, exclude) };
   return first ? { analysis: excludeOtherBubbles(first, exclude), input, dy: 0 } : undefined;
+}
+
+/**
+ * Bulle translucide (le dessin se voit à travers) : les glyphes (sombres sur le voile clair) sont reconstruits par exemplaires à partir
+ * des seuls pixels de l'intérieur hors glyphes : le voile et le dessin qu'il laisse voir sont prolongés, jamais repeints en aplat.
+ * Le contour n'est pas touché (hors de l'intérieur). Undefined si l'intérieur n'offre pas de pièce source.
+ */
+export function translucentPatch(an: InteriorAnalysis, dilation = 4): PaintPatch {
+  const { width: w, height: h } = an.pixels;
+  const n = w * h;
+  const reach = an.reach;
+  const grown = dilate3(an.glyph, w, h, dilation, reach);
+  const hole = new Uint8Array(n);
+  for (let i = 0; i < n; i++) hole[i] = grown[i] || (an.halo[i] && reach[i]) ? 1 : 0;
+  const far = dilate3(hole, w, h, 2);
+  const source = new Uint8Array(n);
+  for (let i = 0; i < n; i++) source[i] = reach[i] && !far[i] ? 1 : 0;
+  const rgb = inpaintPatches(an.pixels.data, w, h, hole, source, an.ink.x * 5 + an.ink.y);
+  const out = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    if (!hole[i]) continue;
+    out[i * 4] = rgb[i * 3]!;
+    out[i * 4 + 1] = rgb[i * 3 + 1]!;
+    out[i * 4 + 2] = rgb[i * 3 + 2]!;
+    out[i * 4 + 3] = 255;
+  }
+  return { rect: an.rect, rgba: out };
+}
+
+/** Repli d'une bulle translucide : tout l'intérieur (contour exclu) repeint en aplat de la couleur claire dominante de la bulle. */
+export function opaqueInteriorPatch(an: InteriorAnalysis): PaintPatch {
+  const { width: w, height: h } = an.pixels;
+  const n = w * h;
+  const paint = dilate3(an.interior, w, h, 1, an.reach);
+  const out = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    if (!paint[i] && !an.interior[i]) continue;
+    out[i * 4] = an.fill.r;
+    out[i * 4 + 1] = an.fill.g;
+    out[i * 4 + 2] = an.fill.b;
+    out[i * 4 + 3] = 255;
+  }
+  return { rect: an.rect, rgba: out };
+}
+
+/**
+ * Nombre de pixels peints qui ressemblent encore à de l'encre : nettement plus sombres (écart de luminance > `margin`) que le 2e centile
+ * des pixels de l'intérieur hors glyphes (le plus sombre du voile ou du dessin vu au travers). 0 = plus aucun reste de glyphe.
+ */
+export function inkResidue(an: InteriorAnalysis, patch: PaintPatch, margin = 25): number {
+  const { width: w, height: h } = an.pixels;
+  const n = w * h;
+  const lum = (d: ArrayLike<number>, i: number): number => 0.299 * (d[i * 4] ?? 0) + 0.587 * (d[i * 4 + 1] ?? 0) + 0.114 * (d[i * 4 + 2] ?? 0);
+  const near = dilate3(an.glyph, w, h, 4);
+  const hist = new Uint32Array(256);
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    if (!an.interior[i] || near[i]) continue;
+    hist[Math.round(lum(an.pixels.data, i))]!++;
+    total++;
+  }
+  if (total === 0) return 0;
+  let acc = 0;
+  let floor = 0;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v]!;
+    if (acc >= 0.02 * total) {
+      floor = v;
+      break;
+    }
+  }
+  let residue = 0;
+  for (let i = 0; i < n; i++) if ((patch.rgba[i * 4 + 3] ?? 0) >= 128 && lum(patch.rgba, i) < floor - margin) residue++;
+  return residue;
 }
