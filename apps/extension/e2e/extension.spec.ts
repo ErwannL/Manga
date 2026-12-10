@@ -410,13 +410,13 @@ test.describe.serial('extension MV3', () => {
     // 6 bulles (les deux vues de b2 et de b4, situées dans une zone de recouvrement, sont fusionnées).
     const bubbles = page.locator('[data-manga-overlay] .bubble');
     await expect(bubbles).toHaveCount(WEBTOON.bubbles.length, { timeout: 30_000 });
-    await expect(page.locator('[data-manga-overlay] .status')).toContainText('6 bulles traduites (6 tranches');
+    await expect(page.locator('[data-manga-overlay] .status')).toContainText(`6 bulles traduites (${WEBTOON_PLAN.tiles.length} tranches`);
 
-    // L'image n'est pas réduite d'un bloc : 6 appels (une page de quota chacun), tranches de 800×1120, dans l'ordre.
+    // L'image n'est pas réduite d'un bloc : un appel par tranche (une page de quota chacun), tranches de 800×1120, dans l'ordre.
     expect(pipelineCalls).toBe(callsBefore + WEBTOON_PLAN.tiles.length);
     expect(await usedPages()).toBe(usedBefore + WEBTOON_PLAN.tiles.length);
     expect(tilePages.map((t) => t.index)).toEqual(WEBTOON_PLAN.tiles.map((_, i) => i));
-    expect(tilePages.every((t) => t.count === 6 && t.width === 800 && t.height === 1120)).toBe(true);
+    expect(tilePages.every((t) => t.count === WEBTOON_PLAN.tiles.length && t.width === 800 && t.height === 1120)).toBe(true);
     expect(lastReadingMode).toBe('webtoon');
 
     // Ordre de lecture haut → bas et position de chaque bulle sur la bande affichée (640 px de large).
@@ -456,7 +456,7 @@ test.describe.serial('extension MV3', () => {
       },
       { tabId, srcUrl },
     );
-    await expect(page.locator('[data-manga-overlay] .status')).toContainText('6 depuis le cache local', { timeout: 30_000 });
+    await expect(page.locator('[data-manga-overlay] .status')).toContainText(`${WEBTOON_PLAN.tiles.length} depuis le cache local`, { timeout: 30_000 });
     expect(pipelineCalls).toBe(callsBefore + WEBTOON_PLAN.tiles.length);
     await page.close();
   });
