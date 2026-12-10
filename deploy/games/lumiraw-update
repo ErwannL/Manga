@@ -1,0 +1,40 @@
+#!/bin/bash
+# Met à jour le site Lumiraw sur le serveur games depuis la branche `site-games`, produite par GitHub Actions
+# (.github/workflows/site-games.yml) à chaque push sur main : le CPU de games (Celeron sans AVX) ne peut pas
+# exécuter les binaires natifs du build Astro. Copie dans releases/<commit>, bascule du lien /srv/lumiraw/site,
+# vérification, retour au précédent en cas d'échec.
+set -euo pipefail
+REPO=https://github.com/ErwannL/Manga
+BRANCH=site-games
+BASE=/srv/lumiraw
+REL=$BASE/releases
+SITE=$BASE/site
+PORT=8790
+
+as_lumiraw() { runuser -u lumiraw -- env HOME=$BASE "$@"; }
+
+head=$(git ls-remote "$REPO" "refs/heads/$BRANCH" | cut -f1)
+[ -n "$head" ] || { echo "lumiraw-update : branche $BRANCH introuvable"; exit 1; }
+current=$(basename "$(readlink -f "$SITE" 2>/dev/null || echo none)")
+[ "$current" = "$head" ] && [ "${1:-}" != "--force" ] && exit 0
+echo "lumiraw-update : $current -> $head"
+
+dir=$REL/$head
+rm -rf "$dir"
+as_lumiraw git clone -q --depth 1 --branch "$BRANCH" "$REPO" "$dir"
+head2=$(as_lumiraw git -C "$dir" rev-parse HEAD)
+if [ "$head2" != "$head" ]; then mv "$dir" "$REL/$head2"; dir=$REL/$head2; head=$head2; fi
+rm -rf "$dir/.git"
+
+previous=$(readlink -f "$SITE" 2>/dev/null || true)
+ln -sfn "$dir" "$SITE.new" && mv -T "$SITE.new" "$SITE"
+if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/")" = 200 ]; then
+  echo "lumiraw-update : $head en ligne"
+  ls -1dt "$REL"/*/ | tail -n +4 | xargs -r rm -rf
+  exit 0
+fi
+if [ -n "$previous" ] && [ -d "$previous" ]; then
+  ln -sfn "$previous" "$SITE.new" && mv -T "$SITE.new" "$SITE"
+  echo "lumiraw-update : échec, retour à $(basename "$previous")"
+fi
+exit 1
