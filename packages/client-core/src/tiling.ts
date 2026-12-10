@@ -244,7 +244,7 @@ export const DEDUP = {
   /** Même bulle : IoU ≥ 0,3 et textes proches. */
   iou: 0.3,
   /** Bulle coupée par le bord d'une tranche : la petite est (presque) contenue dans la grande, textes proches. */
-  overMin: 0.7,
+  overMin: 0.6,
   /** Similarité (Dice) minimale des textes lus pour la règle de l'IoU. */
   textSimilarity: 0.5,
   /** Part minimale du texte coupé retrouvée dans le texte entier pour la règle de la bulle contenue. */

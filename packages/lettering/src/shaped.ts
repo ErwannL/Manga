@@ -74,7 +74,7 @@ export interface ShapedPlan {
   interior?: 'closed' | 'bounded' | 'glyphs';
   /** Mode `erase` : couleurs et inclinaison du texte d'origine, reprises par la traduction. */
   /** Texte redessiné sur place : couleurs, inclinaison (radians) et épaisseur du contour (fraction de la taille de police). */
-  redraw?: { fill: Rgb; outline?: Rgb; angle: number; strokeEm: number };
+  redraw?: { fill: Rgb; outline?: Rgb; angle: number; strokeEm: number; srcWidth?: number; room?: { x: number; y: number } };
   /** Texte de rectangle (bandeau) : la taille maximale suit la hauteur de la zone. */
   boxy?: boolean;
   /** Texte sur le dessin : densité de contours autour des glyphes (mesure de « dessin chargé »). */
@@ -124,6 +124,9 @@ const SHAPE_INSET: Record<LetterShape, number> = { oval: 0.1, cloud: 0.12, jagge
  * l'original et on écrit une légende. En dessous, fond lisse, grainé, fumé ou éclaboussé : effacement et lettrage sur place.
  */
 export const BUSY_DETAIL = 0.3;
+/** Onomatopée de grande taille (hauteur d'encre en px) : le décor chargé autour pèse moins, on tolère un peu plus de détail avant de renoncer à l'effacer. */
+const LARGE_SFX_PX = 100;
+const LARGE_SFX_BUSY_BONUS = 0.06;
 
 /** Taille de police minimale lisible, proportionnelle à la largeur de la page. */
 const legibleMin = (surface: Surface): number => clamp(Math.round(surface.width * 0.012), 9, 14);
@@ -185,6 +188,7 @@ const emptyPlan = (shape: Shape, kind: LetterKind, look: TextLook, bboxPx: PxRec
   look,
   sourceGlyph: 0,
 });
+
 
 /** Zones de nettoyage et de texte d'une bulle, ou undefined si sa bbox est vide. */
 export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, options: RenderOptions = {}): ShapedPlan | undefined {
@@ -277,11 +281,12 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
   const policy = options.sfxPolicy ?? 'auto';
   const onArtSeed = textPx && textPx.width >= 3 && textPx.height >= 3 ? textPx : bboxPx;
   const an = policy === 'caption' ? undefined : analyzeOnArt(surface, onArtSeed);
-  if (an && (an.smooth || policy === 'erase' || an.detail <= BUSY_DETAIL)) {
+  if (an && (an.smooth || policy === 'erase' || an.detail <= BUSY_DETAIL + (an.ink.height >= LARGE_SFX_PX ? LARGE_SFX_BUSY_BONUS : 0))) {
     const patch = onArtPatch(an);
     const maskRect = patchBounds(patch);
     const angle = Math.abs(an.angle) >= (2 * Math.PI) / 180 ? an.angle : 0;
-    const textShape = rectShape(redrawRect(surface, an.ink, angle, an.outlineWidth));
+    const redrawBox = redrawRect(surface, an.ink, angle, an.outlineWidth);
+    const textShape = rectShape(redrawBox);
     const upright = unrotatedSize(an.ink, angle);
     const strokeEm = an.outlineColor ? clamp((2 * an.outlineWidth) / Math.max(8, upright.height), 0.06, 0.3) : 0.12;
     return {
@@ -296,7 +301,14 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       look,
       sourceGlyph: glyphSize(an.ink),
       patch,
-      redraw: { fill: an.fillColor, ...(an.outlineColor ? { outline: an.outlineColor } : {}), angle, strokeEm },
+      redraw: {
+        fill: an.fillColor,
+        ...(an.outlineColor ? { outline: an.outlineColor } : {}),
+        angle,
+        strokeEm,
+        srcWidth: upright.width,
+        room: redrawRoom(surface, an.ink, redrawBox, an.outlineWidth),
+      },
       boxy: true,
       edgeDensity: an.edgeDensity,
       detail: an.detail,
@@ -306,8 +318,66 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
   return an ? { ...cap, edgeDensity: an.edgeDensity, detail: an.detail } : cap;
 }
 
+
+const normText = (t: string | undefined): string => (t ?? '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+
+/** Part (0..1) de l'aire de la plus petite des deux boîtes recouverte par l'autre. */
+function containment(a: RelBox, b: RelBox): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  const small = Math.min(a.w * a.h, b.w * b.h);
+  return w > 0 && h > 0 && small > 0 ? (w * h) / small : 0;
+}
+
+/** Texte d'au plus ce nombre de caractères (hors ponctuation) : fragment (« LE », « … », « OF ») plutôt qu'une bulle. */
+const FRAGMENT_CHARS = 6;
+/** Recouvrement (part de la plus petite boîte) au-delà duquel une région est redondante avec une autre. */
+const REDUNDANT_OVERLAP = 0.75;
+/** Région de ponctuation seule (« … ») : elle appartient à la région voisine dès qu'elles se recouvrent un peu. */
+const PUNCT_OVERLAP = 0.3;
+
+/**
+ * Régions à ne ni nettoyer ni lettrer (marquées `partial`) : (1) un fragment (texte court, ou texte contenu dans celui de l'autre) dont
+ * la boîte est presque entièrement dans celle d'une région plus grande est un doublon de détection (il serait lettré par-dessus l'autre) ;
+ * (2) une « traduction » identique au texte d'origine (logo, marque, mot déjà latin) : le dessin n'est pas touché.
+ */
+export function dropRedundantSpecs(specs: readonly ShapedBubbleSpec[]): ShapedBubbleSpec[] {
+  const drop = new Set<number>();
+  specs.forEach((a, i) => {
+    const src = normText(a.sourceText);
+    if (src.length >= 2 && src === normText(a.text)) drop.add(i);
+  });
+  specs.forEach((a, i) => {
+    if (a.partial || drop.has(i)) return;
+    const areaA = a.bbox.w * a.bbox.h;
+    const srcA = normText(a.sourceText);
+    specs.forEach((b, j) => {
+      if (i === j || b.partial || drop.has(j) || b.bbox.w * b.bbox.h <= areaA) return;
+      if (containment(a.bbox, b.bbox) < (srcA === '' ? PUNCT_OVERLAP : REDUNDANT_OVERLAP)) return;
+      const srcB = normText(b.sourceText);
+      if ([...srcA].length <= FRAGMENT_CHARS || (srcA !== '' && srcB.includes(srcA))) drop.add(i);
+    });
+  });
+  return specs.map((sp, i) => (drop.has(i) ? { ...sp, partial: true } : sp));
+}
+
 /** Marge (px) entre le texte redessiné et le cadre de la case. */
 const PANEL_MARGIN = 4;
+
+/**
+ * Demi-étendues (px) disponibles autour du centre de `rect` avant de toucher le cadre de la case (marge et contour compris) : le texte
+ * redessiné peut grandir sur place, sans se décaler, jusqu'à ces limites.
+ */
+export function redrawRoom(surface: Surface, ink: PxRect, rect: PxRect, outlineWidth: number): { x: number; y: number } {
+  const panel = panelBounds(surface, ink);
+  const m = PANEL_MARGIN + Math.max(2, outlineWidth);
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  return {
+    x: Math.max(4, Math.min(cx - (panel.left + m), panel.right + 1 - m - cx)),
+    y: Math.max(4, Math.min(cy - (panel.top + m), panel.bottom + 1 - m - cy)),
+  };
+}
 
 /**
  * Boîte droite (avant rotation autour de son centre) du texte redessiné : la taille du texte d'origine redressé, à peine élargie
@@ -382,7 +452,8 @@ function paintPlan(surface: Surface, plan: ShapedPlan): void {
 }
 
 /** Efface le texte d'origine : glyphes dilatés reconstruits à l'intérieur de la bulle (ou sur le fond uni), jamais hors de l'intérieur. */
-export function cleanShapedBubbles(surface: Surface, specs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedPlan[] {
+export function cleanShapedBubbles(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedPlan[] {
+  const specs = dropRedundantSpecs(allSpecs);
   // Tous les échantillons avant tout remplissage, pour que des bulles voisines ne se contaminent pas.
   const plans = specs.map((s) => planShapedBubble(surface, s, options));
   const done: ShapedPlan[] = [];
@@ -401,13 +472,53 @@ function inkFor(background: Rgb, hint: string | undefined, look: TextLook): Rgb 
   return ink && contrastRatio(ink, background) >= 4.5 ? ink : textColorFor(background);
 }
 
+/** Part de la largeur d'origine visée par une onomatopée redessinée trop petite (90 à 100 % ; on vise 95 %). */
+const REDRAW_MIN_WIDTH = 0.9;
+const REDRAW_TARGET_WIDTH = 0.95;
+/** Agrandissement maximal de la police (une traduction très courte ne devient pas démesurée en hauteur). */
+const REDRAW_MAX_GROWTH = 1.6;
+
+/**
+ * Onomatopée redessinée plus étroite que l'original (la hauteur de la boîte limitait la police) : on agrandit la police, sur place et autour
+ * du centre de la boîte, pour atteindre ~95 % de la largeur d'origine, sans que le bloc (tourné) sorte du cadre de la case.
+ */
+function growRedraw(
+  fit: ShapeFitResult,
+  redraw: { srcWidth: number; room: { x: number; y: number }; angle: number },
+  bounds: { left: number; right: number; top: number; bottom: number },
+): ShapeFitResult {
+  const widest = fit.lines.reduce((m, l) => Math.max(m, l.width), 0);
+  if (widest <= 0 || widest >= REDRAW_MIN_WIDTH * redraw.srcWidth) return fit;
+  const c = Math.cos(Math.abs(redraw.angle));
+  const sn = Math.sin(Math.abs(redraw.angle));
+  const blockH = fit.lines.length * fit.lineHeightPx;
+  const k = Math.min(
+    REDRAW_MAX_GROWTH,
+    (REDRAW_TARGET_WIDTH * redraw.srcWidth) / widest,
+    (2 * redraw.room.x) / (widest * c + blockH * sn),
+    (2 * redraw.room.y) / (widest * sn + blockH * c),
+  );
+  const fontSize = Math.floor(fit.fontSize * k);
+  if (fontSize <= fit.fontSize) return fit;
+  const f = fontSize / fit.fontSize;
+  const cx = (bounds.left + bounds.right) / 2;
+  const cy = (bounds.top + bounds.bottom) / 2;
+  return {
+    ...fit,
+    fontSize,
+    lineHeightPx: fit.lineHeightPx * f,
+    lines: fit.lines.map((l) => ({ ...l, centerX: cx + (l.centerX - cx) * f, top: cy + (l.top - cy) * f, width: l.width * f })),
+  };
+}
+
 /** Dessine chaque traduction dans la forme de sa bulle (taille auto, césure, centrage). */
 export function letterShapedBubbles(
   surface: Surface,
-  specs: readonly ShapedBubbleSpec[],
+  allSpecs: readonly ShapedBubbleSpec[],
   options: RenderOptions = {},
   plans?: ReadonlyArray<ShapedPlan | undefined>,
 ): ShapedReport[] {
+  const specs = plans ? allSpecs : dropRedundantSpecs(allSpecs);
   const reports: ShapedReport[] = [];
   specs.forEach((spec, i) => {
     const plan = plans?.[i] ?? planShapedBubble(surface, spec, options);
@@ -473,6 +584,7 @@ export function letterShapedBubbles(
     let fit = fitWith(minFont);
     // Rien ne tient à la taille lisible : on descend jusqu'à 7 px plutôt que de déborder du contour.
     if (!fit.fits) for (let m = minFont - 1; m >= 7 && !fit.fits; m--) fit = fitWith(m);
+    if (redraw && plan.redraw?.srcWidth && plan.redraw.room && fit.fits && fit.lines.length > 0) fit = growRedraw(fit, plan.redraw as Required<Pick<NonNullable<ShapedPlan['redraw']>, 'srcWidth' | 'room' | 'angle'>>, bounds);
     const rotation = redraw && plan.redraw && plan.redraw.angle !== 0 ? { angle: plan.redraw.angle, cx: (bounds.left + bounds.right) / 2, cy: (bounds.top + bounds.bottom) / 2 } : undefined;
     for (const line of fit.lines) surface.drawText(line.text, line.centerX, line.top, fit.fontSize, fg, rotation);
     reports.push({ ...plan, look, index: i, fit, textStyle, text });
@@ -481,7 +593,8 @@ export function letterShapedBubbles(
 }
 
 /** Page localisée dans la forme des bulles : nettoyage de toutes les bulles puis lettrage. */
-export function renderShapedPage(surface: Surface, specs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedReport[] {
+export function renderShapedPage(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedReport[] {
+  const specs = dropRedundantSpecs(allSpecs);
   const plans = specs.map((s) => planShapedBubble(surface, s, options));
   for (const plan of plans) if (plan) paintPlan(surface, plan);
   return letterShapedBubbles(surface, specs, options, plans);

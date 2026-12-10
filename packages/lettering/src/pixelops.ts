@@ -367,3 +367,115 @@ export function softMask(mask: Uint8Array, w: number, h: number): Float32Array {
     }
   return out;
 }
+
+/** Distance (RGB) en deçà de laquelle deux couleurs de fond sont une seule teinte (dégradé, grain, compression). */
+const CLUSTER_MERGE_DIST = 42;
+/** Part minimale des pixels connus pour qu'une teinte compte comme un fond à part (bande translucide, ombre). */
+const CLUSTER_MIN_SHARE = 0.06;
+
+/**
+ * Comme `inpaintHarmonic`, mais par teinte de fond : quand les pixels connus se répartissent en plusieurs teintes franches (bulle
+ * translucide dont une bande colorée du décor traverse le blanc), chaque pixel inconnu est rempli à partir des seuls pixels connus de
+ * la teinte la plus proche (propagation du plus proche voisin connu), jamais d'un mélange des deux (gris délavé). Une seule teinte :
+ * simple `inpaintHarmonic`. `rgb` est modifié sur les pixels inconnus.
+ */
+export function inpaintByCluster(rgb: Float32Array, w: number, h: number, unknown: Uint8Array, known: Uint8Array, iterations = 120, ref: Float32Array = rgb): void {
+  const n = w * h;
+  // `ref` : couleurs servant à classer les pixels connus (défaut `rgb`). Un pixel dont la valeur dans `rgb` s'écarte de sa couleur de
+  // référence (moyenne locale qui déborde sur la teinte voisine) est un pixel de transition : ni source ni référence.
+  const pure = (i: number): boolean => ref === rgb || Math.hypot(rgb[i * 3]! - ref[i * 3]!, rgb[i * 3 + 1]! - ref[i * 3 + 1]!, rgb[i * 3 + 2]! - ref[i * 3 + 2]!) <= 30;
+  const bins = new Map<number, { n: number; r: number; g: number; b: number }>();
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    if (!known[i] || unknown[i] || !pure(i)) continue;
+    const r = ref[i * 3]!;
+    const g = ref[i * 3 + 1]!;
+    const b = ref[i * 3 + 2]!;
+    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+    const e = bins.get(key);
+    if (e) {
+      e.n++;
+      e.r += r;
+      e.g += g;
+      e.b += b;
+    } else bins.set(key, { n: 1, r, g, b });
+    total++;
+  }
+  const dist = (a: number[], r: number, g: number, b: number): number => Math.hypot(a[0]! - r, a[1]! - g, a[2]! - b);
+  // Teintes : meneurs gloutons par ordre d'effectif décroissant.
+  const leaders: { c: number[]; n: number; sum: number[] }[] = [];
+  for (const e of [...bins.values()].sort((a, b) => b.n - a.n)) {
+    const r = e.r / e.n;
+    const g = e.g / e.n;
+    const b = e.b / e.n;
+    const hit = leaders.find((l) => dist(l.c, r, g, b) <= CLUSTER_MERGE_DIST);
+    if (hit) {
+      hit.n += e.n;
+      hit.sum[0]! += e.r;
+      hit.sum[1]! += e.g;
+      hit.sum[2]! += e.b;
+      hit.c = [hit.sum[0]! / hit.n, hit.sum[1]! / hit.n, hit.sum[2]! / hit.n];
+    } else leaders.push({ c: [r, g, b], n: e.n, sum: [e.r, e.g, e.b] });
+  }
+  const tints = leaders.filter((l) => l.n >= Math.max(12, CLUSTER_MIN_SHARE * total));
+  if (tints.length < 2) {
+    inpaintHarmonic(rgb, w, h, unknown, known, iterations);
+    return;
+  }
+  const label = new Int8Array(n).fill(-1);
+  const knownOf = tints.map(() => new Uint8Array(n));
+  for (let i = 0; i < n; i++) {
+    if (!known[i] || unknown[i] || !pure(i)) continue;
+    let best = -1;
+    let bd = Infinity;
+    tints.forEach((t, k) => {
+      const d = dist(t.c, ref[i * 3]!, ref[i * 3 + 1]!, ref[i * 3 + 2]!);
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    });
+    // Pixels de transition (entre deux teintes, anticrénelage) : ni source ni référence.
+    if (bd <= CLUSTER_MERGE_DIST) {
+      label[i] = best;
+      knownOf[best]![i] = 1;
+    }
+  }
+  // Étiquette des pixels inconnus : celle du plus proche pixel connu (propagation en largeur, voisinage à 8).
+  let frontier: number[] = [];
+  for (let i = 0; i < n; i++) if (label[i]! >= 0) frontier.push(i);
+  const unkLabel = new Int8Array(n).fill(-1);
+  const seen = new Uint8Array(n);
+  for (const i of frontier) seen[i] = 1;
+  while (frontier.length > 0) {
+    const next: number[] = [];
+    for (const i of frontier) {
+      const l = label[i]! >= 0 ? label[i]! : unkLabel[i]!;
+      const x = i % w;
+      const y = (i - x) / w;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const j = yy * w + xx;
+          if (seen[j] || !unknown[j]) continue;
+          seen[j] = 1;
+          unkLabel[j] = l;
+          next.push(j);
+        }
+    }
+    frontier = next;
+  }
+  tints.forEach((_, k) => {
+    const unk = new Uint8Array(n);
+    let any = false;
+    for (let i = 0; i < n; i++) if (unknown[i] && unkLabel[i] === k) { unk[i] = 1; any = true; }
+    if (any) inpaintHarmonic(rgb, w, h, unk, knownOf[k]!, iterations);
+  });
+  // Pixels inconnus sans voisin connu atteint : repli sur l'inpainting commun.
+  const rest = new Uint8Array(n);
+  let left = false;
+  for (let i = 0; i < n; i++) if (unknown[i] && unkLabel[i]! < 0) { rest[i] = 1; left = true; }
+  if (left) inpaintHarmonic(rgb, w, h, rest, known, iterations);
+}

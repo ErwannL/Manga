@@ -2,7 +2,7 @@
 // diffusion harmonique, le grain vient d'un échantillonnage par pièces (exemplaires) : la haute fréquence (pixel moins sa moyenne locale)
 // est copiée depuis des pièces voisines non effacées dont la couleur moyenne ressemble à celle qu'on reconstruit et dont le bord colle
 // avec les pixels connus. Les pièces se recouvrent (fenêtre en sinus carré) pour qu'aucune couture ne se voie.
-import { inpaintHarmonic, toFloatRgb } from './pixelops.js';
+import { inpaintByCluster, toFloatRgb } from './pixelops.js';
 
 /** Rayon (px) de la moyenne locale : ce qui est plus fin est « grain », ce qui est plus large est « fond ». */
 const LOW_RADIUS = 3;
@@ -98,7 +98,7 @@ export function inpaintTextured(data: ArrayLike<number>, w: number, h: number, u
       base[i * 3 + 2] = mean[i * 3 + 2]!;
     }
   }
-  inpaintHarmonic(base, w, h, unknown, known, 150);
+  inpaintByCluster(base, w, h, unknown, known, 150, raw);
   // Grain des pixels utilisables : résidu (pixel - moyenne locale). Son niveau est un écart-type ROBUSTE (médiane des écarts absolus) :
   // quelques traits nets (rayons, bord d'un rond) ne font pas passer un dégradé lisse pour une texture, seul un grain dense compte.
   const resid = new Float32Array(n * 3);
