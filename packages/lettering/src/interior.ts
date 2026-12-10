@@ -269,6 +269,39 @@ export interface PaintPatch {
   rgba: Uint8ClampedArray;
 }
 
+/** Écart de luminance (0..255) à la médiane locale au-delà duquel un pixel du bord de la zone effacée est un trait fin, pas le fond. */
+const THIN_STROKE_LUMA = 10;
+
+/**
+ * Zone à reconstruire élargie aux traits fins qui la bordent : dans une bulle translucide, le décor vu par transparence (traits clairs ou
+ * gris) touche les glyphes ; pris comme source, il serait étalé en tache grise (fantôme en « › »). Ces pixels (à moins de 4 px de la zone,
+ * luminance à plus de `THIN_STROKE_LUMA` de la médiane locale des pixels connus) ne servent pas de source ; ils ne sont pas repeints.
+ */
+function withThinStrokes(data: ArrayLike<number>, soft: Uint8Array, known: Uint8Array, w: number, h: number): Uint8Array {
+  const n = w * h;
+  const luma = new Float32Array(n);
+  for (let i = 0; i < n; i++) luma[i] = 0.299 * (data[i * 4] ?? 0) + 0.587 * (data[i * 4 + 1] ?? 0) + 0.114 * (data[i * 4 + 2] ?? 0);
+  const ring = dilate3(soft, w, h, 4);
+  const unknown = Uint8Array.from(soft);
+  const R = 4;
+  const win: number[] = [];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (!ring[i] || soft[i] || !known[i]) continue;
+      win.length = 0;
+      for (let yy = Math.max(0, y - R); yy <= Math.min(h - 1, y + R); yy++)
+        for (let xx = Math.max(0, x - R); xx <= Math.min(w - 1, x + R); xx++) {
+          const j = yy * w + xx;
+          if (known[j] && !soft[j]) win.push(luma[j]!);
+        }
+      if (win.length < 8) continue;
+      win.sort((a, b) => a - b);
+      if (Math.abs(luma[i]! - win[win.length >> 1]!) > THIN_STROKE_LUMA) unknown[i] = 1;
+    }
+  return unknown;
+}
+
 /**
  * Peinture de l'intérieur d'une bulle : les glyphes dilatés (`dilation` px, 3 par défaut) sont reconstruits à partir des pixels de fond
  * voisins (aplat, ou dégradé de la bulle), bord adouci de 1 px, le tout borné à l'intérieur : aucun pixel hors de l'intérieur n'est touché.
@@ -290,7 +323,7 @@ export function interiorPatch(an: InteriorAnalysis, dilation = 3): PaintPatch {
       rgb[i * 3 + 2] = an.fill.b;
     } else known[i] = reach[i] ?? 0;
   }
-  inpaintHarmonic(rgb, w, h, soft, known, 40);
+  inpaintHarmonic(rgb, w, h, withThinStrokes(an.pixels.data, soft, known, w, h), known, 40);
   const alpha = softMask(erase, w, h);
   const out = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) {
