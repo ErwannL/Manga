@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
+    "prebuild": "npm run package -w @manga/extension -- --site",
     "build": "astro build",
     "preview": "astro preview",
     "typecheck": "astro check",
