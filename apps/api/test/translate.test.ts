@@ -309,15 +309,18 @@ describe('POST /pages/translate : contexte de chapitre', () => {
 
 describe('POST /pages/translate : résultat partiel', () => {
   // Traducteur « partiel » : la première bulle est traduite, les autres sont untranslated (texte d'origine).
+  // (La relance groupée du pipeline ne doit rien y changer : les bulles restantes restent untranslated.)
+  const seen = new Set<string>();
   const partialTranslator: Translator = {
-    translate: (req) =>
-      Promise.resolve(
-        req.items.map((i, n) =>
-          n === 0
-            ? { bubbleId: i.bubbleId, text: 'Traduit', targetLang: req.context.targetLang }
-            : { bubbleId: i.bubbleId, text: i.text, targetLang: req.context.targetLang, status: 'untranslated' as const },
-        ),
-      ),
+    translate: (req) => {
+      const out = req.items.map((i, n) =>
+        n === 0 && !seen.has(i.bubbleId)
+          ? { bubbleId: i.bubbleId, text: 'Traduit', targetLang: req.context.targetLang }
+          : { bubbleId: i.bubbleId, text: i.text, targetLang: req.context.targetLang, status: 'untranslated' as const },
+      );
+      for (const i of req.items) seen.add(i.bubbleId);
+      return Promise.resolve(out);
+    },
   };
   const factory: PipelineFactory = () =>
     new StagedPipeline({

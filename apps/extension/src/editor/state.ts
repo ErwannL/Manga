@@ -1,5 +1,5 @@
 import type { Bubble } from '@manga/shared';
-import type { LetterStyle, RelBox, RelPoint } from '@manga/lettering';
+import type { LetterKind, LetterShape, LetterStyle, LetterVoice, RelBox, RelPoint } from '@manga/lettering';
 import { z } from 'zod';
 
 /** Bulle en cours d'édition : bbox relative (0..1), texte corrigeable, taille de police optionnelle. */
@@ -14,6 +14,13 @@ export interface EditBubble {
   polygon?: RelPoint[] | undefined;
   /** Nature de la bulle (police, casse, italique) ; absent : dialogue. */
   style?: LetterStyle | undefined;
+  /** Boîte serrée du texte d'origine (zone effacée), nature, contour, voix et couleurs vus par le modèle. Non persistés (repris de l'original). Elle suit la bbox quand elle bouge. */
+  textBox?: RelBox | undefined;
+  kind?: LetterKind | undefined;
+  shape?: LetterShape | undefined;
+  voice?: LetterVoice | undefined;
+  fill?: string | undefined;
+  ink?: string | undefined;
   /** Bulle sans traduction de l'IA : `text` est le texte d'origine, à traduire à la main. Non persisté (repris de l'original). */
   untranslated?: boolean | undefined;
 }
@@ -56,6 +63,12 @@ export function docFromApi(bubbles: readonly Bubble[]): EditDoc {
       fontSize: null,
       polygon: b.polygon?.map((p) => ({ ...p })),
       style: b.style,
+      textBox: b.textBox ? { ...b.textBox } : undefined,
+      kind: b.kind,
+      shape: b.shape,
+      voice: b.voice,
+      fill: b.fill,
+      ink: b.ink,
       ...(b.status === 'untranslated' ? { untranslated: true } : {}),
     })),
   };
@@ -71,7 +84,18 @@ export function mergeSaved(saved: EditDoc, original: EditDoc): EditDoc {
       const o = original.bubbles[i];
       if (!o) return b;
       const sameBox = b.bbox.x === o.bbox.x && b.bbox.y === o.bbox.y && b.bbox.w === o.bbox.w && b.bbox.h === o.bbox.h;
-      return { ...b, polygon: b.polygon ?? (sameBox ? o.polygon : undefined), style: b.style ?? o.style, untranslated: o.untranslated };
+      return {
+        ...b,
+        polygon: b.polygon ?? (sameBox ? o.polygon : undefined),
+        style: b.style ?? o.style,
+        textBox: sameBox ? o.textBox : undefined,
+        kind: o.kind,
+        shape: o.shape,
+        voice: o.voice,
+        fill: o.fill,
+        ink: o.ink,
+        untranslated: o.untranslated,
+      };
     }),
   };
 }
@@ -85,6 +109,10 @@ export function updateBubble(doc: EditDoc, id: string, patch: BubblePatch): Edit
       const next = { ...b, ...patch };
       // Le contour suit la bbox : déplacement et redimensionnement s'appliquent aussi au polygone.
       if (patch.bbox && b.polygon) next.polygon = mapPolygon(b.polygon, b.bbox, patch.bbox);
+      if (patch.bbox && b.textBox) {
+        const [p0, p1] = mapPolygon([{ x: b.textBox.x, y: b.textBox.y }, { x: b.textBox.x + b.textBox.w, y: b.textBox.y + b.textBox.h }], b.bbox, patch.bbox);
+        next.textBox = { x: p0!.x, y: p0!.y, w: p1!.x - p0!.x, h: p1!.y - p0!.y };
+      }
       return next;
     }),
   };

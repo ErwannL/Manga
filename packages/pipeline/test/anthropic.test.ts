@@ -292,11 +292,11 @@ describe('qualité de rendu : style de bulle et prompt de traduction (carte 243)
     expect(bubbles[1]).not.toHaveProperty('style');
   });
 
-  it('le prompt vision décrit les styles et la ponctuation à recopier', async () => {
+  it('le prompt vision décrit nature, contour, voix, couleurs et ponctuation à recopier', async () => {
     const client = mockClient([{ text: thoughtJson }]);
     await new AnthropicVisionAdapter({ client }).detect(makePage(0));
     const system = client.calls[0]?.system ?? '';
-    for (const style of ['speech', 'thought', 'shout', 'sfx', 'narration']) expect(system).toContain(style);
+    for (const word of ['bubble', 'narration', 'sfx', 'free_text', 'jagged', 'cloud', 'whisper', 'robotic', 'demonic', 'thought', 'shout', 'text_box', 'fill', 'ink']) expect(system).toContain(word);
     expect(system).toContain('…');
   });
 

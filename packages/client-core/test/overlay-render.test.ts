@@ -17,7 +17,7 @@ const bubble: Bubble = {
 
 describe('toSpecs', () => {
   it('transmet contour, style et texte tels quels (casse naturelle, « … » conservé)', () => {
-    expect(toSpecs([bubble])).toEqual([{ bbox: bubble.bbox, polygon: bubble.polygon, style: 'thought', text: 'Ça sent pas bon, ça…' }]);
+    expect(toSpecs([bubble])[0]).toMatchObject({ bbox: bubble.bbox, polygon: bubble.polygon, style: 'thought', text: 'Ça sent pas bon, ça…' });
   });
 
   it('sans contour ni style (réponse d’un ancien serveur ou du cache local) : ellipse inscrite, dialogue', () => {

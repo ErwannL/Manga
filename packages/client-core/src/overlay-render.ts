@@ -62,6 +62,16 @@ export class LayerSurface implements Surface {
     this.target.fillRect(rect.x, rect.y, rect.width, rect.height);
   }
 
+  drawPixels(rect: PxRect, rgba: Uint8ClampedArray): void {
+    const tmp = document.createElement('canvas');
+    tmp.width = rect.width;
+    tmp.height = rect.height;
+    const tctx = tmp.getContext('2d');
+    if (!tctx) return;
+    tctx.putImageData(new ImageData(new Uint8ClampedArray(rgba), rect.width, rect.height), 0, 0);
+    this.target.drawImage(tmp, rect.x, rect.y);
+  }
+
   fillShape(shape: Shape, color: Rgb): void {
     this.target.fillStyle = css(color);
     this.target.fill(shapePath(shape));
@@ -84,6 +94,14 @@ export class LayerSurface implements Surface {
     this.target.font = font(this.style, fontPx, this.lang);
     this.target.textAlign = 'center';
     this.target.textBaseline = 'top';
+    const stroke = this.style.strokeEm;
+    if (stroke && stroke > 0) {
+      // Contour sous le texte (lisibilité sur le dessin, graisse accentuée) : ligne arrondie, dessinée avant le remplissage.
+      this.target.lineJoin = 'round';
+      this.target.lineWidth = fontPx * stroke;
+      this.target.strokeStyle = css(this.style.strokeColor ?? color);
+      this.target.strokeText(text, centerX, top);
+    }
     this.target.fillStyle = css(color);
     this.target.fillText(text, centerX, top);
   }
@@ -97,6 +115,13 @@ export function toSpecs(bubbles: readonly Bubble[]): ShapedBubbleSpec[] {
     polygon: b.polygon,
     text: b.translatedText,
     style: b.style as LetterStyle | undefined,
+    textBox: b.textBox,
+    kind: b.kind,
+    shape: b.shape,
+    voice: b.voice,
+    fill: b.fill,
+    ink: b.ink,
+    sourceText: b.sourceText,
   }));
 }
 

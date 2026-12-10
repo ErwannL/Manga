@@ -159,6 +159,11 @@ export interface TileBubbles {
   bubbles: readonly Bubble[];
 }
 
+function stripBox(box: Bubble['bbox'], oy: number, ky: number): Bubble['bbox'] {
+  const y = Math.min(1, Math.max(0, oy + box.y * ky));
+  return { x: box.x, y, w: box.w, h: Math.min(box.h * ky, 1 - y) };
+}
+
 /** Bulle d'une tranche exprimée dans le repère de la bande (relatif 0..1 à la bande entière). */
 export function bubbleToStrip(bubble: Bubble, tile: Tile, stripHeight: number): Bubble {
   const ky = tile.height / stripHeight;
@@ -169,6 +174,7 @@ export function bubbleToStrip(bubble: Bubble, tile: Tile, stripHeight: number): 
     ...bubble,
     bbox: { x: bubble.bbox.x, y, w: bubble.bbox.w, h: Math.min(bubble.bbox.h * ky, 1 - y) },
     ...(bubble.polygon ? { polygon: bubble.polygon.map((p) => ({ x: p.x, y: clamp01(oy + p.y * ky) })) } : {}),
+    ...(bubble.textBox ? { textBox: stripBox(bubble.textBox, oy, ky) } : {}),
   };
 }
 
@@ -310,6 +316,7 @@ function combine(a: Candidate, b: Candidate): Candidate {
   const y1 = Math.max(a.bubble.bbox.y + a.bubble.bbox.h, b.bubble.bbox.y + b.bubble.bbox.h);
   const merged: Bubble = { ...winner.bubble, bbox: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
   delete merged.polygon;
+  delete merged.textBox;
   return { ...winner, bubble: merged };
 }
 

@@ -1,7 +1,7 @@
-import type { BubbleStyle, ReadingMode } from '@manga/shared';
+import type { BubbleShape, BubbleStyle, ReadingMode, TextKind, TextOrientation, Voice } from '@manga/shared';
 import type { Lang, TargetLanguageCode } from './langs.js';
 
-export type { BubbleStyle };
+export type { BubbleStyle, BubbleShape, TextKind, TextOrientation, Voice };
 
 export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
 
@@ -39,6 +39,18 @@ export interface Bubble {
   polygon?: Point[];
   /** Nature de la bulle (dialogue, pensée, cri, onomatopée, narration), renseignée par le modèle vision ; absente = dialogue. */
   style?: BubbleStyle;
+  /** Boîte serrée du texte d'origine (pixels) : zone à effacer. Absente : le nettoyage la déduit des pixels de `bbox`. */
+  textBox?: BBox;
+  kind?: TextKind;
+  shape?: BubbleShape;
+  /** Voix du texte (cri, murmure, robot, démon, pensée, panneau) : pilote le style du lettrage. */
+  voice?: Voice;
+  /** Couleur de fond de la bulle et de l'encre d'origine (`#rrggbb`), vues par le modèle. */
+  fill?: string;
+  ink?: string;
+  orientation?: TextOrientation;
+  /** Confiance de détection 0..1. */
+  confidence?: number;
   /** Rang de lecture (0 = premier), renseigné par le pipeline. */
   readingOrder: number;
 }
@@ -144,7 +156,7 @@ export interface StageOptions {
 export interface TranslateRequest {
   page: Page;
   /** Dans l'ordre de lecture. */
-  items: Array<{ bubbleId: string; text: string; sourceLang: Lang; style?: BubbleStyle }>;
+  items: Array<{ bubbleId: string; text: string; sourceLang: Lang; style?: BubbleStyle; voice?: Voice }>;
   context: ChapterContext;
 }
 

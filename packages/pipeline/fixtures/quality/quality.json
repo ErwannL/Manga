@@ -1,0 +1,600 @@
+[
+ {
+  "name": "q01-small-bubbles",
+  "width": 640,
+  "height": 900,
+  "regions": [
+   {
+    "id": "r1",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 35,
+     "y": 55,
+     "width": 110,
+     "height": 70
+    },
+    "textBox": {
+     "x": 66,
+     "y": 76,
+     "width": 47,
+     "height": 24
+    },
+    "text": "あっ",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   },
+   {
+    "id": "r2",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 185,
+     "y": 30,
+     "width": 130,
+     "height": 80
+    },
+    "textBox": {
+     "x": 213,
+     "y": 56,
+     "width": 70,
+     "height": 24
+    },
+    "text": "えっ？",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   },
+   {
+    "id": "r3",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 345,
+     "y": 58,
+     "width": 150,
+     "height": 84
+    },
+    "textBox": {
+     "x": 372,
+     "y": 73,
+     "width": 91,
+     "height": 53
+    },
+    "text": "まさか本当に？",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   },
+   {
+    "id": "r4",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 495,
+     "y": 158,
+     "width": 100,
+     "height": 64
+    },
+    "textBox": {
+     "x": 522,
+     "y": 176,
+     "width": 48,
+     "height": 24
+    },
+    "text": "うん",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   },
+   {
+    "id": "r5",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 50,
+     "y": 175,
+     "width": 140,
+     "height": 80
+    },
+    "textBox": {
+     "x": 82,
+     "y": 201,
+     "width": 71,
+     "height": 24
+    },
+    "text": "だれ？",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   },
+   {
+    "id": "r6",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 245,
+     "y": 187,
+     "width": 170,
+     "height": 96
+    },
+    "textBox": {
+     "x": 285,
+     "y": 208,
+     "width": 91,
+     "height": 53
+    },
+    "text": "ここはどこだ…",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   }
+  ]
+ },
+ {
+  "name": "q02-large-bubble-long",
+  "width": 640,
+  "height": 900,
+  "regions": [
+   {
+    "id": "r1",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 60,
+     "y": 70,
+     "width": 520,
+     "height": 440
+    },
+    "textBox": {
+     "x": 140,
+     "y": 180,
+     "width": 360,
+     "height": 218
+    },
+    "text": "어제 밤새 생각해 봤는데, 아무래도 우리가 처음부터 다시 계획을 세워야 할 것 같아요. 시간이 많지는 않지만 지금이라도 시작해야 해요. 다들 괜찮으시죠?",
+    "lang": "ko",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   }
+  ]
+ },
+ {
+  "name": "q03-no-text",
+  "width": 640,
+  "height": 900,
+  "regions": []
+ },
+ {
+  "name": "q04-narration-colour",
+  "width": 640,
+  "height": 900,
+  "regions": [
+   {
+    "id": "r1",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "narration",
+    "shape": "none",
+    "bbox": {
+     "x": 167,
+     "y": 89,
+     "width": 303,
+     "height": 80
+    },
+    "textBox": {
+     "x": 167,
+     "y": 89,
+     "width": 303,
+     "height": 80
+    },
+    "text": "눈에 보이는 모든 것이 붉게 물들어 있었다.",
+    "lang": "ko",
+    "fill": "#6a0a10",
+    "ink": "#ffffff"
+   },
+   {
+    "id": "r2",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "narration",
+    "shape": "rect",
+    "bbox": {
+     "x": 40,
+     "y": 580,
+     "width": 300,
+     "height": 90
+    },
+    "textBox": {
+     "x": 106,
+     "y": 592,
+     "width": 149,
+     "height": 63
+    },
+    "text": "三日後、北の港にて。",
+    "lang": "zh",
+    "fill": "#fff3b8",
+    "ink": "#111111"
+   }
+  ]
+ },
+ {
+  "name": "q05-free-text-art",
+  "width": 640,
+  "height": 900,
+  "regions": [
+   {
+    "id": "r1",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "free_text",
+    "shape": "none",
+    "bbox": {
+     "x": 32,
+     "y": 216,
+     "width": 349,
+     "height": 155
+    },
+    "textBox": {
+     "x": 32,
+     "y": 216,
+     "width": 349,
+     "height": 155
+    },
+    "text": "하아…",
+    "lang": "ko",
+    "fill": "#a01620",
+    "ink": "#ffffff"
+   }
+  ]
+ },
+ {
+  "name": "q06-sfx-stylised",
+  "width": 640,
+  "height": 900,
+  "regions": [
+   {
+    "id": "r1",
+    "dir": "horizontal",
+    "voice": "shout",
+    "kind": "sfx",
+    "shape": "none",
+    "bbox": {
+     "x": 95,
+     "y": 171,
+     "width": 451,
+     "height": 162
+    },
+    "textBox": {
+     "x": 95,
+     "y": 171,
+     "width": 451,
+     "height": 162
+    },
+    "text": "ドン！",
+    "lang": "ja",
+    "fill": "#ffb040",
+    "ink": "#e01818"
+   },
+   {
+    "id": "r2",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 330,
+     "y": 620,
+     "width": 270,
+     "height": 120
+    },
+    "textBox": {
+     "x": 407,
+     "y": 645,
+     "width": 117,
+     "height": 67
+    },
+    "text": "ひどい音だな…",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   }
+  ]
+ },
+ {
+  "name": "q07-demonic-jagged",
+  "width": 640,
+  "height": 900,
+  "regions": [
+   {
+    "id": "r1",
+    "dir": "horizontal",
+    "voice": "demonic",
+    "kind": "bubble",
+    "shape": "jagged",
+    "bbox": {
+     "x": 60,
+     "y": 90,
+     "width": 520,
+     "height": 280
+    },
+    "textBox": {
+     "x": 149,
+     "y": 174,
+     "width": 346,
+     "height": 111
+    },
+    "text": "너희 모두 내 것이 될 것이다",
+    "lang": "ko",
+    "fill": "#050505",
+    "ink": "#ffffff"
+   },
+   {
+    "id": "r2",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 90,
+     "y": 470,
+     "width": 230,
+     "height": 100
+    },
+    "textBox": {
+     "x": 143,
+     "y": 504,
+     "width": 125,
+     "height": 30
+    },
+    "text": "…누구냐?",
+    "lang": "ko",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   }
+  ]
+ },
+ {
+  "name": "q08-robotic-monitor",
+  "width": 640,
+  "height": 900,
+  "regions": [
+   {
+    "id": "r1",
+    "dir": "horizontal",
+    "voice": "robotic",
+    "kind": "bubble",
+    "shape": "rect",
+    "bbox": {
+     "x": 50,
+     "y": 70,
+     "width": 430,
+     "height": 190
+    },
+    "textBox": {
+     "x": 138,
+     "y": 124,
+     "width": 254,
+     "height": 81
+    },
+    "text": "SYSTEM ERROR. RETURNING TO BASE IN 10 SECONDS.",
+    "lang": "en",
+    "fill": "#06241a",
+    "ink": "#7dffa8"
+   },
+   {
+    "id": "r2",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 70,
+     "y": 330,
+     "width": 240,
+     "height": 100
+    },
+    "textBox": {
+     "x": 100,
+     "y": 366,
+     "width": 180,
+     "height": 24
+    },
+    "text": "Understood.",
+    "lang": "en",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   }
+  ]
+ },
+ {
+  "name": "q09-vertical-ja",
+  "width": 640,
+  "height": 900,
+  "regions": [
+   {
+    "id": "r1",
+    "dir": "vertical",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 430,
+     "y": 60,
+     "width": 150,
+     "height": 330
+    },
+    "textBox": {
+     "x": 468,
+     "y": 144,
+     "width": 74,
+     "height": 161
+    },
+    "text": "今日はいい天気だ",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   },
+   {
+    "id": "r2",
+    "dir": "vertical",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 250,
+     "y": 120,
+     "width": 130,
+     "height": 290
+    },
+    "textBox": {
+     "x": 282,
+     "y": 192,
+     "width": 66,
+     "height": 145
+    },
+    "text": "そうだね、散歩しよう",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   },
+   {
+    "id": "r3",
+    "dir": "vertical",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 70,
+     "y": 70,
+     "width": 130,
+     "height": 250
+    },
+    "textBox": {
+     "x": 116,
+     "y": 122,
+     "width": 37,
+     "height": 146
+    },
+    "text": "行こう！",
+    "lang": "ja",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   }
+  ]
+ },
+ {
+  "name": "q10-mixed-ko-zh",
+  "width": 640,
+  "height": 900,
+  "regions": [
+   {
+    "id": "r1",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 40,
+     "y": 40,
+     "width": 230,
+     "height": 120
+    },
+    "textBox": {
+     "x": 84,
+     "y": 69,
+     "width": 142,
+     "height": 59
+    },
+    "text": "안녕하세요! 오랜만이에요",
+    "lang": "ko",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   },
+   {
+    "id": "r2",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 360,
+     "y": 60,
+     "width": 240,
+     "height": 130
+    },
+    "textBox": {
+     "x": 410,
+     "y": 92,
+     "width": 134,
+     "height": 63
+    },
+    "text": "好久不见，你还好吗？",
+    "lang": "zh",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   },
+   {
+    "id": "r3",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "narration",
+    "shape": "none",
+    "bbox": {
+     "x": 145,
+     "y": 503,
+     "width": 349,
+     "height": 35
+    },
+    "textBox": {
+     "x": 145,
+     "y": 503,
+     "width": 349,
+     "height": 35
+    },
+    "text": "그날 밤, 모든 것이 바뀌었다.",
+    "lang": "ko",
+    "fill": "#2a4060",
+    "ink": "#ffffff"
+   },
+   {
+    "id": "r4",
+    "dir": "horizontal",
+    "voice": "normal",
+    "kind": "bubble",
+    "shape": "oval",
+    "bbox": {
+     "x": 330,
+     "y": 640,
+     "width": 260,
+     "height": 110
+    },
+    "textBox": {
+     "x": 385,
+     "y": 679,
+     "width": 138,
+     "height": 30
+    },
+    "text": "我们走吧！",
+    "lang": "zh",
+    "fill": "#ffffff",
+    "ink": "#111111"
+   }
+  ]
+ }
+]
