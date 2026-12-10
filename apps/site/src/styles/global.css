@@ -175,6 +175,8 @@ header.site nav.main { margin-left: auto; }
 /* Sélecteur de langue : pastille discrète entre la navigation et le bouton d'installation. */
 header.site nav.lang-switch a { border: 2px solid var(--on-night-muted); border-radius: 999px; padding: 0.2rem 0.85rem; font-size: 0.88rem; }
 header.site nav.lang-switch a::after { display: none; }
+header.site nav.lang-switch a { display: inline-flex; align-items: center; gap: 0.45rem; }
+.flag { flex: none; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
 footer.site .legal-note { margin: 0.9rem 0 0; font-size: 0.88rem; }
 header.site .head-cta { margin-left: 0.4rem; }
 /* `header.site` relève la spécificité : `.btn { display: inline-block }` (défini plus bas) l'emporterait sinon sur `.head-cta`. */
