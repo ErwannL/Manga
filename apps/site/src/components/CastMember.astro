@@ -1,7 +1,7 @@
 ---
 /*
   Un personnage du « casting » qui joue la scène et déborde de son cadre.
-  Rend un <picture> (WebP transparent, 480/960 px) seulement si l'image existe dans src/data/cast.ts ; sinon, rien du tout.
+  Rend un <picture> (WebP transparent, 540/1080 px de haut) seulement si l'image existe dans src/data/cast.ts ; sinon, rien du tout.
   Mouvement : respiration + flottement (CSS) et léger parallaxe au défilement (script minimal, rAF + IntersectionObserver).
   Tout mouvement est coupé avec prefers-reduced-motion.
 */
@@ -26,7 +26,7 @@ const img = castSources(name);
   img && (
     <div class:list={['cast', `cast-${name}`, `side-${side}`, { 'is-flipped': flip }, cls]} data-cast data-pose={pose} style={`--ratio:${img.width} / ${img.height}`}>
       <picture class="cast-inner">
-        <source type="image/webp" srcset={img.srcset} sizes="(min-width: 62rem) 40vw, 60vw" />
+        <source type="image/webp" srcset={img.srcset} sizes="(min-width: 62rem) 15rem, 10rem" />
         <img
           src={img.src}
           width={img.width}

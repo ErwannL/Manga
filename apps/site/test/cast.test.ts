@@ -18,14 +18,17 @@ describe('casting : manifeste des personnages', () => {
     expect(castSources('lead', { lead: { width: 0, height: 1200 } })).toBeNull();
   });
 
-  it('image déclarée : srcset 480/960 vers /img/cast/<nom>-*.webp avec ses dimensions', () => {
+  it('image déclarée : srcset 540/1080 (largeurs réelles) vers /img/cast/<nom>-*.webp avec ses dimensions', () => {
     const manifest: CastManifest = { heroine: { width: 960, height: 1280 } };
     expect(castSources('heroine', manifest)).toEqual({
-      src: '/img/cast/heroine-960.webp',
-      srcset: '/img/cast/heroine-480.webp 480w, /img/cast/heroine-960.webp 960w',
+      src: '/img/cast/heroine-1080.webp',
+      srcset: '/img/cast/heroine-540.webp 480w, /img/cast/heroine-1080.webp 960w',
       width: 960,
       height: 1280,
     });
+    expect(castSources('heroine', { heroine: { width: 544, height: 1080, smallWidth: 272 } })?.srcset).toBe(
+      '/img/cast/heroine-540.webp 272w, /img/cast/heroine-1080.webp 544w',
+    );
     expect(hasCast('heroine', manifest)).toBe(true);
   });
 
@@ -33,11 +36,11 @@ describe('casting : manifeste des personnages', () => {
     for (const name of Object.keys(CAST_MANIFEST) as CastKey[]) expect(castSources(name, CAST_MANIFEST), name).not.toBeNull();
   });
 
-  it('les cinq poses livrées existent sur disque en 480 et 960 px, avec les dimensions déclarées', () => {
-    const names: CastKey[] = ['lead', 'mascot', 'cheer', 'guide', 'heroine'];
+  it('les six poses HD livrées existent sur disque en 540 et 1080 px de haut, avec les dimensions déclarées', () => {
+    const names: CastKey[] = ['lead', 'mascot', 'cheer', 'guide', 'heroine', 'presenter'];
     expect(Object.keys(CAST_MANIFEST).sort()).toEqual([...names].sort());
     for (const name of names) {
-      for (const size of [480, 960]) {
+      for (const size of [540, 1080]) {
         const file = fileURLToPath(new URL(`../public/img/cast/${name}-${size}.webp`, import.meta.url));
         expect(existsSync(file), `${name}-${size}.webp`).toBe(true);
         const buf = readFileSync(file);
@@ -45,10 +48,15 @@ describe('casting : manifeste des personnages', () => {
         expect(buf.subarray(8, 12).toString('latin1')).toBe('WEBP');
       }
       // VP8X (alpha) : la largeur 24 bits est stockée aux octets 24-26 (valeur - 1).
-      const big = readFileSync(fileURLToPath(new URL(`../public/img/cast/${name}-960.webp`, import.meta.url)));
+      const big = readFileSync(fileURLToPath(new URL(`../public/img/cast/${name}-1080.webp`, import.meta.url)));
       expect(big.subarray(12, 16).toString('latin1'), `${name} : canal alpha`).toBe('VP8X');
       expect(big.readUIntLE(24, 3) + 1, name).toBe(CAST_MANIFEST[name]?.width);
       expect(big.readUIntLE(27, 3) + 1, name).toBe(CAST_MANIFEST[name]?.height);
+      expect(big.readUIntLE(27, 3) + 1, `${name} : HD`).toBe(1080);
+      const small = readFileSync(fileURLToPath(new URL(`../public/img/cast/${name}-540.webp`, import.meta.url)));
+      expect(small.subarray(12, 16).toString('latin1'), `${name} (540) : canal alpha`).toBe('VP8X');
+      expect(small.readUIntLE(24, 3) + 1, `${name} : largeur 540`).toBe(CAST_MANIFEST[name]?.smallWidth);
+      expect(small.readUIntLE(27, 3) + 1, `${name} : hauteur 540`).toBe(540);
     }
   });
 

@@ -614,15 +614,21 @@ ul.plain li { margin-block: 0.7rem; }
 @media (min-width: 62rem) { .cast { --bleed: 3rem; } }
 @keyframes cast-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.015); } }
 @keyframes cast-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -0.5rem; } }
-.cast-lead { --cast-w: clamp(12rem, 40vw, 22.5rem); --bleed: 0rem; bottom: 0; }
-.hero-stage:has(.cast-lead) { min-height: clamp(15rem, 40vw, 24rem); }
-.cast-cta { --cast-w: clamp(6rem, 16vw, 12rem); bottom: 0.5rem; z-index: 5; }
-@media (min-width: 62rem) { .cast.cast-cta { left: 48%; --cast-w: clamp(9rem, 13vw, 12.5rem); bottom: 0; } }
-.cast-guide { --cast-w: clamp(7.5rem, 12vw, 10.5rem); top: -1rem; }
-@media (min-width: 62rem) { .cast.cast-guide { right: auto; left: calc(var(--bleed) * -1); top: -5rem; } }
+.cast-lead { --cast-w: clamp(9.5rem, 34vw, 14.9rem); --bleed: 0rem; bottom: 0; } /* pose HD : ~19 rem de haut sur mobile, ~30 rem sur ordinateur (ratio ≈ 0,5) */
+.hero-stage:has(.cast-lead) { min-height: clamp(19rem, 40vw, 26rem); }
+.cast-cta { --cast-w: clamp(6.5rem, 16vw, 10rem); bottom: 0.5rem; z-index: 5; }
+@media (min-width: 62rem) { .cast.cast-cta { left: 48%; --cast-w: clamp(9rem, 12vw, 10rem); bottom: 0; } }
+.cast-guide { --cast-w: clamp(5rem, 12vw, 8.2rem); top: -1.5rem; }
+@media (min-width: 62rem) { .cast-lead { --cast-w: 14.9rem; } .hero-stage:has(.cast-lead) { min-height: 24rem; } }
+@media (min-width: 62rem) { .cast.cast-guide { right: auto; left: calc(var(--bleed) * -1); top: -5.5rem; } }
+@media (min-width: 80rem) { .cast.cast-guide { --bleed: 6rem; top: -6.5rem; } }
+/* Présentatrice dans l'en-tête de page : tablette et ordinateur seulement, ~15 rem de haut (ratio ≈ 0,48). */
+.cast-presenter { display: none; --cast-w: 7.2rem; bottom: 0; right: 1.5rem; z-index: 2; }
+@media (min-width: 48rem) { .page-head:has(.cast-presenter) { min-height: 15.5rem; padding-right: 11rem; } .cast.cast-presenter { display: block; } }
+@media (min-width: 62rem) { .page-head:has(.cast-presenter) { padding-right: 14rem; } .cast.cast-presenter { right: 3rem; --cast-w: 7.8rem; } }
 .lang-art { position: relative; min-height: 16rem; }
-.cast-heroine { --cast-w: clamp(9rem, 22vw, 13.75rem); bottom: -2px; }
-.cast-finale { --cast-w: clamp(8rem, 20vw, 13.75rem); bottom: 0; }
-@media (max-width: 40rem) { .cast-finale { --cast-w: 6.5rem; } }
+.cast-heroine { --cast-w: clamp(7rem, 22vw, 9.6rem); bottom: -2px; }
+.cast-finale { --cast-w: clamp(6.5rem, 20vw, 8.8rem); bottom: 0; }
+@media (max-width: 40rem) { .cast-finale { --cast-w: 6.2rem; } }
 @media (max-width: 40rem) { .hero-stage { width: 100%; margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .cast, .cast .cast-inner, .cast img { animation: none !important; transform: none !important; translate: none !important; } }

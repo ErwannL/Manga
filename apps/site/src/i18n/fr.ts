@@ -26,6 +26,7 @@ const frDict = {
   'cast.mascot.alt': 'Illustration de style anime : la même jeune femme, de profil, qui montre du doigt les boutons.',
   'cast.heroine.alt': 'Illustration de style anime : la même jeune femme, souriante, qui salue de la main.',
   'cast.cheer.alt': 'Illustration de style anime : la même jeune femme, qui fait un clin d’œil et lève le pouce.',
+  'cast.presenter.alt': 'Illustration de style anime : la même jeune femme, de trois quarts, qui sourit calmement, comme une hôtesse qui présente les tarifs.',
   'cast.guide.alt': 'Illustration de style anime : la même jeune femme, qui lit un livre, comme une guide qui présente les atouts de l’outil.',
 
   // --- Page introuvable --------------------------------------------------------------------------------
