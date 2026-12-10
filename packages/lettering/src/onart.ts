@@ -3,7 +3,8 @@
 // l'emplacement d'une légende là où le dessin est le plus calme.
 import { sampleMedianColor } from './background.js';
 import { colorDistance, clampRect, growRect, intersectRect } from './mask.js';
-import { dilate3, floodComponent, inpaintHarmonic, softMask, toFloatRgb } from './pixelops.js';
+import { dilate3, distanceToZero, floodComponent, inpaintHarmonic, toFloatRgb } from './pixelops.js';
+import { inpaintTextured } from './texture.js';
 import type { PaintPatch } from './interior.js';
 import type { Pixels, PxRect, Rgb, Surface } from './types.js';
 
@@ -11,6 +12,8 @@ import type { Pixels, PxRect, Rgb, Surface } from './types.js';
 const EDGE_THRESHOLD = 18;
 /** Part maximale de pixels de contour pour qu'un fond soit jugé « uni ou dégradé doux ». */
 export const SMOOTH_EDGE_DENSITY = 0.05;
+/** Gradient (sur copie lissée) au-delà duquel un pixel est un contour structurel du dessin (visage, silhouette). */
+const STRUCTURE_THRESHOLD = 16;
 /** Écart au fond (plus grand écart par canal) au-delà duquel un pixel collé aux glyphes est du halo (artefacts JPEG, anti-crénelage). */
 const HALO_MIN = 3;
 
@@ -27,8 +30,12 @@ export interface OnArtAnalysis {
   angle: number;
   smooth: boolean;
   edgeDensity: number;
+  /** Part du voisinage (hors glyphes) occupée par du détail structuré : contours forts et continus d'un visage ou d'un personnage, pas du grain. */
+  detail: number;
   /** Boîte des glyphes (coordonnées de la surface). */
   ink: PxRect;
+  /** Épaisseur moyenne (px) du contour des glyphes (0 sans contour). */
+  outlineWidth: number;
 }
 
 const rgbAt = (px: Pixels, i: number): Rgb => ({ r: px.data[i * 4] ?? 0, g: px.data[i * 4 + 1] ?? 0, b: px.data[i * 4 + 2] ?? 0 });
@@ -47,6 +54,32 @@ export function edgeMap(px: Pixels): Uint8Array {
         if (lap > m) m = lap;
       }
       if (m > EDGE_THRESHOLD) out[i] = 1;
+    }
+  return out;
+}
+
+/** Gradient (plus grand écart par canal, différences centrées) d'une copie lissée en 3x3 : le grain et les artefacts JPEG disparaissent, les contours du dessin restent. */
+export function structureMap(px: Pixels, threshold: number): Uint8Array {
+  const { width: w, height: h } = px;
+  const blur = new Float32Array(w * h * 3);
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++)
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += px.data[((y + dy) * w + x + dx) * 4 + c] ?? 0;
+        blur[(y * w + x) * 3 + c] = sum / 9;
+      }
+  const out = new Uint8Array(w * h);
+  for (let y = 2; y < h - 2; y++)
+    for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x;
+      let m = 0;
+      for (let c = 0; c < 3; c++) {
+        const gx = Math.abs((blur[(i + 1) * 3 + c] ?? 0) - (blur[(i - 1) * 3 + c] ?? 0));
+        const gy = Math.abs((blur[(i + w) * 3 + c] ?? 0) - (blur[(i - w) * 3 + c] ?? 0));
+        m = Math.max(m, gx, gy);
+      }
+      if (m > threshold) out[i] = 1;
     }
   return out;
 }
@@ -302,11 +335,66 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
   if (count < 12) return undefined;
   // Inclinaison : ligne de base des lignes de texte (régression sur les centres des composantes), repli sur le profil de projection.
   const angle = estimateTilt(cand, w, h);
+  // Remplissage = couleur du cœur des glyphes (la plus éloignée du bord du masque), contour = l'autre : texte blanc à contour sombre
+  // comme texte noir à contour blanc.
+  let fillColor = colors.a;
+  let outlineColor: Rgb | undefined;
+  let outlineWidth = 0;
+  if (colors.b) {
+    const depth = distanceToZero(cand, w, h);
+    // Classe de chaque pixel de glyphe : 1 = plus proche de la couleur a, 2 = de la couleur b.
+    const cls = new Uint8Array(n);
+    let da = 0, na = 0, db = 0, nb = 0;
+    for (let i = 0; i < n; i++) {
+      if (!cand[i]) continue;
+      const c = rgbAt(px, i);
+      if (colorDistance(c, colors.a) <= colorDistance(c, colors.b)) {
+        da += depth[i]!;
+        na++;
+        cls[i] = 1;
+      } else {
+        db += depth[i]!;
+        nb++;
+        cls[i] = 2;
+      }
+    }
+    const meanA = na === 0 ? 0 : da / na;
+    const meanB = nb === 0 ? 0 : db / nb;
+    const fillCls = meanA >= meanB ? 1 : 2;
+    if (fillCls === 1) {
+      fillColor = colors.a;
+      outlineColor = colors.b;
+    } else {
+      fillColor = colors.b;
+      outlineColor = colors.a;
+    }
+    // Épaisseur du contour : pixels de contour / longueur du bord du remplissage (pixels de remplissage voisins d'un autre pixel).
+    let rim = 0;
+    for (let y = 1; y < h - 1; y++)
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        if (cls[i] !== fillCls) continue;
+        if (cls[i - 1] !== fillCls || cls[i + 1] !== fillCls || cls[i - w] !== fillCls || cls[i + w] !== fillCls) rim++;
+      }
+    const outlinePx = fillCls === 1 ? nb : na;
+    outlineWidth = rim === 0 ? 0 : outlinePx / rim;
+  }
   // Zone effacée : glyphes dilatés de 3 px + halo (pixels un peu écartés du fond, collés aux glyphes : anti-crénelage, artefacts JPEG,
   // ombre), jusqu'à 7 px de pas en pas depuis les glyphes.
   const core = dilate3(cand, w, h, 3);
   const faint = new Uint8Array(n);
-  for (let i = 0; i < n; i++) faint[i] = colorDistance(rgbAt(px, i), { r: bg[i * 3] ?? 0, g: bg[i * 3 + 1] ?? 0, b: bg[i * 3 + 2] ?? 0 }) > HALO_MIN ? 1 : 0;
+  // Halo = mélange du fond et de la couleur d'encre au bord des glyphes (le contour s'il existe) : l'écart au fond doit pointer vers
+  // cette couleur. Un rond de lumière ou un reflet voisin, qui s'écarte du fond dans une autre direction, n'est pas happé.
+  const edgeInk = outlineColor ?? fillColor;
+  for (let i = 0; i < n; i++) {
+    const p = rgbAt(px, i);
+    const B = { r: bg[i * 3] ?? 0, g: bg[i * 3 + 1] ?? 0, b: bg[i * 3 + 2] ?? 0 };
+    if (colorDistance(p, B) <= HALO_MIN) continue;
+    const dx = p.r - B.r, dy = p.g - B.g, dz = p.b - B.b;
+    const ex = edgeInk.r - B.r, ey = edgeInk.g - B.g, ez = edgeInk.b - B.b;
+    const cos = (dx * ex + dy * ey + dz * ez) / (Math.hypot(dx, dy, dz) * Math.hypot(ex, ey, ez) || 1);
+    if (cos >= 0.8) faint[i] = 1;
+  }
   const halo = dilate3(cand, w, h, 7, faint);
   const erase = new Uint8Array(n);
   for (let i = 0; i < n; i++) erase[i] = core[i] || halo[i] ? 1 : 0;
@@ -324,19 +412,19 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
     if (edges[i]) edgeCount++;
   }
   const edgeDensity = known === 0 ? 1 : edgeCount / known;
-  const ink = { x: region.x + x0, y: region.y + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
-  // Remplissage = couleur la plus claire des deux (texte blanc, contour sombre) ; sinon la dominante.
-  let fillColor = colors.a;
-  let outlineColor: Rgb | undefined;
-  if (colors.b) {
-    if (lum(colors.a) >= lum(colors.b)) {
-      fillColor = colors.a;
-      outlineColor = colors.b;
-    } else {
-      fillColor = colors.b;
-      outlineColor = colors.a;
-    }
+  const structure = structureMap(px, STRUCTURE_THRESHOLD);
+  let structCount = 0;
+  let structKnown = 0;
+  for (let i = 0; i < n; i++) {
+    if (wide[i]) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (x < 2 || y < 2 || x > w - 3 || y > h - 3) continue;
+    structKnown++;
+    if (structure[i]) structCount++;
   }
+  const detail = structKnown === 0 ? 1 : structCount / structKnown;
+  const ink = { x: region.x + x0, y: region.y + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
   return {
     rect: region,
     pixels: px,
@@ -347,24 +435,33 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
     angle,
     smooth: edgeDensity < SMOOTH_EDGE_DENSITY,
     edgeDensity,
+    detail,
     ink,
+    outlineWidth,
   };
 }
 
-/** Efface les glyphes : reconstruction harmonique à partir des pixels voisins (prolonge un aplat ou un dégradé), bord adouci de 1 px. */
+/**
+ * Efface les glyphes : reconstruction du fond à partir des pixels voisins, bord adouci de 1 px. Fond lisse (aplat, dégradé) : diffusion
+ * harmonique. Fond texturé (grain, fumée, éclaboussures) : diffusion pour les basses fréquences, grain recopié depuis des pièces voisines.
+ */
 export function onArtPatch(an: OnArtAnalysis): PaintPatch {
   const { width: w, height: h } = an.pixels;
   const n = w * h;
-  const soft = dilate3(an.erase, w, h, 1);
-  const rgb = toFloatRgb(an.pixels.data, n);
-  const known = new Uint8Array(n);
-  for (let i = 0; i < n; i++) known[i] = soft[i] ? 0 : 1;
-  inpaintHarmonic(rgb, w, h, soft, known, 150);
-  const alpha = softMask(an.erase, w, h);
+  // Tout le voisinage des glyphes (4 px) est reconstruit : un halo JPEG ou d'anti-crénelage plus large que la zone effacée, pris comme
+  // source, redessinerait les glyphes en gris pâle (fantôme). Sources : au-delà de 5 px.
+  const near = dilate3(an.erase, w, h, 4);
+  const far = dilate3(an.erase, w, h, 5);
+  const usable = new Uint8Array(n);
+  for (let i = 0; i < n; i++) usable[i] = far[i] ? 0 : 1;
+  const { rgb } = inpaintTextured(an.pixels.data, w, h, near, usable, an.ink.x * 7 + an.ink.y);
+  // Opacité : pleine sur les glyphes et 2 px autour, puis fondu sur les 2 px suivants vers l'image d'origine.
+  const full = dilate3(an.erase, w, h, 2);
+  const d3 = dilate3(an.erase, w, h, 3);
   const out = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) {
-    const a = an.erase[i] ? 1 : Math.min(1, alpha[i]! * 1.5);
-    if (a <= 0 || !soft[i]) continue;
+    const a = full[i] ? 1 : d3[i] ? 0.66 : near[i] ? 0.33 : 0;
+    if (a <= 0) continue;
     out[i * 4] = rgb[i * 3]!;
     out[i * 4 + 1] = rgb[i * 3 + 1]!;
     out[i * 4 + 2] = rgb[i * 3 + 2]!;
@@ -414,4 +511,69 @@ export function pickCaptionRect(surface: Surface, ext: PxRect, width: number, he
     }
   }
   return best ? { rect: best.rect, density: best.density } : undefined;
+}
+
+/** Bornes d'une case (coordonnées de la surface, bornes incluses). */
+export interface PanelBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Pixel de trait de cadre : sombre et neutre (noir, gris foncé), pas un rouge ou un bleu sombre du dessin. */
+const isFramePx = (d: ArrayLike<number>, o: number): boolean => {
+  const r = d[o] ?? 0;
+  const g = d[o + 1] ?? 0;
+  const b = d[o + 2] ?? 0;
+  const mx = Math.max(r, g, b);
+  return mx < 90 && mx - Math.min(r, g, b) < 40;
+};
+
+/**
+ * Bornes de la case qui contient `ink` : depuis chaque bord des glyphes, on cherche vers l'extérieur le premier trait de cadre (colonne ou
+ * ligne sombre et neutre sur au moins 85 % de l'étendue du texte), sinon le bord de l'image. Le texte redessiné reste dedans.
+ */
+export function panelBounds(surface: Surface, ink: PxRect): PanelBounds {
+  const { width: W, height: H } = surface;
+  const reach = Math.max(ink.width, ink.height);
+  const area = clampRect(growRect(ink, reach, reach), W, H);
+  const out: PanelBounds = { left: 0, top: 0, right: W - 1, bottom: H - 1 };
+  if (!area) return out;
+  const px = surface.getPixels(area);
+  const { width: w, height: h, data } = px;
+  const ix0 = ink.x - area.x;
+  const iy0 = ink.y - area.y;
+  const ix1 = ix0 + ink.width - 1;
+  const iy1 = iy0 + ink.height - 1;
+  const colFrame = (x: number): boolean => {
+    let dark = 0;
+    for (let y = iy0; y <= iy1; y++) if (isFramePx(data, (y * w + x) * 4)) dark++;
+    return dark >= 0.85 * ink.height;
+  };
+  const rowFrame = (y: number): boolean => {
+    let dark = 0;
+    for (let x = ix0; x <= ix1; x++) if (isFramePx(data, (y * w + x) * 4)) dark++;
+    return dark >= 0.85 * ink.width;
+  };
+  for (let x = ix0 - 1; x >= 0; x--) if (colFrame(x)) { out.left = area.x + x + 1; break; }
+  for (let x = ix1 + 1; x < w; x++) if (colFrame(x)) { out.right = area.x + x - 1; break; }
+  for (let y = iy0 - 1; y >= 0; y--) if (rowFrame(y)) { out.top = area.y + y + 1; break; }
+  for (let y = iy1 + 1; y < h; y++) if (rowFrame(y)) { out.bottom = area.y + y - 1; break; }
+  return out;
+}
+
+/**
+ * Boîte droite (avant rotation) d'un texte incliné de `angle` dont la boîte englobante vaut `ink` : on inverse
+ * W = w·cos + h·sin, H = w·sin + h·cos. Repli sur la hauteur la plus plausible quand l'inversion dégénère (angle proche de 45°, ligne fine).
+ */
+export function unrotatedSize(ink: PxRect, angle: number): { width: number; height: number } {
+  const c = Math.cos(Math.abs(angle));
+  const s = Math.sin(Math.abs(angle));
+  const det = c * c - s * s;
+  if (s < 1e-3 || det < 0.2) return { width: ink.width, height: ink.height };
+  const width = (ink.width * c - ink.height * s) / det;
+  const height = (ink.height * c - ink.width * s) / det;
+  if (width <= 0 || height < 0.25 * ink.height) return { width: ink.width, height: Math.max(0.25 * ink.height, ink.height - ink.width * s) };
+  return { width, height };
 }

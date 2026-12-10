@@ -6,8 +6,8 @@ import { glyphFallback, glyphFallbackPatch, analyzeInterior, interiorPatch, inte
 import type { PaintPatch } from './interior.js';
 import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
 import type { TextLook } from './look.js';
-import { clampRect, growRect, intersectRect, sampleRing } from './mask.js';
-import { analyzeOnArt, onArtPatch, pickCaptionRect } from './onart.js';
+import { clampRect, growRect, sampleRing } from './mask.js';
+import { analyzeOnArt, onArtPatch, panelBounds, pickCaptionRect, unrotatedSize } from './onart.js';
 import { floodComponent } from './pixelops.js';
 import type { RenderOptions } from './render.js';
 import { insetShape, shapeBounds, shapeFromBubble } from './shape.js';
@@ -73,9 +73,14 @@ export interface ShapedPlan {
   /** Intérieur trouvé par les pixels : `closed` (contour fermé), `bounded` (contour ouvert, borné par la boîte), `glyphs` (glyphes seuls). */
   interior?: 'closed' | 'bounded' | 'glyphs';
   /** Mode `erase` : couleurs et inclinaison du texte d'origine, reprises par la traduction. */
-  redraw?: { fill: Rgb; outline?: Rgb; angle: number };
+  /** Texte redessiné sur place : couleurs, inclinaison (radians) et épaisseur du contour (fraction de la taille de police). */
+  redraw?: { fill: Rgb; outline?: Rgb; angle: number; strokeEm: number };
   /** Texte de rectangle (bandeau) : la taille maximale suit la hauteur de la zone. */
   boxy?: boolean;
+  /** Texte sur le dessin : densité de contours autour des glyphes (mesure de « dessin chargé »). */
+  edgeDensity?: number;
+  /** Texte sur le dessin : part du voisinage occupée par du détail structuré (visage, personnage). */
+  detail?: number;
 }
 
 export interface ShapedReport extends ShapedPlan {
@@ -113,6 +118,12 @@ export function contrastRatio(a: Rgb, b: Rgb): number {
 
 /** Part du rayon de la forme réservée au trait et aux picots du bord, selon le contour (forme de repli). */
 const SHAPE_INSET: Record<LetterShape, number> = { oval: 0.1, cloud: 0.12, jagged: 0.15, rect: 0.06, none: 0.03 };
+
+/**
+ * Part de contours structurels (visage, personnage) du voisinage au-delà de laquelle le texte posé sur le dessin n'est pas effacé : on garde
+ * l'original et on écrit une légende. En dessous, fond lisse, grainé, fumé ou éclaboussé : effacement et lettrage sur place.
+ */
+export const BUSY_DETAIL = 0.3;
 
 /** Taille de police minimale lisible, proportionnelle à la largeur de la page. */
 const legibleMin = (surface: Surface): number => clamp(Math.round(surface.width * 0.012), 9, 14);
@@ -266,14 +277,13 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
   const policy = options.sfxPolicy ?? 'auto';
   const onArtSeed = textPx && textPx.width >= 3 && textPx.height >= 3 ? textPx : bboxPx;
   const an = policy === 'caption' ? undefined : analyzeOnArt(surface, onArtSeed);
-  if (an && (an.smooth || policy === 'erase')) {
+  if (an && (an.smooth || policy === 'erase' || an.detail <= BUSY_DETAIL)) {
     const patch = onArtPatch(an);
     const maskRect = patchBounds(patch);
-    // Zone du texte redessiné : l'encombrement du texte d'origine (à peine élargi), pour ne pas déborder sur le dessin.
-    // La région analysée est un fond uni ou doux : le texte français, souvent plus long, peut déborder un peu l'encombrement d'origine.
-    const roomy = intersectRect(growRect(an.ink, Math.round(an.ink.width * 0.12), Math.round(an.ink.height * 0.12)), an.rect);
-    const area = clampRect(roomy ?? growRect(an.ink, Math.round(an.ink.width * 0.03), Math.round(an.ink.height * 0.05)), W, H) ?? an.rect;
-    const textShape = rectShape(area);
+    const angle = Math.abs(an.angle) >= (2 * Math.PI) / 180 ? an.angle : 0;
+    const textShape = rectShape(redrawRect(surface, an.ink, angle, an.outlineWidth));
+    const upright = unrotatedSize(an.ink, angle);
+    const strokeEm = an.outlineColor ? clamp((2 * an.outlineWidth) / Math.max(8, upright.height), 0.06, 0.3) : 0.12;
     return {
       shape: bubbleShape,
       cleanShape: rectShape(maskRect),
@@ -286,11 +296,42 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       look,
       sourceGlyph: glyphSize(an.ink),
       patch,
-      redraw: { fill: an.fillColor, ...(an.outlineColor ? { outline: an.outlineColor } : {}), angle: Math.abs(an.angle) >= (2 * Math.PI) / 180 ? an.angle : 0 },
+      redraw: { fill: an.fillColor, ...(an.outlineColor ? { outline: an.outlineColor } : {}), angle, strokeEm },
       boxy: true,
+      edgeDensity: an.edgeDensity,
+      detail: an.detail,
     };
   }
-  return captionPlan(surface, bubbleShape, an?.ink ?? onArtSeed, kind, look, glyphSize(an?.ink ?? onArtSeed));
+  const cap = captionPlan(surface, bubbleShape, an?.ink ?? onArtSeed, kind, look, glyphSize(an?.ink ?? onArtSeed));
+  return an ? { ...cap, edgeDensity: an.edgeDensity, detail: an.detail } : cap;
+}
+
+/** Marge (px) entre le texte redessiné et le cadre de la case. */
+const PANEL_MARGIN = 4;
+
+/**
+ * Boîte droite (avant rotation autour de son centre) du texte redessiné : la taille du texte d'origine redressé, à peine élargie
+ * (+12 % en largeur, +10 % en hauteur), centrée sur le centre d'origine ; réduite puis décalée pour que la boîte tournée (contour compris)
+ * reste dans la case, à `PANEL_MARGIN` px de son cadre.
+ */
+export function redrawRect(surface: Surface, ink: PxRect, angle: number, outlineWidth: number): PxRect {
+  const up = unrotatedSize(ink, angle);
+  let bw = up.width * 1.12;
+  let bh = up.height * 1.1;
+  const panel = panelBounds(surface, ink);
+  const m = PANEL_MARGIN + Math.max(2, outlineWidth);
+  const innerW = Math.max(8, panel.right - panel.left + 1 - 2 * m);
+  const innerH = Math.max(8, panel.bottom - panel.top + 1 - 2 * m);
+  const c = Math.cos(Math.abs(angle));
+  const s = Math.sin(Math.abs(angle));
+  const k = Math.min(1, innerW / (bw * c + bh * s), innerH / (bw * s + bh * c));
+  bw *= k;
+  bh *= k;
+  const ex = (bw * c + bh * s) / 2;
+  const ey = (bw * s + bh * c) / 2;
+  const cx = clamp(ink.x + ink.width / 2, panel.left + m + ex, panel.right + 1 - m - ex);
+  const cy = clamp(ink.y + ink.height / 2, panel.top + m + ey, panel.bottom + 1 - m - ey);
+  return { x: Math.round(cx - bw / 2), y: Math.round(cy - bh / 2), width: Math.max(1, Math.round(bw)), height: Math.max(1, Math.round(bh)) };
 }
 
 /** Plan « légende » : le texte d'origine reste, la traduction est écrite là où le dessin est le plus calme. */
@@ -386,7 +427,7 @@ export function letterShapedBubbles(
       textStyle.strokeEm = 0.14;
       textStyle.strokeColor = luminance(fg) > 0.5 ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 };
     } else if (redraw && plan.redraw) {
-      textStyle.strokeEm = 0.2;
+      textStyle.strokeEm = plan.redraw.strokeEm;
       textStyle.strokeColor = plan.redraw.outline ?? (luminance(fg) > 0.5 ? { r: 17, g: 17, b: 17 } : { r: 255, g: 255, b: 255 });
     } else if (look.heavy) {
       textStyle.strokeEm = 0.05;
@@ -403,7 +444,7 @@ export function letterShapedBubbles(
     let maxFont: number;
     if (options.maxFont !== undefined) maxFont = options.maxFont;
     else if (caption) maxFont = Math.max(minFont, Math.min(height * 0.7, plan.textRect.height * 0.55));
-    else if (redraw) maxFont = Math.max(minFont, Math.round(plan.textRect.height * 1.0));
+    else if (redraw) maxFont = Math.max(minFont, Math.round(height));
     else {
       maxFont = Math.max(minFont, Math.round((boxy ? 0.85 : 0.3) * height * look.sizeFactor));
       // Petite bulle : la traduction peut être lettrée à peu près à la taille d'origine (si elle y tient).
@@ -422,7 +463,9 @@ export function letterShapedBubbles(
         measureText: (t, px) => surface.measureText(t, px),
         minFont: min,
         maxFont: Math.max(min, maxFont),
-        ...(look.lineHeight !== undefined && options.lineHeight === undefined ? { lineHeight: look.lineHeight } : {}),
+        // Onomatopée redessinée : interligne serré, la hauteur des lettres suit celle du texte d'origine.
+        ...(redraw && options.lineHeight === undefined ? { lineHeight: 1 } : {}),
+        ...(!redraw && look.lineHeight !== undefined && options.lineHeight === undefined ? { lineHeight: look.lineHeight } : {}),
         ...(options.lineHeight !== undefined ? { lineHeight: options.lineHeight } : {}),
         ...(spec.fontSize ? { fontSize: spec.fontSize } : {}),
         ...(options.lang ? { lang: options.lang } : {}),
