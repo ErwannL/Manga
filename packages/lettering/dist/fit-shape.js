@@ -1,0 +1,181 @@
+import { fitText } from './fit.js';
+import { DEFAULT_LINE_HEIGHT } from './fit.js';
+import { isSpacelessLang, splitWords } from './wrap.js';
+import { chordAt, shapeBounds, shapeCenter } from './shape.js';
+export const SHAPE_MIN_FONT = 8;
+/**
+ * Découpe en unités de césure : coupure aux espaces ordinaires et après les traits d'union
+ * (« peut-être » → « peut- » / « être »). Les espaces insécables (U+00A0, U+202F) ne coupent pas :
+ * « bon ! » et « Quoi ? » restent d'un bloc. Les retours à la ligne du texte source sont des espaces.
+ */
+export function tokenize(text, lang) {
+    const out = [];
+    // Typographie française : espace insécable avant « ? ! : ; » et autour des guillemets (jamais de ligne qui commence par « ? »).
+    const tight = isSpacelessLang(lang) ? text : text.replace(/[ \t]+([?!:;»])/g, '\u00A0$1').replace(/(«)[ \t]+/g, '$1\u00A0');
+    for (const word of tight.split(/[ \t\r\n]+/)) {
+        if (word === '')
+            continue;
+        if (isSpacelessLang(lang)) {
+            splitWords(word, lang).forEach((part, i) => out.push({ text: part, glue: i > 0 }));
+            continue;
+        }
+        word.split(/(?<=[-‐–])(?=[^-‐–])/).forEach((part, i) => out.push({ text: part, glue: i > 0 }));
+    }
+    return out;
+}
+/** Remplissage glouton avec une largeur propre à chaque ligne ; undefined si un mot ne tient pas ou s'il manque des lignes. */
+function wrapLimited(tokens, limits, measure) {
+    const lines = [];
+    let line = '';
+    for (const tok of tokens) {
+        const limit = limits[lines.length];
+        if (limit === undefined)
+            return undefined;
+        const candidate = line === '' ? tok.text : `${line}${tok.glue ? '' : ' '}${tok.text}`;
+        if (measure(candidate) <= limit) {
+            line = candidate;
+            continue;
+        }
+        if (line === '')
+            return undefined;
+        lines.push(line);
+        const next = limits[lines.length];
+        if (next === undefined || measure(tok.text) > next)
+            return undefined;
+        line = tok.text;
+    }
+    if (line !== '')
+        lines.push(line);
+    return lines.length <= limits.length ? lines : undefined;
+}
+/** Cordes disponibles pour `count` lignes de taille `size`, bloc centré verticalement dans la forme. */
+function slotsFor(shape, count, size, lineHeightPx) {
+    const center = shapeCenter(shape);
+    const top0 = center.y - (count * lineHeightPx) / 2;
+    const slots = [];
+    for (let i = 0; i < count; i++) {
+        // L'em (hauteur `size`) est centré dans la boîte de ligne : c'est lui qui doit rester dans la forme.
+        const top = top0 + i * lineHeightPx + (lineHeightPx - size) / 2;
+        const chord = chordAt(shape, top, top + size);
+        if (!chord)
+            return undefined;
+        slots.push({ ...chord, top });
+    }
+    return slots;
+}
+const widthOf = (c) => c.right - c.left;
+/** Meilleure disposition à une taille donnée (le moins de lignes possible, puis lignes équilibrées), ou undefined. */
+function layoutAt(input, tokens, size, lineHeight) {
+    const lineHeightPx = size * lineHeight;
+    const bounds = shapeBounds(input.shape);
+    const maxLines = Math.max(1, Math.floor((bounds.bottom - bounds.top) / lineHeightPx));
+    const measure = (s) => input.measureText(s, size);
+    for (let count = 1; count <= maxLines; count++) {
+        const slots = slotsFor(input.shape, count, size, lineHeightPx);
+        if (!slots)
+            break; // plus de lignes : les lignes extrêmes sortent encore plus de la forme
+        let lines = wrapLimited(tokens, slots.map(widthOf), measure);
+        if (!lines)
+            continue;
+        let placed = slots;
+        if (lines.length !== count) {
+            // Moins de lignes que prévu : le bloc recentré change de cordes, on revérifie.
+            const again = slotsFor(input.shape, lines.length, size, lineHeightPx);
+            if (!again || lines.some((l, i) => measure(l) > widthOf(again[i])))
+                continue;
+            placed = again;
+        }
+        // Équilibrage : plus petite largeur maximale qui garde le même nombre de lignes (évite « Ça sent pas bon, ça… » / « … »).
+        const limits = placed.map(widthOf);
+        let lo = 0;
+        let hi = Math.max(...limits);
+        for (let k = 0; k < 10; k++) {
+            const mid = (lo + hi) / 2;
+            const capped = wrapLimited(tokens, limits.map((l) => Math.min(l, mid)), measure);
+            if (capped && capped.length === lines.length) {
+                lines = capped;
+                hi = mid;
+            }
+            else {
+                lo = mid;
+            }
+        }
+        const finalLines = lines;
+        return finalLines.map((text, i) => {
+            const slot = placed[i];
+            // L'espace insécable n'a servi qu'à ne pas couper : la ligne est dessinée avec une espace ordinaire (même chasse).
+            return { text: text.replaceAll('\u00A0', ' '), centerX: (slot.left + slot.right) / 2, top: slot.top, width: measure(text) };
+        });
+    }
+    return undefined;
+}
+/** Repli quand rien ne tient : rectangle inscrit (70 %), mots coupés si nécessaire. */
+function fallback(input, lineHeight) {
+    const b = shapeBounds(input.shape);
+    const c = shapeCenter(input.shape);
+    const width = Math.max(1, (b.right - b.left) * 0.7);
+    const height = Math.max(1, (b.bottom - b.top) * 0.7);
+    const r = fitText({
+        text: input.text,
+        width,
+        height,
+        measureText: input.measureText,
+        minFont: input.fontSize ?? input.minFont ?? SHAPE_MIN_FONT,
+        maxFont: input.fontSize ?? input.minFont ?? SHAPE_MIN_FONT,
+        lineHeight,
+        ...(input.lang ? { lang: input.lang } : {}),
+    });
+    const top = c.y - height / 2 + r.offsetY;
+    return {
+        fontSize: r.fontSize,
+        lineHeightPx: r.lineHeightPx,
+        fits: false,
+        lines: r.lines.map((text, i) => ({
+            text,
+            centerX: c.x,
+            top: top + i * r.lineHeightPx + (r.lineHeightPx - r.fontSize) / 2,
+            width: input.measureText(text, r.fontSize),
+        })),
+    };
+}
+/**
+ * Lettre `text` dans une forme (ellipse, rectangle ou polygone) : recherche dichotomique de la plus
+ * grande taille entière pour laquelle chaque ligne, chacune à sa propre hauteur, tient dans la corde
+ * de la forme. Césure aux espaces et aux traits d'union, bloc centré verticalement, chaque ligne
+ * centrée sur le milieu de sa corde. Garantie : si `fits`, aucune ligne ne dépasse la forme.
+ */
+export function fitInShape(input) {
+    const lineHeight = input.lineHeight ?? DEFAULT_LINE_HEIGHT;
+    const tokens = tokenize(input.text, input.lang);
+    if (tokens.length === 0)
+        return { fontSize: input.minFont ?? SHAPE_MIN_FONT, lines: [], lineHeightPx: 0, fits: true };
+    if (input.fontSize !== undefined && input.fontSize > 0) {
+        const lines = layoutAt(input, tokens, input.fontSize, lineHeight);
+        return lines
+            ? { fontSize: input.fontSize, lines, lineHeightPx: input.fontSize * lineHeight, fits: true }
+            : fallback(input, lineHeight);
+    }
+    const b = shapeBounds(input.shape);
+    const min = Math.max(1, Math.floor(input.minFont ?? SHAPE_MIN_FONT));
+    const max = Math.max(min, Math.floor(input.maxFont ?? Math.max(min, (b.bottom - b.top) * 0.22)));
+    let best = layoutAt(input, tokens, min, lineHeight);
+    if (!best)
+        return fallback(input, lineHeight);
+    let bestSize = min;
+    let lo = min + 1;
+    let hi = max;
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const attempt = layoutAt(input, tokens, mid, lineHeight);
+        if (attempt) {
+            best = attempt;
+            bestSize = mid;
+            lo = mid + 1;
+        }
+        else {
+            hi = mid - 1;
+        }
+    }
+    return { fontSize: bestSize, lines: best, lineHeightPx: bestSize * lineHeight, fits: true };
+}
+//# sourceMappingURL=fit-shape.js.map

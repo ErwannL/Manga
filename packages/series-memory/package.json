@@ -1,0 +1,28 @@
+{
+  "name": "@manga/series-memory",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mémoire de série autonome (personnages, glossaire, expressions) — réutilisable hors Manga.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "migrations"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@manga/pipeline": "^0.1.0"
+  }
+}
