@@ -2,11 +2,12 @@ import { randomBytes } from 'node:crypto';
 import Stripe from 'stripe';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { createPipeline } from '@manga/pipeline';
 import { PLANS } from '@manga/shared';
 import { buildApp } from '../src/app.js';
 import type { StripeConfig } from '../src/config.js';
 import { FakePaymentProvider } from '../src/services/payments/fake.js';
-import { PASSWORD, makeStore, register, testConfig, translatePayload, png } from './helpers.js';
+import { PASSWORD, makeStore, pngWithSize, register, testConfig, translatePayload, png } from './helpers.js';
 
 /**
  * Recette indépendante (carte 234) : vérifications transverses des règles communes (CLAUDE.md), rejouées
@@ -252,32 +253,37 @@ describe('RGPD : export complet', () => {
 });
 
 describe('pages traitées non conservées (D6) et journaux', () => {
-  it('ni la page envoyée ni son contenu n’apparaissent dans les journaux, l’export ou le contexte de chapitre', async () => {
+  it('ni la page envoyée ni la clé Anthropic de l’utilisateur n’apparaissent dans les journaux, l’export ou le contexte de chapitre', async () => {
     const lines: string[] = [];
+    // Production : une clé est exigée ; celle de l'utilisateur part au pipeline (forcé en factice : aucun appel réseau).
+    const userKey = `sk-ant-api03-${'k'.repeat(48)}`;
     const a = await build(
       { nodeEnv: 'production', logLevel: 'trace' },
-      { logStream: { write: (c) => void lines.push(c) } },
+      { logStream: { write: (c) => void lines.push(c) }, pipelineFactory: (cfg) => createPipeline({ ...cfg, mode: 'fake' }) },
     );
     const { cookie, id } = await register(a);
     const series = (await a.inject({ method: 'POST', url: '/series', headers: { cookie }, payload: { name: 'S', sourceLang: 'ja' } })).json<{ series: { id: string } }>().series.id;
-    // Image distinctive : signature PNG + octets aléatoires (le pipeline factice ne la décode pas).
-    const bytes = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(4096)]);
+    // Image distinctive : en-tête PNG (dimensions lisibles) + octets aléatoires (le pipeline factice ne la décode pas).
+    const bytes = Buffer.concat([Buffer.from(pngWithSize(800, 1200), 'base64'), randomBytes(4096)]);
     const data = bytes.toString('base64');
     const probe = data.slice(2000, 2064);
     const res = await a.inject({
       method: 'POST',
       url: '/pages/translate',
-      headers: { cookie },
+      headers: { cookie, 'x-anthropic-key': userKey },
       payload: translatePayload({ image: { mimeType: 'image/png', data }, chapterId: 'c1', seriesId: series }),
     });
     expect(res.statusCode).toBe(200);
     expect(res.body).not.toContain(probe);
+    expect(res.body).not.toContain(userKey);
 
     const exported = (await a.inject({ method: 'GET', url: '/me/export', headers: { cookie } })).body;
     expect(exported).not.toContain(probe);
     expect(JSON.stringify(await a.store.chapterPages.listForUser(id))).not.toContain(probe);
     expect(lines.join('')).not.toContain(probe);
     expect(lines.join('')).not.toContain(PASSWORD);
+    expect(lines.join('')).not.toContain(userKey);
+    expect(JSON.stringify(await a.store.costs.listForUser(id, 100))).not.toContain(userKey);
   });
 });
 

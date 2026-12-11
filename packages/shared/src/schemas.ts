@@ -260,10 +260,27 @@ export const memoryVersionResponseSchema = z.object({
 });
 export type MemoryVersionResponse = z.infer<typeof memoryVersionResponseSchema>;
 
+/**
+ * En-tête HTTP qui porte la clé Anthropic de l'utilisateur (« apportez votre clé ») sur `POST /pages/translate` :
+ * l'API s'en sert pour cette seule requête, ne la stocke pas et ne la journalise pas.
+ */
+export const ANTHROPIC_KEY_HEADER = 'X-Anthropic-Key';
+
+/** Forme d'une clé d'API Anthropic (`sk-ant-…`) : contrôle de forme seulement, c'est Anthropic qui dit si elle est valable. */
+export const anthropicKeySchema = z
+  .string()
+  .trim()
+  .regex(/^sk-ant-[A-Za-z0-9_-]{20,250}$/);
+
+export const isAnthropicKeyFormat = (value: unknown): value is string => anthropicKeySchema.safeParse(value).success;
+
+/** Clé masquée pour l'affichage (`sk-ant-…AbCd`) : jamais la clé entière à l'écran. */
+export const maskAnthropicKey = (key: string): string => `sk-ant-…${key.trim().slice(-4)}`;
+
 export const translatePageResponseSchema = z.object({
   jobId: z.string(),
-  /** Origine de la page consommée. */
-  source: z.enum(['plan', 'credit']),
+  /** Origine de la page : quota du plan, crédit acheté, ou clé Anthropic de l'utilisateur (`own-key` : rien n'est décompté). */
+  source: z.enum(['plan', 'credit', 'own-key']),
   bubbles: z.array(bubbleSchema),
   quota: quotaStatusSchema,
   /**

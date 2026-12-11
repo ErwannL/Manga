@@ -38,6 +38,12 @@ export const API_ERROR_CODES = [
   'PIPELINE_FAILED',
   'PIPELINE_TIMEOUT',
   'PIPELINE_BAD_OUTPUT',
+  // Clé Anthropic de l'utilisateur (en-tête `X-Anthropic-Key`) : absente, mal formée, refusée, compte bloqué, trop de requêtes.
+  'ANTHROPIC_KEY_REQUIRED',
+  'INVALID_ANTHROPIC_KEY',
+  'ANTHROPIC_KEY_REJECTED',
+  'ANTHROPIC_BILLING',
+  'ANTHROPIC_RATE_LIMITED',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 

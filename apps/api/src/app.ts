@@ -85,9 +85,11 @@ export const LOG_REDACTION = {
   paths: [
     'req.headers.authorization',
     'req.headers["x-api-key"]',
+    'req.headers["x-anthropic-key"]',
     'req.headers.cookie',
     'headers.authorization',
     'headers["x-api-key"]',
+    'headers["x-anthropic-key"]',
     'headers.cookie',
     'res.headers["set-cookie"]',
     // Corps jamais journalisés ; filet de sécurité si un code futur en loggue un.
@@ -154,7 +156,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     origin: [...config.extensionOrigins, ...config.siteOrigins],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Authorization', 'Content-Type'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Anthropic-Key'],
     maxAge: 600,
   };
   // API publique /v1 : serveur à serveur, donc aucune origine navigateur par défaut (V1_CORS_ORIGINS, sans cookies).
@@ -162,7 +164,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     origin: config.v1CorsOrigins.length > 0 ? config.v1CorsOrigins : false,
     credentials: false,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Api-Key'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Api-Key', 'X-Anthropic-Key'],
     exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset', 'Retry-After'],
     maxAge: 600,
   };

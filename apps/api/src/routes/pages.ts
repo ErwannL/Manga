@@ -2,8 +2,17 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SeriesMemoryService } from '@manga/series-memory';
 import type { Lang, Page, PipelineResult, TranslatedPage } from '@manga/pipeline';
-import { PipelineOutputError } from '@manga/pipeline';
-import { ECO_PAGE_COST_FACTOR, ECO_QUOTA_PAGES, LANGS, MAX_IMAGE_BASE64_LENGTH, NO_SERIES_MEMORY_VERSION, translatePageRequestSchema } from '@manga/shared';
+import { PipelineOutputError, classifyProviderError } from '@manga/pipeline';
+import {
+  ANTHROPIC_KEY_HEADER,
+  ECO_PAGE_COST_FACTOR,
+  ECO_QUOTA_PAGES,
+  LANGS,
+  MAX_IMAGE_BASE64_LENGTH,
+  NO_SERIES_MEMORY_VERSION,
+  isAnthropicKeyFormat,
+  translatePageRequestSchema,
+} from '@manga/shared';
 import type { Bubble, ImageMimeType, SeriesWarningDto, TranslatePageResponse } from '@manga/shared';
 import { AppError } from '../errors.js';
 import { readImageSize } from '../services/image-size.js';
@@ -29,6 +38,38 @@ const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
 /** Sans fuite d'information : rien du message ou de la pile de l'erreur n'est renvoyé. */
 const pipelineFailure = (): AppError =>
   new AppError(502, 'PIPELINE_FAILED', 'Le service de traduction est momentanément indisponible, réessayez plus tard');
+
+/**
+ * Clé Anthropic apportée par l'utilisateur (en-tête `X-Anthropic-Key`) : `undefined` si l'en-tête est absent ou vide.
+ * Utilisée pour cette seule requête : jamais stockée, jamais journalisée (voir `LOG_REDACTION`), jamais renvoyée.
+ */
+function userAnthropicKey(request: FastifyRequest): string | undefined {
+  const raw = request.headers[ANTHROPIC_KEY_HEADER.toLowerCase()];
+  const value = (Array.isArray(raw) ? raw[0] : raw)?.trim();
+  if (!value) return undefined;
+  if (!isAnthropicKeyFormat(value)) {
+    throw new AppError(400, 'INVALID_ANTHROPIC_KEY', 'Clé Anthropic mal formée : elle commence par « sk-ant- ». Copiez-la de nouveau depuis la console Anthropic.');
+  }
+  return value;
+}
+
+/** Erreur d'Anthropic sur la clé de l'utilisateur : message qui lui dit quoi faire (rien du message du fournisseur). */
+function userKeyFailure(err: unknown): AppError | undefined {
+  switch (classifyProviderError(err)) {
+    case 'key_rejected':
+      return new AppError(400, 'ANTHROPIC_KEY_REJECTED', 'Anthropic refuse votre clé : vérifiez-la ou créez-en une nouvelle dans la console Anthropic.');
+    case 'billing':
+      return new AppError(
+        400,
+        'ANTHROPIC_BILLING',
+        'Anthropic refuse la requête : le crédit de votre compte Anthropic est peut-être épuisé ou sa limite de dépenses atteinte. Vérifiez-le dans la console Anthropic.',
+      );
+    case 'rate_limited':
+      return new AppError(429, 'ANTHROPIC_RATE_LIMITED', 'Votre compte Anthropic reçoit trop de requêtes : patientez une minute puis réessayez.');
+    default:
+      return undefined;
+  }
+}
 
 /** Résultat du pipeline (pixels) vers le format API (bbox relatives 0..1) + entrées de contexte du chapitre. */
 export function toResponseBubbles(
@@ -106,6 +147,13 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       const user = request.user;
       if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentification requise');
       const input = translatePageRequestSchema.parse(request.body);
+      // Clé Anthropic : celle de l'utilisateur d'abord ; celle du serveur seulement si elle est configurée.
+      const ownKey = userAnthropicKey(request);
+      const apiKey = ownKey ?? app.appConfig.anthropicApiKey;
+      // En production, sans aucune clé, on refuse au lieu de renvoyer des traductions factices.
+      if (!apiKey && app.appConfig.nodeEnv === 'production') {
+        throw new AppError(400, 'ANTHROPIC_KEY_REQUIRED', 'Ajoutez votre clé Anthropic dans les réglages de l’extension pour traduire.');
+      }
       // Langue de la requête (validée contre la liste fermée) sinon préférence du compte ; quota et tarif identiques.
       const targetLang = input.targetLang ?? user.targetLanguage;
       const bytes = Buffer.from(input.image.data, 'base64');
@@ -141,7 +189,6 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       // Empreinte de la mémoire telle qu'elle est AVANT la traduction (celle que le pipeline va utiliser).
       const memVersion =
         seriesId !== undefined ? await memoryVersion(app.store.seriesMemory, seriesId) : NO_SERIES_MEMORY_VERSION;
-      const apiKey = app.appConfig.anthropicApiKey;
       const size = declared ?? (apiKey ? undefined : FALLBACK_SIZE);
       if (!size) throw new AppError(400, 'INVALID_IMAGE', "Dimensions de l'image illisibles");
       const page: Page = {
@@ -174,10 +221,12 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       // Mode éco : la détection et l'OCR restent côté serveur, la traduction est faite sur l'appareil.
       const eco = !input.translate;
       if (eco) request.log.info({ ecoQuotaPages: ECO_QUOTA_PAGES, translationCostFactor: ECO_PAGE_COST_FACTOR }, 'eco page (client-side translation)');
-      const reservation = await app.services.quota.reserve(user);
-      if (!reservation) {
+      // Avec sa propre clé, l'utilisateur paie Anthropic directement : rien n'est décompté de son quota.
+      const reservation = ownKey === undefined ? await app.services.quota.reserve(user) : undefined;
+      if (ownKey === undefined && !reservation) {
         throw new AppError(402, 'QUOTA_EXCEEDED', 'Quota de pages épuisé : passez à un plan supérieur ou achetez des crédits');
       }
+      const source: TranslatePageResponse['source'] = reservation?.source ?? 'own-key';
 
       // Cache partagé serveur : consulté UNIQUEMENT si la politique l'autorise (drapeau + accord de droits valide
       // pour cette œuvre et cette langue). Par défaut elle refuse toujours : le store n'est alors jamais appelé.
@@ -196,7 +245,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
             // Le quota réservé reste consommé : la page est bien servie, sans appel au fournisseur IA.
             const hitBody: TranslatePageResponse = {
               jobId: randomUUID(),
-              source: reservation.source,
+              source,
               bubbles: hit.bubbles,
               memoryVersion: memVersion,
               quota: await app.services.quota.status(user.id),
@@ -220,7 +269,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       // Remboursement idempotent : un seul remboursement quel que soit le chemin d'échec.
       let refunded = false;
       const refundOnce = async (): Promise<void> => {
-        if (refunded) return;
+        if (refunded || !reservation) return;
         refunded = true;
         try {
           await app.services.quota.refund(reservation);
@@ -242,7 +291,12 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
           // annulée ensuite (le fournisseur l'a facturé) ; un appel interrompu n'en rapporte aucun.
           onCost: async (report) => {
             try {
-              await app.services.costs.record({ userId: user.id, ...report });
+              // Clé de l'utilisateur : coût journalisé à titre indicatif, marqué comme payé par lui.
+              await app.services.costs.record({
+                userId: user.id,
+                ...report,
+                ...(ownKey !== undefined ? { provider: `${report.provider}:user-key` } : {}),
+              });
             } catch (err) {
               request.log.error(err, 'cost log failed');
             }
@@ -278,6 +332,9 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
         if (timedOut) {
           throw new AppError(504, 'PIPELINE_TIMEOUT', 'Le service de traduction a mis trop de temps à répondre, réessayez plus tard');
         }
+        // Clé de l'utilisateur refusée, compte sans crédit, trop de requêtes : il peut corriger lui-même.
+        const ownKeyError = ownKey !== undefined ? userKeyFailure(err) : undefined;
+        if (ownKeyError) throw ownKeyError;
         if (err instanceof PipelineOutputError && err.code === 'PIPELINE_BAD_OUTPUT') {
           throw new AppError(502, 'PIPELINE_BAD_OUTPUT', 'Le service de traduction a renvoyé une réponse illisible pour cette partie de la page, réessayez plus tard');
         }
@@ -335,7 +392,7 @@ export function registerPageRoutes(app: FastifyInstance, opts: PageRouteOptions)
       const quota = await app.services.quota.status(user.id);
       const body: TranslatePageResponse = {
         jobId: randomUUID(),
-        source: reservation.source,
+        source,
         bubbles,
         quota,
         memoryVersion: memVersion,

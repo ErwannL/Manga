@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
-import { PASSWORD, makeStore, register, testConfig, translate } from './helpers.js';
+import { PASSWORD, makeStore, postTranslate, register, testConfig } from './helpers.js';
 
 let app: FastifyInstance | undefined;
 afterEach(async () => {
@@ -47,7 +47,8 @@ describe('journaux de production', () => {
   it('une erreur 500 est journalisée sans fuite dans la réponse', async () => {
     const lines: string[] = [];
     app = await buildApp({
-      config: testConfig({ nodeEnv: 'production' }),
+      // Production exige une clé Anthropic : celle du serveur ici (le pipeline injecté n'appelle personne).
+      config: testConfig({ nodeEnv: 'production', anthropicApiKey: `sk-ant-api03-${'s'.repeat(40)}` }),
       store: makeStore(),
       pipelineFactory: () => ({
         processPage: () => Promise.reject(new Error('SECRET-INTERNAL-DETAIL')),
@@ -56,7 +57,7 @@ describe('journaux de production', () => {
       logStream: { write: (c) => void lines.push(c) },
     });
     const { cookie } = await register(app);
-    const res = await translate(app, cookie);
+    const res = await postTranslate(app, cookie);
     expect(res.statusCode).toBeGreaterThanOrEqual(500);
     expect(res.body).not.toContain('SECRET-INTERNAL-DETAIL');
     expect(res.body).not.toContain('node_modules');
