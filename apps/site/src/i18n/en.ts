@@ -224,7 +224,7 @@ export const en: Record<SiteKey, string> = {
     'To update: download the zip again, replace the contents of the {folder} folder, then click the circular arrow on the {brand} card in the extensions page.',
   'download.key.title': 'Get your Anthropic key',
   'download.key.lead':
-    '{brand} translates with Anthropic’s Claude AI, using your own key: Anthropic bills you directly for what you translate, and nothing else. Expect less than one cent per page.',
+    '{brand} translates with Anthropic’s Claude AI, using your own key: Anthropic bills you directly for what you translate, and nothing else. Expect around one cent per page.',
   'download.key.k1.title': 'Create an account on the Anthropic console',
   'download.key.k1.body':
     'Open the {console} and create an account. Note: this is not the same as a Claude Pro or Max subscription, which does not give you a key.',

@@ -90,7 +90,7 @@ export const en: Record<MessageKey, string> = {
   'popup.quota.unavailable': 'Quota unavailable: {error}',
   'popup.quota.ownKey': 'Translations use your Anthropic key: Anthropic bills you directly, nothing counts against a quota.',
   'popup.key.title': 'My Anthropic key',
-  'popup.key.help': 'The extension translates with your own Anthropic key: Anthropic bills you directly, less than one cent per page. The key stays in this browser; it is sent to the server only for each translation and is never stored there.',
+  'popup.key.help': 'The extension translates with your own Anthropic key: Anthropic bills you directly, around one cent per page. The key stays in this browser; it is sent to the server only for each translation and is never stored there.',
   'popup.key.placeholder': 'sk-ant-…',
   'popup.key.label': 'Key (starts with sk-ant-)',
   'popup.key.save': 'Save the key',

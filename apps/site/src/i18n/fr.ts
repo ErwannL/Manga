@@ -222,7 +222,7 @@ const frDict = {
     'Mettre à jour\u00a0: retéléchargez le zip, remplacez le contenu du dossier {folder}, puis cliquez sur la flèche circulaire de la carte {brand} dans la page des extensions.',
   'download.key.title': 'Obtenir votre clé Anthropic',
   'download.key.lead':
-    '{brand} traduit avec l’IA Claude d’Anthropic, en utilisant votre propre clé\u00a0: Anthropic vous facture directement ce que vous traduisez, et rien d’autre. Comptez moins d’un centime par page.',
+    '{brand} traduit avec l’IA Claude d’Anthropic, en utilisant votre propre clé\u00a0: Anthropic vous facture directement ce que vous traduisez, et rien d’autre. Comptez de l’ordre d’un centime par page.',
   'download.key.k1.title': 'Créez un compte sur la console Anthropic',
   'download.key.k1.body':
     'Ouvrez la {console} et créez un compte. Attention\u00a0: c’est un compte différent d’un abonnement Claude Pro ou Max, qui ne donne pas de clé.',

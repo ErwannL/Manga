@@ -92,7 +92,7 @@ export const fr = {
   'popup.quota.unavailable': 'Quota indisponible : {error}',
   'popup.quota.ownKey': 'Traductions faites avec votre clé Anthropic : Anthropic vous les facture directement, sans décompte de quota.',
   'popup.key.title': 'Ma clé Anthropic',
-  'popup.key.help': 'L’extension traduit avec votre propre clé Anthropic : Anthropic vous facture directement, moins d’un centime par page. La clé reste dans ce navigateur ; elle n’est envoyée au serveur que le temps de chaque traduction, sans y être enregistrée.',
+  'popup.key.help': 'L’extension traduit avec votre propre clé Anthropic : Anthropic vous facture directement, de l’ordre d’un centime par page. La clé reste dans ce navigateur ; elle n’est envoyée au serveur que le temps de chaque traduction, sans y être enregistrée.',
   'popup.key.placeholder': 'sk-ant-…',
   'popup.key.label': 'Clé (commence par sk-ant-)',
   'popup.key.save': 'Enregistrer la clé',
