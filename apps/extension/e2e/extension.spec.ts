@@ -52,6 +52,8 @@ let lastReadingMode: string | undefined;
 
 /** Pipeline déterministe : deux bulles aux positions connues (le pipeline factice de l'API varie avec l'image). */
 let pipelineCalls = 0;
+/** Clé Anthropic reçue par la fabrique du pipeline à la dernière traduction (en-tête X-Anthropic-Key de l'extension). */
+let lastAnthropicKey: string | undefined;
 /** Dernière page reçue par le pipeline : ce que l'API a réellement reçu de l'extension (dimensions, type, octets). */
 let lastPage: { width: number; height: number; mediaType: string; bytes: number } | undefined;
 const fixedPipeline: TranslationPipeline = {
@@ -123,7 +125,10 @@ test.beforeAll(async () => {
   api = await buildApp({
     config: loadConfig({ NODE_ENV: 'test', SESSION_SECRET: 'e'.repeat(40), AUTH_RATE_LIMIT_MAX: '1000' }),
     store: new MemoryStore(),
-    pipelineFactory: () => fixedPipeline,
+    pipelineFactory: (cfg) => {
+      lastAnthropicKey = cfg.anthropicApiKey;
+      return fixedPipeline;
+    },
   });
   await api.listen({ host: '127.0.0.1', port: 0 });
   apiUrl = `http://localhost:${(api.server.address() as AddressInfo).port}`;
@@ -1282,6 +1287,53 @@ test.describe.serial('extension MV3', () => {
     await expect(editor.locator('#progress-text')).toHaveText('2/2 bulles validées');
     await editor.close();
     await page.close();
+  });
+
+  test('« Ma clé Anthropic » : clé enregistrée dans la popup, envoyée avec la traduction, aucune page décomptée', async () => {
+    const KEY = `sk-ant-api03-${'e2e'.repeat(14)}`;
+    const popup = await openPopup();
+    await expect(popup.locator('#key-view')).toBeVisible();
+    await expect(popup.locator('#key-status')).toContainText('Aucune clé');
+    // Clé mal formée : refusée sans être enregistrée.
+    await popup.locator('#anthropic-key').fill('sk-proj-pas-une-cle');
+    await popup.locator('#key-form button').click();
+    await expect(popup.locator('#message')).toContainText('sk-ant-');
+    await popup.locator('#anthropic-key').fill(KEY);
+    await popup.locator('#key-form button').click();
+    await expect(popup.locator('#message')).toHaveText('Clé Anthropic enregistrée.');
+    await expect(popup.locator('#key-status')).toHaveText(`Clé enregistrée : sk-ant-…${KEY.slice(-4)}`);
+    await expect(popup.locator('#anthropic-key')).toHaveValue('');
+    await expect(popup.locator('#quota')).toContainText('votre clé Anthropic');
+    await popup.locator('summary').click();
+    await popup.locator('#clear-cache').click(); // page déjà traduite plus haut : on force un nouvel appel
+    await expect(popup.locator('#message')).toContainText('Cache local vidé');
+    await popup.close();
+
+    const usedBefore = await usedPages();
+    const page = await context.newPage();
+    await page.goto(pageUrl);
+    const srcUrl = await page.locator('#manga-page').evaluate((i) => (i as HTMLImageElement).currentSrc);
+    const tabId = await tabIdOf(pageUrl);
+    await sw.evaluate(
+      async ({ tabId: id, srcUrl: url }) => {
+        await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+        await chrome.tabs.sendMessage(id, { type: 'translate-image', srcUrl: url });
+      },
+      { tabId, srcUrl },
+    );
+    await expect(page.locator('[data-manga-overlay] .bubble')).toHaveCount(2);
+    expect(lastAnthropicKey).toBe(KEY);
+    expect(await usedPages()).toBe(usedBefore);
+    // La clé n'atteint jamais la page web ni le content script.
+    expect(await page.content()).not.toContain(KEY);
+    await page.close();
+
+    const again = await openPopup();
+    await again.locator('#remove-key').click();
+    await expect(again.locator('#message')).toHaveText('Clé Anthropic retirée de ce navigateur.');
+    await expect(again.locator('#key-status')).toContainText('Aucune clé');
+    expect(await sw.evaluate(async () => (await chrome.storage.local.get('anthropicKey'))['anthropicKey'])).toBeUndefined();
+    await again.close();
   });
 
   test('sans connexion, l’overlay affiche un message au lieu d’échouer silencieusement', async () => {

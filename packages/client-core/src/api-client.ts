@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  ANTHROPIC_KEY_HEADER,
   bubbleReviewSchema,
   historyEventSchema,
   memoryVersionResponseSchema,
@@ -77,6 +78,11 @@ export interface ApiClientOptions {
   baseUrl: string;
   /** Jeton Bearer ; absent avant la connexion. */
   token?: string | undefined;
+  /**
+   * Clé Anthropic de l'utilisateur : envoyée dans l'en-tête `X-Anthropic-Key`, uniquement avec `translate`
+   * (jamais avec les autres requêtes). L'API s'en sert pour cette requête sans la stocker.
+   */
+  anthropicKey?: string | undefined;
   fetch?: typeof fetch;
 }
 
@@ -96,16 +102,18 @@ export interface CharacterItem {
 export class ApiClient {
   private readonly baseUrl: string;
   private readonly token: string | undefined;
+  private readonly anthropicKey: string | undefined;
   private readonly fetchImpl: typeof fetch;
 
   constructor(opts: ApiClientOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
     this.token = opts.token;
+    this.anthropicKey = opts.anthropicKey?.trim() || undefined;
     this.fetchImpl = opts.fetch ?? ((input, init) => fetch(input, init));
   }
 
-  private async request<T>(method: string, path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+  private async request<T>(method: string, path: string, schema: z.ZodType<T>, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json', ...extraHeaders };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
     let res: Response;
@@ -151,7 +159,8 @@ export class ApiClient {
   }
 
   translate(req: TranslatePageRequest): Promise<TranslatePageResponse> {
-    return this.request('POST', '/pages/translate', translatePageResponseSchema, req);
+    const headers: Record<string, string> = this.anthropicKey ? { [ANTHROPIC_KEY_HEADER]: this.anthropicKey } : {};
+    return this.request('POST', '/pages/translate', translatePageResponseSchema, req, headers);
   }
 
   /** Séries accessibles (possédées ou partagées) avec le rôle de l'utilisateur. */

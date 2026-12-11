@@ -3,7 +3,9 @@ import {
   READING_MODES,
   groupTargetLanguages,
   isTargetLanguage,
+  isAnthropicKeyFormat,
   isUiLanguagePref,
+  maskAnthropicKey,
   targetLanguageInfo,
   targetLanguageOptionText,
 } from '@manga/shared';
@@ -11,7 +13,7 @@ import { ApiClient, ApiError, applyI18n, errorText, frTranslator, translatorFor 
 import type { AppTranslator } from '@manga/client-core';
 import { hostPermissionPattern, normalizeApiUrl } from '@manga/client-core';
 import type { SimpleReply } from '../messages.js';
-import { getEmail, getSettings, getToken, saveSettings, setSession } from '../settings.js';
+import { getAnthropicKey, getEmail, getSettings, getToken, saveSettings, setAnthropicKey, setSession } from '../settings.js';
 import { clearLocalReadingData, countCachedPages } from '../local-data.js';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -73,8 +75,26 @@ async function ensureHostAccess(apiUrl: string): Promise<boolean> {
   return chrome.permissions.request({ origins });
 }
 
-async function refreshQuota(apiUrl: string, token: string): Promise<void> {
+/**
+ * Bloc « Ma clé Anthropic » : état masqué (jamais la clé entière), bouton « Retirer » si une clé est enregistrée, lien
+ * vers le guide du site (même origine que l'API en production).
+ */
+function renderKey(key: string | undefined, apiUrl: string): void {
+  const status = $('key-status');
+  status.textContent = key ? tr.t('popup.key.current', { masked: maskAnthropicKey(key) }) : tr.t('popup.key.none');
+  status.className = key ? 'ok' : 'missing';
+  $('remove-key').hidden = key === undefined;
+  const guide = tr.locale === 'en' ? '/en/download/#anthropic-key' : '/telechargement/#anthropic-key';
+  $<HTMLAnchorElement>('key-howto').href = `${apiUrl}${guide}`;
+}
+
+async function refreshQuota(apiUrl: string, token: string, ownKey = false): Promise<void> {
   const quotaEl = $('quota');
+  // Avec sa propre clé, rien n'est décompté : le quota du compte ne concerne pas ces traductions.
+  if (ownKey) {
+    quotaEl.textContent = tr.t('popup.quota.ownKey');
+    return;
+  }
   try {
     const q = await new ApiClient({ baseUrl: apiUrl, token }).usage();
     quotaEl.textContent = tr.t('popup.quota.summary', { remaining: q.pagesRemaining, total: q.pagesPerPeriod, plan: q.plan, credits: q.credits });
@@ -112,7 +132,7 @@ function applyLanguage(pref: unknown): void {
 }
 
 async function render(): Promise<void> {
-  const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
+  const [settings, token, email, anthropicKey] = await Promise.all([getSettings(), getToken(), getEmail(), getAnthropicKey()]);
   applyLanguage(settings.uiLang);
   $<HTMLInputElement>('api-url').value = settings.apiUrl;
   $<HTMLSelectElement>('target-lang').value = settings.targetLang;
@@ -122,9 +142,11 @@ async function render(): Promise<void> {
   const loggedIn = token !== undefined;
   $('login-view').hidden = loggedIn;
   $('main-view').hidden = !loggedIn;
+  $('key-view').hidden = !loggedIn;
+  renderKey(anthropicKey, settings.apiUrl);
   if (loggedIn) {
     $('user-email').textContent = email ?? '';
-    await refreshQuota(settings.apiUrl, token);
+    await refreshQuota(settings.apiUrl, token, anthropicKey !== undefined);
     await syncLanguage(settings.apiUrl, token);
     await refreshSeries(settings.apiUrl, token, settings.seriesId);
   }
@@ -146,6 +168,27 @@ $<HTMLFormElement>('login-form').addEventListener('submit', (ev) => {
     } catch (e) {
       say(failText(e), true);
     }
+  })();
+});
+
+$<HTMLFormElement>('key-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  void (async () => {
+    const input = $<HTMLInputElement>('anthropic-key');
+    const value = input.value.trim();
+    if (!isAnthropicKeyFormat(value)) return say(tr.t('popup.key.invalid'), true);
+    await setAnthropicKey(value);
+    input.value = '';
+    await render();
+    say(tr.t('popup.key.saved'));
+  })();
+});
+
+$('remove-key').addEventListener('click', () => {
+  void (async () => {
+    await setAnthropicKey(undefined);
+    await render();
+    say(tr.t('popup.key.removed'));
   })();
 });
 
