@@ -64,10 +64,16 @@ jobs:
       - name: Essai sur une base vide, processeur émulé sans AVX (comme le Celeron de games)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static
+          # qemu-user-static n'existe plus à partir d'Ubuntu 26.04 : qemu-user y fournit les binaires statiques.
+          sudo apt-get install -y -qq qemu-user-static || sudo apt-get install -y -qq qemu-user
+          QEMU=$(command -v qemu-x86_64-static || command -v qemu-x86_64)
+          # L'émulation doit vraiment refuser l'AVX, sinon l'essai ne prouverait rien.
+          printf 'int main(void){__asm__ volatile("vxorps %%ymm0,%%ymm0,%%ymm0");return 0;}\n' > "$RUNNER_TEMP/avx.c"
+          gcc -O0 "$RUNNER_TEMP/avx.c" -o "$RUNNER_TEMP/avx"
+          if "$QEMU" -cpu Nehalem "$RUNNER_TEMP/avx" 2> /dev/null; then echo "qemu Nehalem accepte l'AVX : essai sans valeur"; exit 1; fi
           mkdir "$RUNNER_TEMP/extrait"
           git -C "$RUNNER_TEMP/api" archive HEAD | tar -x -C "$RUNNER_TEMP/extrait"
-          NODE_CMD="qemu-x86_64-static -cpu Nehalem $(command -v node)" \
+          NODE_CMD="$QEMU -cpu Nehalem $(command -v node)" \
             deploy/games/smoke-api.sh "$RUNNER_TEMP/extrait" postgres://postgres:postgres@127.0.0.1:5432/lumiraw_smoke
       - name: Publier sur la branche api-games
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
