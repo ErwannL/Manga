@@ -28,7 +28,7 @@ ne pas y travailler).
 
 ## Mise à jour
 
-`lumiraw-update.timer` lance `/usr/local/sbin/lumiraw-update` toutes les 5 minutes : si `site-games` a changé, clone,
+`lumiraw-update.timer` lance `/usr/local/sbin/lumiraw-update` toutes les 2 minutes : si `site-games` a changé, clone,
 bascule du lien, vérification, retour arrière si échec. Aucun npm ni build sur le serveur.
 
 ```sh

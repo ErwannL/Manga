@@ -1,9 +1,9 @@
 [Unit]
-Description=Lumiraw : vérifie la branche site-games toutes les 5 minutes
+Description=Lumiraw : vérifie la branche site-games toutes les 2 minutes
 
 [Timer]
 OnBootSec=8min
-OnUnitActiveSec=5min
+OnUnitActiveSec=2min
 RandomizedDelaySec=60
 
 [Install]
