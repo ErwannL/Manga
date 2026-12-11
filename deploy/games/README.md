@@ -39,8 +39,8 @@ ne pas y travailler).
 
 L'API suit le même principe : `.github/workflows/api-games.yml` construit les paquets utiles à chaque push sur `main`,
 les assemble avec leurs `node_modules` de production (`build-api-bundle.sh`, ~90 Mo), essaie le résultat sur une base
-Postgres vide **avec un processeur émulé sans AVX** (qemu, modèle Nehalem ; `smoke-api.sh` : migrations, inscription,
-connexion de l'extension, quota) puis le publie sur la branche **`api-games`** (réécrite à chaque build : ne pas y
+Postgres vide **avec un processeur émulé sans AVX** (qemu, modèle Nehalem, dans un conteneur Debian de base :
+`smoke-api-sans-avx.sh` puis `smoke-api.sh` : migrations, inscription, connexion de l'extension, quota) puis le publie sur la branche **`api-games`** (réécrite à chaque build : ne pas y
 travailler). Sur une pull request qui touche l'API, le même essai tourne sans publication.
 
 ## Fichiers sur le serveur
