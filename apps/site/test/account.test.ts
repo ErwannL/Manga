@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FetchLike } from '../src/lib/account';
-import { AccountClient, ApiError } from '../src/lib/account';
+import { AccountClient, ApiError, isServiceUnavailable } from '../src/lib/account';
 import { normalizeApiUrl } from '../src/lib/config';
 
 const user = { id: '00000000-0000-4000-8000-000000000000', email: 'a@b.fr', plan: 'free', credits: 0, createdAt: '2026-12-01' };
@@ -45,6 +45,29 @@ describe('AccountClient', () => {
   it('me renvoie null sans session', async () => {
     const { client } = setup(json(401, { error: 'UNAUTHENTICATED', message: 'x' }));
     await expect(client.me()).resolves.toBeNull();
+  });
+
+  it('sans API derrière l’URL (page 404 HTML d’un site statique, proxy sans backend) : SERVICE_UNAVAILABLE', async () => {
+    const html = (status: number): Response => new Response('<!doctype html><title>404</title>', { status, headers: { 'content-type': 'text/html' } });
+    for (const status of [404, 405, 502, 503, 504]) {
+      const { client } = setup(html(status));
+      const err = await client.me().catch((e: unknown) => e);
+      expect(isServiceUnavailable(err), String(status)).toBe(true);
+      expect(err).toMatchObject({ status, code: 'SERVICE_UNAVAILABLE' });
+    }
+    const reg = setup(html(404));
+    await expect(reg.client.register('a@b.fr', 'motdepasse12', true)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  });
+
+  it('une erreur JSON de l’API (même 404 ou 503) garde son code : ce n’est pas une API absente', async () => {
+    const notFound = setup(json(404, { error: 'NOT_FOUND', message: 'x' }));
+    await expect(notFound.client.usage()).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    const payments = setup(json(503, { error: 'PAYMENTS_DISABLED', message: 'x' }));
+    const err = await payments.client.billingStatus().catch((e: unknown) => e);
+    expect(isServiceUnavailable(err)).toBe(false);
+    // Un 500 non JSON reste une erreur générique (l'API existe mais a planté).
+    const crash = setup(new Response('boom', { status: 500 }));
+    await expect(crash.client.usage()).rejects.toMatchObject({ status: 500, code: 'ERROR' });
   });
 
   it('transforme une panne réseau en ApiError', async () => {

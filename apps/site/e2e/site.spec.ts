@@ -71,6 +71,27 @@ test('page de téléchargement : pas de boutique fantôme, zip expliqué', async
   await expect(page.getByText('Bientôt disponible')).toHaveCount(0);
   await expect(page.getByTestId('why-zip')).toContainText('Pourquoi pas de boutique');
   await expect(page.getByTestId('zip-link')).toHaveAttribute('href', /manga-extension\.zip$/);
+  await expect(page.getByTestId('zip-link')).toHaveText('Télécharger le zip');
+});
+
+// Site déployé seul (serveur games) : /me et /auth/* tombent sur la page 404 HTML du site, pas sur l'API.
+test('compte sans API derrière le site : message clair au lieu de « Erreur 404 », formulaires bloqués', async ({ page }) => {
+  let registerCalls = 0;
+  await page.route('**/auth/register', (route) => {
+    registerCalls++;
+    return route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>404</title>' });
+  });
+  await page.goto('/compte/');
+  await expect(page.locator('#status')).toHaveText(/Les comptes ne sont pas encore ouverts/);
+  await expect(page.locator('#status')).not.toContainText('404');
+  await expect(page.locator('#register-form button[type="submit"]')).toBeDisabled();
+  await expect(page.locator('#register-form input[type="email"]')).toBeDisabled();
+  await expect(page.locator('#login-form button[type="submit"]')).toBeDisabled();
+  expect(registerCalls).toBe(0);
+
+  await page.goto('/en/account/');
+  await expect(page.locator('#status')).toHaveText(/Accounts are not open yet/);
+  await expect(page.locator('#login-form button[type="submit"]')).toBeDisabled();
 });
 
 test('page compte : formulaires affichés sans session (API injoignable)', async ({ page }) => {

@@ -181,7 +181,7 @@ export const en: Record<SiteKey, string> = {
   'download.manual': 'Install the extension',
   'download.whyZip':
     'Why no store? The extension installs straight from this site, without the Chrome Web Store or Edge Add-ons: this is the only official channel, and it will stay that way for now. To update, download the zip again and replace the folder (your settings and account are kept).',
-  'download.zip': 'Load the zip',
+  'download.zip': 'Download the zip',
   'download.step1': 'Download the zip, then unzip it into a folder.',
   'download.step2': 'Open your browser’s extensions page ({examples}…).',
   'download.step3': 'Turn on [[developer mode]].',
@@ -270,6 +270,7 @@ export const en: Record<SiteKey, string> = {
   'account.status.signedOut': 'Logged out.',
   'account.error.generic': 'Something went wrong.',
   'account.error.network': 'Cannot reach the server. Please try again later.',
+  'account.error.unavailable': 'Accounts are not open yet: the server is not online yet. Please come back soon.',
   'account.error.terms': 'You must accept the terms of use to create an account.',
 
   'account.apiErr.VALIDATION_ERROR': 'Invalid input: please check the fields.',

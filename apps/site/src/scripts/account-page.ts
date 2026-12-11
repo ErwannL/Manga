@@ -1,4 +1,4 @@
-import { AccountClient, ApiError, isPaymentsDisabled } from '../lib/account';
+import { AccountClient, ApiError, isPaymentsDisabled, isServiceUnavailable } from '../lib/account';
 import { buildBillingView } from '../lib/billing';
 import { buildKeyRows, revokeConfirmMessage } from '../lib/api-keys';
 import type { Usage } from '../lib/account';
@@ -26,10 +26,16 @@ export function initAccountPage(client = new AccountClient(API_URL)): void {
     status.textContent = msg;
     status.className = `status ${kind}`.trim();
   };
+  /** Aucune API derrière le site (pas encore déployée) : on le dit clairement et on bloque les formulaires, au lieu d'un « Erreur 404 ». */
+  const closeAccounts = (): void => {
+    say(t.t('account.error.unavailable'), 'error');
+    for (const el of guest.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')) el.disabled = true;
+  };
   const fail = (err: unknown): void => {
     if (err instanceof ApiError) {
       // Les messages « réseau » et « CGU » sont produits côté client : on les traduit ; ceux de l'API sont traduits d'après leur code ; le message du serveur ne sert que pour un code inconnu.
       if (err.code === 'NETWORK') say(t.t('account.error.network'), 'error');
+      else if (isServiceUnavailable(err)) closeAccounts();
       else if (err.code === 'TERMS_REQUIRED') say(t.t('account.error.terms'), 'error');
       else if (isApiErrorCode(err.code)) say(t.t(`account.apiErr.${err.code}`), 'error');
       else say(err.message, 'error');
