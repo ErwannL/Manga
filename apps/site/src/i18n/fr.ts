@@ -179,7 +179,7 @@ const frDict = {
   'download.manual': 'Installer l’extension',
   'download.whyZip':
     'Pourquoi pas de boutique ? L’extension s’installe directement depuis ce site, sans passer par le Chrome Web Store ni Edge Add-ons : c’est le seul canal officiel, et il le restera pour l’instant. Pour mettre à jour, retéléchargez le zip et remplacez le dossier (vos réglages et votre compte sont conservés).',
-  'download.zip': 'Charger le zip',
+  'download.zip': 'Télécharger le zip',
   'download.step1': 'Téléchargez puis décompressez le zip dans un dossier.',
   'download.step2': 'Ouvrez la page des extensions de votre navigateur ({examples}…).',
   'download.step3': 'Activez le [[mode développeur]].',
@@ -268,6 +268,7 @@ const frDict = {
   'account.status.signedOut': 'Déconnecté.',
   'account.error.generic': 'Une erreur est survenue.',
   'account.error.network': 'Impossible de joindre le serveur. Réessayez plus tard.',
+  'account.error.unavailable': 'Les comptes ne sont pas encore ouverts : le serveur n’est pas encore en ligne. Revenez bientôt.',
   'account.error.terms': 'Vous devez accepter les CGU pour créer un compte.',
 
   'account.apiErr.VALIDATION_ERROR': 'Entrée invalide : vérifiez les champs saisis.',

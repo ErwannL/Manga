@@ -34,6 +34,15 @@ export interface Usage {
   totalCostMicroEur: number;
 }
 
+/**
+ * Statuts qui, avec un corps non JSON, signalent l'absence d'API derrière l'URL appelée : site statique qui répond
+ * par sa page 404 (ou 405 sur un POST), proxy dont le backend est arrêté (502-504). L'API, elle, répond toujours en JSON.
+ */
+const NO_API_STATUSES = new Set([404, 405, 501, 502, 503, 504]);
+
+/** Vrai si l'URL d'API ne mène à aucune API (voir `NO_API_STATUSES`) : les comptes ne sont pas ouverts. */
+export const isServiceUnavailable = (err: unknown): boolean => err instanceof ApiError && err.code === 'SERVICE_UNAVAILABLE';
+
 /** Client minimal de l'API Manga (cookie de session, `credentials: 'include'`). */
 export class AccountClient {
   constructor(
@@ -60,7 +69,11 @@ export class AccountClient {
         code = body.error ?? code;
         message = body.message ?? message;
       } catch {
-        /* corps non JSON */
+        // Corps non JSON : ce n'est pas l'API qui répond (hébergeur statique sans API, proxy sans backend).
+        if (NO_API_STATUSES.has(res.status)) {
+          code = 'SERVICE_UNAVAILABLE';
+          message = 'Les comptes ne sont pas encore ouverts.';
+        }
       }
       throw new ApiError(res.status, code, message);
     }

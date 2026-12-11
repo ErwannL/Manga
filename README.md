@@ -437,7 +437,7 @@ Variables de build (lues au `astro build`, publiques car embarquées dans le JS 
 |---|---|---|
 | `PUBLIC_API_URL` | vide (même origine) | URL de base de l'API (sans slash final) appelée par la page compte avec `credentials: 'include'` |
 | `PUBLIC_SITE_URL` | absente | URL publique du site, pour les URL canoniques |
-| `PUBLIC_EXTENSION_ZIP_URL` | `/downloads/manga-extension.zip` | lien du bouton « Charger le zip » |
+| `PUBLIC_EXTENSION_ZIP_URL` | `/downloads/manga-extension.zip` | lien du bouton « Télécharger le zip » |
 | `PUBLIC_CHROME_STORE_URL` / `PUBLIC_EDGE_STORE_URL` | absentes | liens des boutiques ; sans valeur, un bouton « Bientôt disponible » est affiché |
 
 Tarifs : les plans et packs sont lus dans `@manga/shared` ; tous les prix affichent « Prix à venir » (aucun prix n'est inventé). Les textes légaux sont des modèles marqués « À valider juridiquement », avec des placeholders `[Raison sociale]`, `[Adresse]`, `[SIRET]`, `[Hébergeur]`… à compléter avant publication.
