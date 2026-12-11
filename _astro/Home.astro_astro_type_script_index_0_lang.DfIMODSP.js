@@ -1,0 +1,1 @@
+var e=document.querySelector(`[data-demo]`);if(e&&`IntersectionObserver`in window&&!window.matchMedia(`(prefers-reduced-motion: reduce)`).matches){e.classList.add(`js-ready`);let t=new IntersectionObserver(n=>{n.some(e=>e.isIntersecting)&&(e.classList.add(`in`),t.disconnect())},{threshold:.3});t.observe(e)}
