@@ -5,6 +5,7 @@ export * from './pipeline.js';
 export * from './glossary-snap.js';
 export * from './factory.js';
 export * from './models.js';
+export * from './provider-errors.js';
 export * from './adapters/fake.js';
 export * from './adapters/noop.js';
 export * from './adapters/anthropic-common.js';

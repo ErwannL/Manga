@@ -175,19 +175,72 @@ export const en: Record<SiteKey, string> = {
   'download.desc': 'Install the Manifest V3 extension for Chrome, Brave, Edge and Opera: store links (coming soon) or load the zip in developer mode.',
   'download.kicker': 'Download',
   'download.lead':
-    'Works with Chrome, Brave, Edge and Opera (Manifest V3). It contains no secrets: keys, quotas and billing all stay on our side.',
+    'Works with Chrome, Brave, Edge and Opera (Manifest V3). Translations use your own Anthropic key: you only pay for what you translate, directly to Anthropic.',
   'download.stores': 'Extension stores',
   'download.install': 'Install',
-  'download.manual': 'Install the extension',
+  'download.manual': 'Install the extension in 5 minutes',
+  'download.manualLead':
+    'No technical knowledge needed: follow the steps in order. The screenshots show Chrome; Brave, Edge and Opera look very much alike.',
   'download.whyZip':
     'Why no store? The extension installs straight from this site, without the Chrome Web Store or Edge Add-ons: this is the only official channel, and it will stay that way for now. To update, download the zip again and replace the folder (your settings and account are kept).',
   'download.zip': 'Download the zip',
-  'download.step1': 'Download the zip, then unzip it into a folder.',
-  'download.step2': 'Open your browser’s extensions page ({examples}…).',
-  'download.step3': 'Turn on [[developer mode]].',
-  'download.step4': 'Click [[Load unpacked]] and pick the unzipped folder.',
-  'download.step5': 'Sign in with your {link} from the extension window.',
-  'download.step5Link': 'account',
+  'download.zoom': 'Tap the screenshot to enlarge it.',
+  'download.s1.title': 'Download the file',
+  'download.s1.body': 'Click the button: the file {file} lands in your [[Downloads]] folder.',
+  'download.s2.title': 'Unzip it',
+  'download.s2.windows': '[[Windows]]: right-click the file, choose [[Extract All…]], then click [[Extract]].',
+  'download.s2.mac': '[[Mac]]: double-click the file.',
+  'download.s2.keep':
+    'You get a folder named {folder}. Put it somewhere like [[Documents]] and do not delete it: the browser uses it for as long as the extension is installed.',
+  'download.s3.title': 'Open the extensions page',
+  'download.s3.body':
+    'Copy your browser’s address, paste it into the address bar (where you usually type a website name), then press [[Enter]]. Websites are not allowed to open this page themselves, hence the copy and paste.',
+  'download.s3.menu': 'Another way: the {dots} menu at the top right of the browser, then [[Extensions]], then [[Manage Extensions]].',
+  'download.copy': 'Copy',
+  'download.copyLabel': 'Copy the address {address}',
+  'download.copied': 'Address copied: paste it into the address bar.',
+  'download.copyFailed': 'Could not copy: select the address and copy it by hand.',
+  'download.s4.title': 'Turn on “Developer mode”',
+  'download.s4.body':
+    'Click the [[Developer mode]] switch at the top right of the page (on Edge, it sits in the left column). This mode only lets you install an extension that does not come from a store: nothing else changes in your browser.',
+  'download.s4.alt': 'Chrome extensions page: the “Developer mode” switch, top right, is circled in red.',
+  'download.s5.title': 'Click “Load unpacked”',
+  'download.s5.body':
+    'The [[Load unpacked]] button appears at the top left. A window opens: pick the {folder} folder (the one that contains the {manifest} file), then click [[Select Folder]].',
+  'download.s5.alt': 'The “Load unpacked” button, shown at the top left once developer mode is on, is circled in red.',
+  'download.s5.error':
+    'The browser mentions a missing manifest file? You picked the wrong folder: open the folders until you see the {manifest} file, then try again.',
+  'download.s6.title': 'Check and pin the extension',
+  'download.s6.body':
+    'The [[{brand} - page translation]] card appears with its blue switch: the extension is on. To keep its icon at hand, click the puzzle piece to the right of the address bar, then the pin next to {brand}.',
+  'download.s6.alt': 'The installed extension card, with its on/off switch, is circled in red.',
+  'download.s7.title': 'Sign in and add your Anthropic key',
+  'download.s7.body':
+    'Click the {brand} icon and sign in with your {account} (create it on this site first). Then paste your key into [[My Anthropic key]] and click [[Save the key]]. No key yet? {keyGuide}.',
+  'download.s7.account': 'account',
+  'download.s7.keyGuide': 'Here is how to get one',
+  'download.s7.alt': 'The extension window, with the “My Anthropic key” field circled in red.',
+  'download.update':
+    'To update: download the zip again, replace the contents of the {folder} folder, then click the circular arrow on the {brand} card in the extensions page.',
+  'download.key.title': 'Get your Anthropic key',
+  'download.key.lead':
+    '{brand} translates with Anthropic’s Claude AI, using your own key: Anthropic bills you directly for what you translate, and nothing else. Expect around one cent per page.',
+  'download.key.k1.title': 'Create an account on the Anthropic console',
+  'download.key.k1.body':
+    'Open the {console} and create an account. Note: this is not the same as a Claude Pro or Max subscription, which does not give you a key.',
+  'download.key.k1.link': 'Anthropic console',
+  'download.key.k2.title': 'Add a little credit',
+  'download.key.k2.body':
+    'In {billing}, click [[Buy credits]] and buy a small amount, for example $5. This credit is prepaid: you will never spend more than you bought, as long as automatic top-up ([[auto-reload]]) stays off.',
+  'download.key.k2.link': 'Settings › Billing',
+  'download.key.k3.title': 'Create the key',
+  'download.key.k3.body':
+    'In {keys}, click [[Create key]], name it for example “{brand}”, then copy it right away: it is shown only once. It starts with {prefix}.',
+  'download.key.k3.link': 'Settings › API keys',
+  'download.key.k4.title': 'Paste it into the extension',
+  'download.key.k4.body': '{brand} icon, then [[My Anthropic key]]: paste the key and click [[Save the key]]. You are all set.',
+  'download.key.privacy':
+    'Your key stays in your browser. It goes through the {brand} server only for each translation, and is never stored or logged there. Keep it to yourself: if you think it leaked, delete it in the Anthropic console and create a new one.',
 
   // --- Account (page and script) -----------------------------------------------------------------------
   'account.title': 'My account',
@@ -307,4 +360,9 @@ export const en: Record<SiteKey, string> = {
   'account.apiErr.PIPELINE_FAILED': 'The translation service is temporarily unavailable, please try again later.',
   'account.apiErr.PIPELINE_TIMEOUT': 'The translation service took too long to respond, please try again later.',
   'account.apiErr.PIPELINE_BAD_OUTPUT': 'The translation service returned an unreadable answer for this part of the page. Nothing more was attempted; try again later.',
+  'account.apiErr.ANTHROPIC_KEY_REQUIRED': 'Add your Anthropic key in the extension to translate.',
+  'account.apiErr.INVALID_ANTHROPIC_KEY': 'Your Anthropic key does not look right: it starts with “sk-ant-”.',
+  'account.apiErr.ANTHROPIC_KEY_REJECTED': 'Anthropic rejects your key: check it or create a new one in the Anthropic console.',
+  'account.apiErr.ANTHROPIC_BILLING': 'Anthropic refused the translation: your Anthropic account may be out of credit or past its spend limit.',
+  'account.apiErr.ANTHROPIC_RATE_LIMITED': 'Your Anthropic account is getting too many requests: wait a minute, then try again.',
 };

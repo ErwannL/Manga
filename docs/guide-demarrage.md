@@ -19,6 +19,9 @@ boutons de la page « Télécharger » affichent « Bientôt disponible ».
 3. Activez le **mode développeur**, puis « Charger l'extension non empaquetée » et choisissez le dossier décompressé.
 4. Épinglez l'icône de l'extension pour ouvrir la popup facilement.
 
+La page « Télécharger » du site détaille ces étapes une par une, avec des captures de `chrome://extensions` et des boutons pour
+copier les adresses. Les captures se régénèrent avec `node apps/site/scripts/install-screenshots.mjs` (extension construite).
+
 Seul Chromium est testé automatiquement ; Brave, Edge et Opera n'ont pas été vérifiés à la main.
 
 **Langue de l'interface.** Popup → *Paramètres* → « Langue de l'interface » : Automatique (langue du navigateur), Français ou
@@ -33,6 +36,11 @@ sélecteur ; le site reste en français pour l'instant.
    restantes, plan et crédits.
 3. Hors développement local, l'URL de l'API se règle dans *Paramètres* (`https` obligatoire, sauf `localhost`) ; le navigateur
    demande l'autorisation d'accéder à cet hôte.
+4. Collez votre **clé Anthropic** (`sk-ant-…`, créée sur https://platform.claude.com/settings/keys) dans « Ma clé Anthropic ».
+   Elle reste dans le navigateur (`chrome.storage.local`) et part avec chaque traduction dans l'en-tête `X-Anthropic-Key` ; le
+   serveur s'en sert le temps de l'appel, sans l'enregistrer ni la journaliser. Les pages traduites avec votre clé ne comptent
+   pas dans le quota : Anthropic vous les facture directement. En production, sans clé de l'utilisateur ni clé serveur, la
+   traduction est refusée (400 `ANTHROPIC_KEY_REQUIRED`).
 
 Le plan gratuit donne 10 pages par mois ; les plans mensuel et annuel 300 pages par mois ; des packs de crédits (50, 200 ou
 1 000 pages) s'ajoutent au quota. Le paiement n'est pas encore ouvert : les boutons sont désactivés et indiquent « Prix à venir ».

@@ -2,7 +2,7 @@ import { bubbleSchema } from '@manga/shared';
 import { z } from 'zod';
 import { ApiClient, ApiError, errorText } from '@manga/client-core';
 import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateMessage, TranslateReply } from './messages.js';
-import { getEmail, getSettings, getToken, getTranslator } from './settings.js';
+import { getAnthropicKey, getEmail, getSettings, getToken, getTranslator } from './settings.js';
 import { translateWithCache } from './cached-translate.js';
 import { MEMORY_VERSION_TTL_MS, MemoryVersionTracker, chromeMemoryVersionStorage } from './memory-version.js';
 import { TranslationCache } from './translation-cache.js';
@@ -50,12 +50,13 @@ const memoryVersions = new MemoryVersionTracker({
 });
 
 async function translate(msg: TranslateMessage): Promise<TranslateReply> {
-  const [settings, token, email] = await Promise.all([getSettings(), getToken(), getEmail()]);
+  const [settings, token, email, anthropicKey] = await Promise.all([getSettings(), getToken(), getEmail(), getAnthropicKey()]);
   const tr = await getTranslator();
   if (!token) return { ok: false, code: 'NOT_LOGGED_IN', message: tr.t('bg.notLoggedIn') };
   try {
     const out = await translateWithCache({
-      client: new ApiClient({ baseUrl: settings.apiUrl, token }),
+      // La clé Anthropic de l'utilisateur ne part qu'avec la traduction (ApiClient.translate).
+      client: new ApiClient({ baseUrl: settings.apiUrl, token, anthropicKey }),
       cache,
       versions: memoryVersions,
       image: msg.image,

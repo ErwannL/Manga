@@ -74,6 +74,47 @@ test('page de téléchargement : pas de boutique fantôme, zip expliqué', async
   await expect(page.getByTestId('zip-link')).toHaveText('Télécharger le zip');
 });
 
+test('téléchargement : tutoriel pas à pas avec captures, adresses à copier et guide de la clé Anthropic', async ({ page, context, browserName }) => {
+  await page.goto('/telechargement/');
+  const steps = page.locator('[data-testid="install-steps"] > li');
+  await expect(steps).toHaveCount(7);
+  await expect(steps.nth(1)).toContainText('Extraire tout');
+  await expect(steps.nth(3)).toContainText('Mode développeur');
+  // Captures réelles de chrome://extensions et de la popup : chargées, décrites, sans saut de mise en page.
+  const shots = page.locator('[data-testid="install-steps"] figure.shot img');
+  await expect(shots).toHaveCount(4);
+  for (const img of await shots.all()) {
+    await img.scrollIntoViewIfNeeded();
+    await expect(img).toHaveAttribute('src', /^\/img\/installation\/fr\/.+\.png$/);
+    expect((await img.getAttribute('alt'))?.length ?? 0).toBeGreaterThan(20);
+    expect(Number(await img.getAttribute('width'))).toBeGreaterThan(0);
+    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  }
+  // Un site ne peut pas ouvrir chrome://extensions : bouton « Copier » pour chaque navigateur.
+  const rows = page.locator('.copy-row');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.locator('code')).toHaveText(['chrome://extensions', 'edge://extensions', 'brave://extensions', 'opera://extensions']);
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByRole('button', { name: 'Copier l’adresse chrome://extensions' }).click();
+    await expect(page.locator('[data-copy-status]')).toHaveText('Adresse copiée : collez-la dans la barre d’adresse.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('chrome://extensions');
+  }
+  // Guide de la clé : ancre utilisée par l'extension, liens vers la console Anthropic dans un nouvel onglet.
+  await page.getByRole('link', { name: 'Voici comment l’obtenir' }).click();
+  await expect(page).toHaveURL(/#anthropic-key$/);
+  await expect(page.getByRole('heading', { name: 'Obtenir votre clé Anthropic' })).toBeVisible();
+  await expect(page.locator('[data-testid="key-steps"] > li')).toHaveCount(4);
+  const console = page.getByRole('link', { name: 'console Anthropic' });
+  await expect(console).toHaveAttribute('href', 'https://platform.claude.com/');
+  await expect(console).toHaveAttribute('target', '_blank');
+  await expect(page.getByTestId('key-privacy')).toContainText('ni journalisée');
+
+  await page.goto('/en/download/');
+  await expect(page.locator('[data-testid="install-steps"] figure.shot img').first()).toHaveAttribute('src', /^\/img\/installation\/en\//);
+  await expect(page.getByRole('heading', { name: 'Get your Anthropic key' })).toBeVisible();
+});
+
 // Site déployé seul (serveur games) : /me et /auth/* tombent sur la page 404 HTML du site, pas sur l'API.
 test('compte sans API derrière le site : message clair au lieu de « Erreur 404 », formulaires bloqués', async ({ page }) => {
   let registerCalls = 0;

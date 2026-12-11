@@ -170,22 +170,75 @@ const frDict = {
 
   // --- Téléchargement ----------------------------------------------------------------------------------
   'download.title': 'Télécharger l’extension',
-  'download.desc': 'Installez l’extension Manifest V3 pour Chrome, Brave, Edge et Opera : liens des boutiques (bientôt) ou chargement du zip en mode développeur.',
+  'download.desc': 'Installez l’extension Manifest V3 pour Chrome, Brave, Edge et Opera\u00a0: liens des boutiques (bientôt) ou chargement du zip en mode développeur.',
   'download.kicker': 'Téléchargement',
   'download.lead':
-    'Compatible Chrome, Brave, Edge et Opera (Manifest V3). Elle ne contient aucun secret : les clés, les quotas et la facturation restent de notre côté.',
+    'Compatible Chrome, Brave, Edge et Opera (Manifest V3). Les traductions utilisent votre propre clé Anthropic\u00a0: vous ne payez que ce que vous traduisez, directement à Anthropic.',
   'download.stores': 'Boutiques d’extensions',
   'download.install': 'Installer',
-  'download.manual': 'Installer l’extension',
+  'download.manual': 'Installer l’extension en 5 minutes',
+  'download.manualLead':
+    'Aucune connaissance technique n’est nécessaire\u00a0: suivez les étapes dans l’ordre. Les captures montrent Chrome\u00a0; Brave, Edge et Opera se ressemblent beaucoup.',
   'download.whyZip':
-    'Pourquoi pas de boutique ? L’extension s’installe directement depuis ce site, sans passer par le Chrome Web Store ni Edge Add-ons : c’est le seul canal officiel, et il le restera pour l’instant. Pour mettre à jour, retéléchargez le zip et remplacez le dossier (vos réglages et votre compte sont conservés).',
+    'Pourquoi pas de boutique\u00a0? L’extension s’installe directement depuis ce site, sans passer par le Chrome Web Store ni Edge Add-ons\u00a0: c’est le seul canal officiel, et il le restera pour l’instant. Pour mettre à jour, retéléchargez le zip et remplacez le dossier (vos réglages et votre compte sont conservés).',
   'download.zip': 'Télécharger le zip',
-  'download.step1': 'Téléchargez puis décompressez le zip dans un dossier.',
-  'download.step2': 'Ouvrez la page des extensions de votre navigateur ({examples}…).',
-  'download.step3': 'Activez le [[mode développeur]].',
-  'download.step4': 'Cliquez sur [[Charger l’extension non empaquetée]] et choisissez le dossier décompressé.',
-  'download.step5': 'Connectez-vous avec votre {link} depuis la fenêtre de l’extension.',
-  'download.step5Link': 'compte',
+  'download.zoom': 'Touchez la capture pour l’agrandir.',
+  'download.s1.title': 'Téléchargez le fichier',
+  'download.s1.body': 'Cliquez sur le bouton\u00a0: le fichier {file} arrive dans votre dossier [[Téléchargements]].',
+  'download.s2.title': 'Décompressez-le',
+  'download.s2.windows': '[[Windows]]\u00a0: faites un clic droit sur le fichier, choisissez [[Extraire tout…]], puis cliquez sur [[Extraire]].',
+  'download.s2.mac': '[[Mac]]\u00a0: double-cliquez sur le fichier.',
+  'download.s2.keep':
+    'Vous obtenez un dossier {folder}. Rangez-le par exemple dans [[Documents]] et ne le supprimez pas\u00a0: le navigateur s’en sert tant que l’extension est installée.',
+  'download.s3.title': 'Ouvrez la page des extensions',
+  'download.s3.body':
+    'Copiez l’adresse de votre navigateur, collez-la dans la barre d’adresse (là où vous tapez d’habitude le nom d’un site), puis appuyez sur [[Entrée]]. Un site n’a pas le droit d’ouvrir cette page lui-même, d’où le copier-coller.',
+  'download.s3.menu': 'Autre chemin\u00a0: le menu {dots} en haut à droite du navigateur, puis [[Extensions]], puis [[Gérer les extensions]].',
+  'download.copy': 'Copier',
+  'download.copyLabel': 'Copier l’adresse {address}',
+  'download.copied': 'Adresse copiée\u00a0: collez-la dans la barre d’adresse.',
+  'download.copyFailed': 'Copie impossible\u00a0: sélectionnez l’adresse et copiez-la à la main.',
+  'download.s4.title': 'Activez le «\u00a0Mode développeur\u00a0»',
+  'download.s4.body':
+    'Cliquez sur l’interrupteur [[Mode développeur]], en haut à droite de la page (sur Edge, il est dans la colonne de gauche). Ce mode sert seulement à installer une extension qui ne vient pas d’une boutique\u00a0: il ne change rien d’autre dans votre navigateur.',
+  'download.s4.alt': 'Page des extensions de Chrome\u00a0: l’interrupteur «\u00a0Mode développeur\u00a0», en haut à droite, est entouré en rouge.',
+  'download.s5.title': 'Cliquez sur «\u00a0Charger l’extension non empaquetée\u00a0»',
+  'download.s5.body':
+    'Le bouton [[Charger l’extension non empaquetée]] apparaît en haut à gauche. Une fenêtre s’ouvre\u00a0: choisissez le dossier {folder} (celui qui contient le fichier {manifest}), puis cliquez sur [[Sélectionner le dossier]].',
+  'download.s5.alt': 'Le bouton «\u00a0Charger l’extension non empaquetée\u00a0», apparu en haut à gauche après l’activation du mode développeur, est entouré en rouge.',
+  'download.s5.error':
+    'Le navigateur parle d’un fichier manifeste manquant\u00a0? Vous avez choisi le mauvais dossier\u00a0: ouvrez les dossiers jusqu’à voir le fichier {manifest}, puis réessayez.',
+  'download.s6.title': 'Vérifiez et épinglez l’extension',
+  'download.s6.body':
+    'La carte [[{brand} - traduction de pages]] apparaît, avec son interrupteur bleu\u00a0: l’extension est activée. Pour garder son icône à portée de main, cliquez sur la pièce de puzzle à droite de la barre d’adresse, puis sur la punaise à côté de {brand}.',
+  'download.s6.alt': 'La carte de l’extension installée, avec son interrupteur d’activation, est entourée en rouge.',
+  'download.s7.title': 'Connectez-vous et ajoutez votre clé Anthropic',
+  'download.s7.body':
+    'Cliquez sur l’icône de {brand} et connectez-vous avec votre {account} (créez-le d’abord sur ce site). Collez ensuite votre clé dans [[Ma clé Anthropic]] et cliquez sur [[Enregistrer la clé]]. Pas encore de clé\u00a0? {keyGuide}.',
+  'download.s7.account': 'compte',
+  'download.s7.keyGuide': 'Voici comment l’obtenir',
+  'download.s7.alt': 'La fenêtre de l’extension, avec le champ «\u00a0Ma clé Anthropic\u00a0» entouré en rouge.',
+  'download.update':
+    'Mettre à jour\u00a0: retéléchargez le zip, remplacez le contenu du dossier {folder}, puis cliquez sur la flèche circulaire de la carte {brand} dans la page des extensions.',
+  'download.key.title': 'Obtenir votre clé Anthropic',
+  'download.key.lead':
+    '{brand} traduit avec l’IA Claude d’Anthropic, en utilisant votre propre clé\u00a0: Anthropic vous facture directement ce que vous traduisez, et rien d’autre. Comptez de l’ordre d’un centime par page.',
+  'download.key.k1.title': 'Créez un compte sur la console Anthropic',
+  'download.key.k1.body':
+    'Ouvrez la {console} et créez un compte. Attention\u00a0: c’est un compte différent d’un abonnement Claude Pro ou Max, qui ne donne pas de clé.',
+  'download.key.k1.link': 'console Anthropic',
+  'download.key.k2.title': 'Ajoutez un peu de crédit',
+  'download.key.k2.body':
+    'Dans {billing}, cliquez sur [[Buy credits]] et achetez un petit montant, par exemple 5\u00a0$. Ce crédit est prépayé\u00a0: vous ne dépenserez jamais plus que ce que vous avez acheté, tant que la recharge automatique ([[auto-reload]]) reste désactivée.',
+  'download.key.k2.link': 'Settings › Billing',
+  'download.key.k3.title': 'Créez la clé',
+  'download.key.k3.body':
+    'Dans {keys}, cliquez sur [[Create key]], nommez-la par exemple «\u00a0{brand}\u00a0», puis copiez-la tout de suite\u00a0: elle n’est affichée qu’une fois. Elle commence par {prefix}.',
+  'download.key.k3.link': 'Settings › API keys',
+  'download.key.k4.title': 'Collez-la dans l’extension',
+  'download.key.k4.body': 'Icône de {brand}, puis [[Ma clé Anthropic]]\u00a0: collez la clé et cliquez sur [[Enregistrer la clé]]. C’est prêt.',
+  'download.key.privacy':
+    'Votre clé reste dans votre navigateur. Elle passe par le serveur de {brand} le temps de chaque traduction, sans y être enregistrée ni journalisée. Gardez-la pour vous\u00a0: si vous pensez qu’elle a fuité, supprimez-la dans la console Anthropic et créez-en une autre.',
 
   // --- Compte (page et script) -------------------------------------------------------------------------
   'account.title': 'Mon compte',
@@ -305,6 +358,11 @@ const frDict = {
   'account.apiErr.PIPELINE_FAILED': 'Le service de traduction est momentanément indisponible, réessayez plus tard.',
   'account.apiErr.PIPELINE_TIMEOUT': 'Le service de traduction a mis trop de temps à répondre, réessayez plus tard.',
   'account.apiErr.PIPELINE_BAD_OUTPUT': 'Le service de traduction a renvoyé une réponse illisible pour cette partie de la page. Rien de plus n\'a été tenté, réessayez plus tard.',
+  'account.apiErr.ANTHROPIC_KEY_REQUIRED': 'Ajoutez votre clé Anthropic dans l’extension pour pouvoir traduire.',
+  'account.apiErr.INVALID_ANTHROPIC_KEY': 'Votre clé Anthropic n’a pas la bonne forme : elle commence par « sk-ant- ».',
+  'account.apiErr.ANTHROPIC_KEY_REJECTED': 'Anthropic refuse votre clé : vérifiez-la ou créez-en une nouvelle dans la console Anthropic.',
+  'account.apiErr.ANTHROPIC_BILLING': 'Anthropic refuse la traduction : le crédit de votre compte Anthropic est peut-être épuisé ou sa limite de dépenses atteinte.',
+  'account.apiErr.ANTHROPIC_RATE_LIMITED': 'Votre compte Anthropic reçoit trop de demandes : patientez une minute, puis réessayez.',
 } as const;
 
 export type SiteKey = keyof typeof frDict;

@@ -66,11 +66,15 @@ describe('build du site (nom commercial et mentions légales)', () => {
     });
 
     it('aucune URL externe : liens, images, scripts (les liens légaux restent internes, en français)', () => {
+      // Seule exception : les liens (jamais images ni scripts) vers la console Anthropic du guide « obtenir sa clé ».
+      const allowedLink = /^href="https:\/\/platform\.claude\.com\/[^"]*"$/;
       for (const f of [...EN_PAGES, 'en/404/index.html']) {
         const html = readFileSync(join(out, f), 'utf8');
-        const external = [...html.matchAll(/(?:href|src|action)="(https?:)?\/\/[^"]*"/g)].map((m) => m[0]);
+        const external = [...html.matchAll(/(?:href|src|action)="(https?:)?\/\/[^"]*"/g)].map((m) => m[0]).filter((m) => !allowedLink.test(m));
         expect(external, f).toEqual([]);
-        for (const m of html.matchAll(/(?:href|src)="(https?:\/\/[^"]+)"/g)) expect(m[1], f).toMatch(/^http:\/\/www\.w3\.org\//);
+        for (const m of html.matchAll(/(?:href|src)="(https?:\/\/[^"]+)"/g)) {
+          if (!allowedLink.test(m[0])) expect(m[1], f).toMatch(/^http:\/\/www\.w3\.org\//);
+        }
       }
     });
 

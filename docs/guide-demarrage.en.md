@@ -18,6 +18,9 @@ Download page read "Coming soon" (« Bientôt disponible »).
 3. Turn on **developer mode**, click "Load unpacked" and pick the unzipped folder.
 4. Pin the extension icon so the popup is easy to open.
 
+The site's Download page walks through these steps one by one, with screenshots of `chrome://extensions` and buttons that copy
+the addresses. The screenshots are regenerated with `node apps/site/scripts/install-screenshots.mjs` (extension built first).
+
 Only Chromium is tested automatically; Brave, Edge and Opera have not been checked by hand.
 
 **Interface language.** Popup → *Settings* → "Interface language" (« Langue de l'interface »): Automatic (browser language),
@@ -31,6 +34,11 @@ has the same selector; the website stays in French for now.
 2. In the extension popup, sign in with the same email and password. The popup shows your **quota**: pages left, plan and credits.
 3. Outside local development, the API URL is set under *Settings* (`https` required, except `localhost`); the browser asks for
    permission to reach that host.
+4. Paste your **Anthropic key** (`sk-ant-…`, created at https://platform.claude.com/settings/keys) under "My Anthropic key". It
+   stays in the browser (`chrome.storage.local`) and travels with each translation in the `X-Anthropic-Key` header; the server
+   uses it for that call only, without storing or logging it. Pages translated with your own key do not count against the
+   quota: Anthropic bills you directly. In production, with neither a user key nor a server key, translation is refused (400
+   `ANTHROPIC_KEY_REQUIRED`).
 
 The free plan gives 10 pages a month; the monthly and annual plans 300 pages a month; credit packs (50, 200 or 1,000 pages) add
 to the quota. Payment is not open yet: the buttons are disabled and say "Price to come". There is no lifetime purchase that

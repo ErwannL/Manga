@@ -59,6 +59,27 @@ describe('ApiClient', () => {
     expect(JSON.parse(init.body as string)).toMatchObject({ targetLang: 'fr', image: { mimeType: 'image/png' } });
   });
 
+  it('clé Anthropic de l’utilisateur : en-tête X-Anthropic-Key sur translate uniquement, jamais sur les autres requêtes', async () => {
+    const key = `sk-ant-api03-${'k'.repeat(40)}`;
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/me/usage')
+          ? json(200, { quota, totalCostMicroEur: 0, costLogs: [] })
+          : json(200, { jobId: 'j1', source: 'own-key', quota, memoryVersion: 'no-series-memory:v2', bubbles: [] }),
+      ),
+    );
+    const client = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', anthropicKey: ` ${key} `, fetch: fetchMock });
+    expect((await client.translate({ image: { mimeType: 'image/png', data: 'AAAA' }, targetLang: 'fr' })).source).toBe('own-key');
+    await client.usage();
+    const headersOf = (i: number): Record<string, string> => (fetchMock.mock.calls[i]?.[1] as RequestInit).headers as Record<string, string>;
+    expect(headersOf(0)['X-Anthropic-Key']).toBe(key);
+    expect(headersOf(1)['X-Anthropic-Key']).toBeUndefined();
+    // Sans clé : aucun en-tête.
+    const plain = vi.fn().mockResolvedValue(json(200, { jobId: 'j2', source: 'plan', quota, memoryVersion: 'no-series-memory:v2', bubbles: [] }));
+    await new ApiClient({ baseUrl: 'http://x.test', token: 'abc', anthropicKey: '  ', fetch: plain }).translate({ image: { mimeType: 'image/png', data: 'AAAA' }, targetLang: 'fr' });
+    expect(((plain.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>)['X-Anthropic-Key']).toBeUndefined();
+  });
+
   it('preferences / setTargetLanguage : GET puis PATCH /me/preferences, réponse validée contre la liste fermée', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(json(200, { targetLanguage: 'ko' })).mockResolvedValueOnce(json(200, { targetLanguage: 'pt-BR' }));
     const client = new ApiClient({ baseUrl: 'http://x.test', token: 'abc', fetch: fetchMock });

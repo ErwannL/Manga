@@ -1,4 +1,4 @@
-import { DEFAULT_TARGET_LANGUAGE, isTargetLanguage, isUiLanguagePref, READING_MODES } from '@manga/shared';
+import { DEFAULT_TARGET_LANGUAGE, isAnthropicKeyFormat, isTargetLanguage, isUiLanguagePref, READING_MODES } from '@manga/shared';
 import type { ReadingMode, TargetLanguageCode, UiLanguagePref } from '@manga/shared';
 import { DEFAULT_API_URL, normalizeApiUrl, translatorFor } from '@manga/client-core';
 import type { AppTranslator } from '@manga/client-core';
@@ -75,6 +75,28 @@ export async function getEmail(): Promise<string | undefined> {
 export async function setSession(session: { token: string; email: string } | undefined): Promise<void> {
   if (session === undefined) await chrome.storage.session.remove(['token', 'email']);
   else await chrome.storage.session.set(session);
+}
+
+/**
+ * Clé Anthropic de l'utilisateur (« apportez votre clé ») : chrome.storage.local, pour survivre au redémarrage du
+ * navigateur. Lue par le service worker (traductions) et la popup (état masqué) ; jamais transmise au content script
+ * ni à une page web. Envoyée à l'API uniquement avec `POST /pages/translate` (en-tête `X-Anthropic-Key`).
+ */
+export async function getAnthropicKey(): Promise<string | undefined> {
+  const raw = (await chrome.storage.local.get('anthropicKey')) as { anthropicKey?: unknown };
+  return isAnthropicKeyFormat(raw.anthropicKey) ? raw.anthropicKey.trim() : undefined;
+}
+
+/** Enregistre (clé au bon format) ou retire (`undefined`) la clé Anthropic. Renvoie `false` si la clé est mal formée. */
+export async function setAnthropicKey(key: string | undefined): Promise<boolean> {
+  if (key === undefined) {
+    await chrome.storage.local.remove('anthropicKey');
+    return true;
+  }
+  const value = key.trim();
+  if (!isAnthropicKeyFormat(value)) return false;
+  await chrome.storage.local.set({ anthropicKey: value });
+  return true;
 }
 
 /** Traducteur de l'interface selon le réglage « Langue de l'interface » (lu à chaque appel : le réglage peut changer à tout moment). */

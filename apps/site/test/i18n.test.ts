@@ -47,6 +47,9 @@ describe('i18n du site : dictionnaires fr / en', () => {
       'home.atout2.title',
       'pricing.pagesUnit',
       'account.keys.colAction',
+      // Menus de la console Anthropic, qui n'existe qu'en anglais : libellés repris tels quels.
+      'download.key.k2.link',
+      'download.key.k3.link',
     ]);
     expect(identical.filter((k) => !allowed.has(k) && !/^(en\.)?\{\w+\}$/.test(fr[k as keyof typeof fr]))).toEqual([]);
   });

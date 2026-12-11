@@ -35,7 +35,7 @@ describe('dictionnaires fr / en (extension et mobile)', () => {
   it('l’anglais n’est pas une copie du français (hors noms propres et symboles)', () => {
     const same = Object.keys(fr).filter((k) => fr[k as keyof typeof fr] === en[k as keyof typeof en]);
     // Autonymes, symboles et libellés identiques dans les deux langues.
-    const allowed = new Set(['uiLang.fr', 'uiLang.en', 'ed.field.x', 'ed.field.y', 'common.email', 'ed.defaultFileName', 'wf.crumb.page', 'mobile.quota.withCredits', 'wf.event.transition', 'wf.event.transitionComment']);
+    const allowed = new Set(['uiLang.fr', 'uiLang.en', 'ed.field.x', 'ed.field.y', 'common.email', 'ed.defaultFileName', 'wf.crumb.page', 'mobile.quota.withCredits', 'wf.event.transition', 'wf.event.transitionComment', 'popup.key.placeholder']);
     expect(same.filter((k) => !allowed.has(k))).toEqual([]);
   });
 });

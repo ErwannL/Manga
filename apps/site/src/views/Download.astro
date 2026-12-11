@@ -1,23 +1,47 @@
 ---
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PRODUCT_NAME } from '@manga/shared';
 import Base from '../layouts/Base.astro';
 import PageHead from '../components/PageHead.astro';
+import RichText from '../components/RichText.astro';
 import { CHROME_STORE_URL, EDGE_STORE_URL, EXTENSION_ZIP_URL } from '../lib/config';
-import { ROUTES, aroundSlot, richParts, siteTranslator } from '../i18n';
-import type { Lang } from '../i18n';
+import { ROUTES, siteTranslator } from '../i18n';
+import type { Lang, SiteKey } from '../i18n';
 
 interface Props {
   lang: Lang;
 }
 const { lang } = Astro.props;
 const t = siteTranslator(lang);
+const tt = (key: SiteKey): string => t.t(key, { brand: PRODUCT_NAME });
 
 // Seules les boutiques réellement en ligne sont affichées : pas de bouton « bientôt » qui ne mène nulle part.
 const stores = [
   { name: 'Chrome Web Store', url: CHROME_STORE_URL },
   { name: 'Microsoft Edge Add-ons', url: EDGE_STORE_URL },
 ].filter((store) => store.url !== '');
-const [examplesBefore, examplesAfter] = aroundSlot(t.t('download.step2'), 'examples');
-const [accountBefore, accountAfter] = aroundSlot(t.t('download.step5'));
+
+// Nom du fichier et du dossier tels que l'utilisateur les verra après le téléchargement puis la décompression.
+const zipFile = EXTENSION_ZIP_URL.split('/').pop() || 'manga-extension.zip';
+const folder = zipFile.replace(/\.zip$/i, '');
+// Une boutique d'extensions = adresse à copier : un site ne peut pas ouvrir ces pages lui-même.
+const extensionPages = [
+  { browser: 'Chrome', address: 'chrome://extensions' },
+  { browser: 'Edge', address: 'edge://extensions' },
+  { browser: 'Brave', address: 'brave://extensions' },
+  { browser: 'Opera', address: 'opera://extensions' },
+];
+const shot = (name: string): string => `/img/installation/${lang}/${name}.png`;
+/** Taille d'affichage d'une capture (PNG à deviceScaleFactor 2, lue dans son en-tête au build) : pas de saut de mise en page. */
+function shotSize(name: string): { width: number; height: number } {
+  const png = readFileSync(join(process.cwd(), 'public', shot(name)));
+  return { width: png.readUInt32BE(16) / 2, height: png.readUInt32BE(20) / 2 };
+}
+// Console Anthropic (achat de crédit, clés d'API).
+const CONSOLE = 'https://platform.claude.com/';
+const BILLING = 'https://platform.claude.com/settings/billing';
+const KEYS = 'https://platform.claude.com/settings/keys';
 ---
 
 <Base lang={lang} route="download" title={t.t('download.title')} description={t.t('download.desc')}>
@@ -46,15 +70,129 @@ const [accountBefore, accountAfter] = aroundSlot(t.t('download.step5'));
   }
 
   <h2 class="section-title">{t.t('download.manual')}</h2>
-  <p>
-    <a class="btn secondary" href={EXTENSION_ZIP_URL} download data-testid="zip-link">{t.t('download.zip')}</a>
-  </p>
+  <p class="install-lead">{t.t('download.manualLead')}</p>
   {stores.length === 0 && <p class="panel why-zip" data-testid="why-zip">{t.t('download.whyZip')}</p>}
-  <ol class="how">
-    <li>{t.t('download.step1')}</li>
-    <li>{examplesBefore}<code>chrome://extensions</code>, <code>edge://extensions</code>{examplesAfter}</li>
-    <li>{richParts(t.t('download.step3')).map((p) => (p.em ? <em>{p.text}</em> : p.text))}</li>
-    <li>{richParts(t.t('download.step4')).map((p) => (p.em ? <em>{p.text}</em> : p.text))}</li>
-    <li>{accountBefore}<a href={ROUTES.account[lang]}>{t.t('download.step5Link')}</a>{accountAfter}</li>
+
+  <ol class="how install-steps" data-testid="install-steps">
+    <li>
+      <h3>{t.t('download.s1.title')}</h3>
+      <p><RichText text={tt('download.s1.body')} codes={{ file: zipFile }} /></p>
+      <p>
+        <a class="btn" href={EXTENSION_ZIP_URL} download data-testid="zip-link">{t.t('download.zip')}</a>
+      </p>
+    </li>
+    <li>
+      <h3>{t.t('download.s2.title')}</h3>
+      <ul>
+        <li><RichText text={tt('download.s2.windows')} /></li>
+        <li><RichText text={tt('download.s2.mac')} /></li>
+      </ul>
+      <p><RichText text={tt('download.s2.keep')} codes={{ folder }} /></p>
+    </li>
+    <li>
+      <h3>{t.t('download.s3.title')}</h3>
+      <p><RichText text={tt('download.s3.body')} /></p>
+      <ul class="copy-list">
+        {
+          extensionPages.map((page) => (
+            <li class="copy-row">
+              <span class="copy-browser">{page.browser}</span>
+              <code>{page.address}</code>
+              <button
+                type="button"
+                class="btn secondary copy-btn"
+                data-copy={page.address}
+                data-done={t.t('download.copied')}
+                data-failed={t.t('download.copyFailed')}
+                aria-label={t.t('download.copyLabel', { address: page.address })}
+                hidden
+              >
+                {t.t('download.copy')}
+              </button>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="copy-status" role="status" aria-live="polite" data-copy-status></p>
+      <p class="hint"><RichText text={tt('download.s3.menu')} codes={{ dots: '⋮' }} /></p>
+    </li>
+    <li>
+      <h3>{t.t('download.s4.title')}</h3>
+      <p><RichText text={tt('download.s4.body')} /></p>
+      <figure class="shot">
+        <a class="shot-zoom" href={shot('1-mode-developpeur')} target="_blank" rel="noopener"><img src={shot('1-mode-developpeur')} alt={t.t('download.s4.alt')} {...shotSize('1-mode-developpeur')} loading="lazy" decoding="async" /></a>
+        <figcaption class="shot-hint">{t.t('download.zoom')}</figcaption>
+      </figure>
+    </li>
+    <li>
+      <h3>{t.t('download.s5.title')}</h3>
+      <p><RichText text={tt('download.s5.body')} codes={{ folder, manifest: 'manifest.json' }} /></p>
+      <figure class="shot">
+        <a class="shot-zoom" href={shot('2-charger')} target="_blank" rel="noopener"><img src={shot('2-charger')} alt={t.t('download.s5.alt')} {...shotSize('2-charger')} loading="lazy" decoding="async" /></a>
+        <figcaption class="shot-hint">{t.t('download.zoom')}</figcaption>
+      </figure>
+      <p class="hint"><RichText text={tt('download.s5.error')} codes={{ manifest: 'manifest.json' }} /></p>
+    </li>
+    <li>
+      <h3>{t.t('download.s6.title')}</h3>
+      <p><RichText text={tt('download.s6.body')} /></p>
+      <figure class="shot">
+        <a class="shot-zoom" href={shot('3-extension-installee')} target="_blank" rel="noopener"><img src={shot('3-extension-installee')} alt={t.t('download.s6.alt')} {...shotSize('3-extension-installee')} loading="lazy" decoding="async" /></a>
+        <figcaption class="shot-hint">{t.t('download.zoom')}</figcaption>
+      </figure>
+    </li>
+    <li>
+      <h3>{t.t('download.s7.title')}</h3>
+      <p>
+        <RichText
+          text={tt('download.s7.body')}
+          links={{
+            account: { href: ROUTES.account[lang], label: t.t('download.s7.account') },
+            keyGuide: { href: '#anthropic-key', label: t.t('download.s7.keyGuide') },
+          }}
+        />
+      </p>
+      <figure class="shot shot-popup">
+        <img src={shot('4-cle-anthropic')} alt={t.t('download.s7.alt')} {...shotSize('4-cle-anthropic')} loading="lazy" decoding="async" />
+      </figure>
+    </li>
   </ol>
+  <p class="panel install-note"><RichText text={tt('download.update')} codes={{ folder }} /></p>
+
+  <h2 class="section-title" id="anthropic-key">{tt('download.key.title')}</h2>
+  <p class="install-lead">{tt('download.key.lead')}</p>
+  <ol class="how install-steps" data-testid="key-steps">
+    <li>
+      <h3>{t.t('download.key.k1.title')}</h3>
+      <p>
+        <RichText text={tt('download.key.k1.body')} links={{ console: { href: CONSOLE, label: t.t('download.key.k1.link'), external: true } }} />
+      </p>
+    </li>
+    <li>
+      <h3>{t.t('download.key.k2.title')}</h3>
+      <p>
+        <RichText text={tt('download.key.k2.body')} links={{ billing: { href: BILLING, label: t.t('download.key.k2.link'), external: true } }} />
+      </p>
+    </li>
+    <li>
+      <h3>{t.t('download.key.k3.title')}</h3>
+      <p>
+        <RichText
+          text={tt('download.key.k3.body')}
+          links={{ keys: { href: KEYS, label: t.t('download.key.k3.link'), external: true } }}
+          codes={{ prefix: 'sk-ant-' }}
+        />
+      </p>
+    </li>
+    <li>
+      <h3>{t.t('download.key.k4.title')}</h3>
+      <p><RichText text={tt('download.key.k4.body')} /></p>
+    </li>
+  </ol>
+  <p class="panel install-note" data-testid="key-privacy">{tt('download.key.privacy')}</p>
+
+  <script>
+    import { initCopyButtons } from '../scripts/copy-buttons';
+    initCopyButtons();
+  </script>
 </Base>

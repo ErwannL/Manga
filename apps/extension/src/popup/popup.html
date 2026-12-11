@@ -21,6 +21,21 @@
         </form>
       </section>
 
+      <section id="key-view" hidden aria-labelledby="key-title">
+        <h2 id="key-title" data-i18n="popup.key.title"></h2>
+        <p id="key-status" role="status" aria-live="polite"></p>
+        <form id="key-form">
+          <label>
+            <span data-i18n="popup.key.label"></span>
+            <input id="anthropic-key" type="password" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:popup.key.placeholder" aria-describedby="key-help" required />
+          </label>
+          <button type="submit" class="primary" data-i18n="popup.key.save"></button>
+        </form>
+        <button id="remove-key" type="button" class="ghost" data-i18n="popup.key.remove" hidden></button>
+        <p id="key-help" class="hint" data-i18n="popup.key.help"></p>
+        <p><a id="key-howto" href="#" target="_blank" rel="noopener" data-i18n="popup.key.howTo"></a></p>
+      </section>
+
       <section id="main-view" hidden>
         <p><span data-i18n="popup.connected"></span> <strong id="user-email"></strong></p>
         <p id="quota" data-i18n="popup.quota.loading"></p>

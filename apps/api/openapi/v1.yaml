@@ -41,6 +41,17 @@ paths:
         Réserve une page dans le quota du propriétaire de la clé (puis ses crédits), appelle le pipeline et journalise
         les coûts. La page est remboursée si le pipeline échoue (502). `seriesId` applique la mémoire de série ;
         `chapterId` fournit les 20 dernières pages du chapitre comme contexte.
+
+        Avec l'en-tête `X-Anthropic-Key`, la page est traduite avec **votre** clé Anthropic : Anthropic vous facture
+        directement, rien n'est décompté du quota (`source: own-key`). La clé sert à cette seule requête : elle n'est
+        ni stockée ni journalisée. Sans clé et sans clé configurée sur le serveur, la requête est refusée
+        (`ANTHROPIC_KEY_REQUIRED`).
+      parameters:
+        - name: X-Anthropic-Key
+          in: header
+          required: false
+          description: Votre clé d'API Anthropic (`sk-ant-…`), utilisée pour cette seule requête.
+          schema: { type: string, pattern: '^sk-ant-[A-Za-z0-9_-]{20,250}$' }
       requestBody:
         required: true
         content:
@@ -58,10 +69,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TranslateResponse'
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          description: |
+            Entrée invalide (`VALIDATION_ERROR`, `INVALID_IMAGE`), ou problème de clé Anthropic : absente
+            (`ANTHROPIC_KEY_REQUIRED`), mal formée (`INVALID_ANTHROPIC_KEY`), refusée par Anthropic
+            (`ANTHROPIC_KEY_REJECTED`), compte Anthropic sans crédit ou limite de dépenses atteinte (`ANTHROPIC_BILLING`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '402':
-          description: Quota de pages et crédits épuisés (`QUOTA_EXCEEDED`)
+          description: Quota de pages et crédits épuisés (`QUOTA_EXCEEDED`), sans clé Anthropic de l'utilisateur
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -72,7 +90,18 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-        '429': { $ref: '#/components/responses/RateLimited' }
+        '429':
+          description: Trop de requêtes pour la clé d'API (`RATE_LIMITED`) ou pour votre compte Anthropic (`ANTHROPIC_RATE_LIMITED`)
+          headers:
+            Retry-After:
+              description: Secondes à attendre avant de réessayer (limite de la clé d'API)
+              schema: { type: integer }
+            X-RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            X-RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '502':
           description: Service de traduction indisponible (`PIPELINE_FAILED`) ; la page est remboursée
           content:
@@ -640,7 +669,10 @@ components:
       required: [jobId, source, bubbles, quota, memoryVersion]
       properties:
         jobId: { type: string }
-        source: { type: string, enum: [plan, credit], description: Origine de la page consommée }
+        source:
+          type: string
+          enum: [plan, credit, own-key]
+          description: Origine de la page (quota du plan, crédit, ou votre clé Anthropic sans décompte)
         bubbles:
           type: array
           items: { $ref: '#/components/schemas/Bubble' }

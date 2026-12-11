@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import Anthropic from '@anthropic-ai/sdk';
 import {
   FakeBubbleDetector,
   FakeOcrEngine,
@@ -537,5 +538,135 @@ describe('POST /pages/translate : garde-fou de taille (carte 268)', () => {
     expect(res.statusCode).toBe(200);
     expect(translatePageResponseSchema.parse(res.json()).bubbles.some((b) => Math.abs(b.bbox.x - 0.075) < 1e-3)).toBe(true);
     expect((await postTranslate(app, cookie, { originalSize: { width: 0, height: 5 } })).statusCode).toBe(400);
+  });
+});
+
+describe('POST /pages/translate : clé Anthropic de l’utilisateur (X-Anthropic-Key)', () => {
+  const USER_KEY = `sk-ant-api03-${'u'.repeat(40)}`;
+  const SERVER_KEY = `sk-ant-api03-${'s'.repeat(40)}`;
+
+  /** Fabrique qui note la clé reçue, journalise un coût puis délègue au pipeline factice (aucun appel réseau). */
+  function recordingFactory(seen: Array<string | undefined>, fail?: () => Error): PipelineFactory {
+    return (cfg: PipelineConfig) => {
+      seen.push(cfg.anthropicApiKey);
+      const fake = createPipeline({ mode: 'fake' });
+      return {
+        processPage: async (page, ctx) => {
+          if (fail) throw fail();
+          await cfg.onCost?.({ provider: 'anthropic', model: 'claude-test', inputUnits: 10, outputUnits: 5, costMicroEur: 7 });
+          return fake.processPage(page, ctx);
+        },
+        processChapter: () => Promise.reject(new Error('unused')),
+      };
+    };
+  }
+
+  const withKey = (app: App, cookie: string, key: string) =>
+    app.inject({ method: 'POST', url: '/pages/translate', headers: { cookie, 'x-anthropic-key': key }, payload: translatePayload({ image: png() }) });
+
+  /** Erreur telle que le SDK Anthropic la construit à partir d'une réponse HTTP. */
+  const anthropicError = (status: number, type: string): Error =>
+    Anthropic.APIError.generate(status, { type: 'error', error: { type, message: 'détail du fournisseur' } }, undefined, new Headers());
+
+  it('utilise la clé de l’utilisateur, ne décompte rien du quota et marque le coût comme payé par lui', async () => {
+    const seen: Array<string | undefined> = [];
+    const app = await appWith(recordingFactory(seen), { anthropicApiKey: SERVER_KEY });
+    const { cookie } = await register(app);
+    const res = await withKey(app, cookie, `  ${USER_KEY}  `);
+    expect(res.statusCode).toBe(200);
+    const body = translatePageResponseSchema.parse(res.json());
+    expect(body.source).toBe('own-key');
+    expect(body.quota.pagesUsed).toBe(0);
+    expect(seen).toEqual([USER_KEY]); // la clé de l'utilisateur passe avant celle du serveur
+    expect(res.body).not.toContain(USER_KEY);
+    const usage = await usageOf(app, cookie);
+    expect(usage.quota.pagesUsed).toBe(0);
+    expect(usage.costLogs.map((c) => c.provider)).toEqual(['anthropic:user-key']);
+  });
+
+  it('sans clé de l’utilisateur : clé du serveur et quota comme avant', async () => {
+    const seen: Array<string | undefined> = [];
+    const app = await appWith(recordingFactory(seen), { anthropicApiKey: SERVER_KEY });
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(200);
+    expect(res.json<TranslatePageResponse>().source).toBe('plan');
+    expect(seen).toEqual([SERVER_KEY]);
+    expect((await usageOf(app, cookie)).costLogs.map((c) => c.provider)).toEqual(['anthropic']);
+  });
+
+  it('quota épuisé : la clé de l’utilisateur permet quand même de traduire', async () => {
+    const app = await appWith(recordingFactory([]));
+    const { cookie, id } = await register(app);
+    await exhaustPlanQuota(app, id);
+    expect((await postTranslate(app, cookie)).statusCode).toBe(402);
+    expect((await withKey(app, cookie, USER_KEY)).statusCode).toBe(200);
+  });
+
+  it('clé mal formée : 400 INVALID_ANTHROPIC_KEY, sans la répéter ni appeler le pipeline', async () => {
+    const seen: Array<string | undefined> = [];
+    const app = await appWith(recordingFactory(seen));
+    const { cookie } = await register(app);
+    for (const bad of ['sk-proj-abcdefghijklmnopqrstuvwxyz', 'sk-ant-court', `sk-ant-${'a'.repeat(30)} espace`]) {
+      const res = await withKey(app, cookie, bad);
+      expect(res.statusCode).toBe(400);
+      expect(res.json<{ error: string }>().error).toBe('INVALID_ANTHROPIC_KEY');
+      expect(res.body).not.toContain(bad);
+    }
+    expect(seen).toEqual([]);
+    expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+  });
+
+  it('en production sans aucune clé : 400 ANTHROPIC_KEY_REQUIRED au lieu de traductions factices', async () => {
+    const seen: Array<string | undefined> = [];
+    const app = await appWith(recordingFactory(seen), { nodeEnv: 'production' });
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ error: string }>().error).toBe('ANTHROPIC_KEY_REQUIRED');
+    expect(seen).toEqual([]);
+    expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+    expect((await withKey(app, cookie, USER_KEY)).statusCode).toBe(200);
+  });
+
+  it.each([
+    [401, 'authentication_error', 400, 'ANTHROPIC_KEY_REJECTED'],
+    [403, 'permission_error', 400, 'ANTHROPIC_KEY_REJECTED'],
+    [402, 'billing_error', 400, 'ANTHROPIC_BILLING'],
+    [400, 'invalid_request_error', 400, 'ANTHROPIC_BILLING'],
+    [429, 'rate_limit_error', 429, 'ANTHROPIC_RATE_LIMITED'],
+    [529, 'overloaded_error', 502, 'PIPELINE_FAILED'],
+  ])('erreur %i d’Anthropic avec la clé de l’utilisateur → %i %s, sans le détail du fournisseur', async (status, type, expected, code) => {
+    const app = await appWith(recordingFactory([], () => anthropicError(status, type)));
+    const { cookie } = await register(app);
+    const res = await withKey(app, cookie, USER_KEY);
+    expect(res.statusCode).toBe(expected);
+    expect(res.json<{ error: string }>().error).toBe(code);
+    expect(res.body).not.toContain('détail du fournisseur');
+    expect(res.body).not.toContain(USER_KEY);
+    expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+  });
+
+  it('clé du serveur refusée par Anthropic : 502 générique (ce n’est pas la faute de l’utilisateur), quota remboursé', async () => {
+    const app = await appWith(recordingFactory([], () => anthropicError(401, 'authentication_error')), { anthropicApiKey: SERVER_KEY });
+    const { cookie } = await register(app);
+    const res = await postTranslate(app, cookie);
+    expect(res.statusCode).toBe(502);
+    expect(res.json<{ error: string }>().error).toBe('PIPELINE_FAILED');
+    expect((await usageOf(app, cookie)).quota.pagesUsed).toBe(0);
+  });
+
+  it('CORS : l’en-tête X-Anthropic-Key est autorisé pour l’extension', async () => {
+    const app = await makeApp({ extensionOrigins: ['chrome-extension://abcdefghijklmnopabcdefghijklmnop'] });
+    const res = await app.inject({
+      method: 'OPTIONS',
+      url: '/pages/translate',
+      headers: {
+        origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'authorization,content-type,x-anthropic-key',
+      },
+    });
+    expect(String(res.headers['access-control-allow-headers']).toLowerCase()).toContain('x-anthropic-key');
   });
 });

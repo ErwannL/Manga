@@ -1,0 +1,35 @@
+---
+/**
+ * Texte traduit avec mise en valeur (`[[…]]` → <em>) et emplacements `{nom}` remplacés par un lien ou du code.
+ * Les adresses restent dans les gabarits : les dictionnaires n'en contiennent jamais (test i18n).
+ */
+import { richParts } from '../i18n';
+
+interface Props {
+  text: string;
+  links?: Record<string, { href: string; label: string; external?: boolean }>;
+  codes?: Record<string, string>;
+}
+const { text, links = {}, codes = {} } = Astro.props;
+const tokens = text.split(/(\{\w+\})/).filter((part) => part !== '');
+const slotName = (token: string): string | undefined => /^\{(\w+)\}$/.exec(token)?.[1];
+---
+
+{
+  tokens.map((token) => {
+    const name = slotName(token);
+    const link = name !== undefined ? links[name] : undefined;
+    const code = name !== undefined ? codes[name] : undefined;
+    if (link) {
+      return link.external ? (
+        <a href={link.href} rel="noopener" target="_blank">
+          {link.label}
+        </a>
+      ) : (
+        <a href={link.href}>{link.label}</a>
+      );
+    }
+    if (code !== undefined) return <code>{code}</code>;
+    return richParts(token).map((p) => (p.em ? <em>{p.text}</em> : p.text));
+  })
+}

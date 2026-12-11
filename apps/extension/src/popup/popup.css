@@ -31,3 +31,8 @@ label.check { display: flex; align-items: center; gap: 8px; }
 label.check input { width: auto; margin: 0; }
 #eco-mode-help { margin: 8px 16px 0; }
 .hint { margin: 0; font-size: 12px; color: var(--muted, #444444); }
+#key-view h2 { font-size: 16px; margin: 0; }
+#key-status.missing { padding: 8px 12px; background: var(--warn-soft); color: var(--warn-ink); border: 1px solid var(--warn-ink); border-radius: 6px; font-size: 12px; }
+#key-status.ok { color: var(--ink-2); font-size: 13px; }
+#key-form button { margin-top: 8px; }
+#key-howto { font-size: 13px; }
