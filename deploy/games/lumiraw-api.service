@@ -1,0 +1,20 @@
+[Unit]
+Description=Lumiraw : API (Fastify) sur le serveur games
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+User=lumiraw
+Group=lumiraw
+WorkingDirectory=/srv/lumiraw/api
+EnvironmentFile=/etc/lumiraw-api.env
+ExecStart=/usr/bin/node apps/api/dist/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

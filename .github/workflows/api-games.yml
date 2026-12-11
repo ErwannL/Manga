@@ -1,0 +1,74 @@
+# Construit l'API Lumiraw pour le serveur « games » et la publie sur la branche `api-games`, que le serveur récupère
+# (deploy/games/lumiraw-api-update). Le serveur ne construit rien : Celeron sans AVX. Avant publication, la version
+# assemblée est essayée sur une base Postgres vide avec un processeur émulé sans AVX (voir deploy/games/README.md).
+name: API Lumiraw (serveur games)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'apps/api/**'
+      - 'packages/**'
+      - 'deploy/games/**'
+      - 'package-lock.json'
+      - '.github/workflows/api-games.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: api-games-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: lumiraw_smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      - name: Build des paquets de l'API
+        run: npm run build -w @manga/shared -w @manga/lettering -w @manga/pipeline -w @manga/series-memory -w @manga/api
+      - name: Assemblage (dist, migrations, node_modules de production)
+        run: deploy/games/build-api-bundle.sh "$RUNNER_TEMP/api"
+      - name: Commit de la version, tel que le serveur l'extraira
+        working-directory: ${{ runner.temp }}/api
+        run: |
+          git init -q -b api-games
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # -f : les .gitignore glissés dans node_modules ne doivent rien écarter.
+          git add -A -f .
+          git commit -q -m "API Lumiraw pour games, construite depuis ${GITHUB_SHA}"
+      - name: Essai sur une base vide, processeur émulé sans AVX (comme le Celeron de games)
+        run: |
+          mkdir "$RUNNER_TEMP/extrait"
+          git -C "$RUNNER_TEMP/api" archive HEAD | tar -x -C "$RUNNER_TEMP/extrait"
+          # Conteneur Debian x86-64 de base : les bibliothèques du runner Ubuntu 26.04 sont compilées pour x86-64-v3.
+          docker run --rm --network host -v "$RUNNER_TEMP/extrait:/api" -v "$PWD/deploy/games:/deploy:ro" node:22-bookworm \
+            /deploy/smoke-api-sans-avx.sh /api postgres://postgres:postgres@127.0.0.1:5432/lumiraw_smoke
+      - name: Publier sur la branche api-games
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        working-directory: ${{ runner.temp }}/api
+        run: git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" api-games

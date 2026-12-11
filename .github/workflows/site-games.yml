@@ -32,6 +32,9 @@ jobs:
         env:
           PUBLIC_SITE_URL: https://games.unicorn-geological.ts.net:8443
           PUBLIC_STUDIO_URL: https://games.unicorn-geological.ts.net
+          # L'API est servie sur la même origine que le site (deploy/games/lumiraw.caddy) : le site l'appelle donc sans
+          # PUBLIC_API_URL, et l'extension téléchargeable vise cette adresse au lieu de http://localhost:3000.
+          MANGA_API_URL: https://games.unicorn-geological.ts.net:8443
       - name: Publier sur la branche site-games
         working-directory: apps/site/dist
         run: |

@@ -1,0 +1,8 @@
+[Unit]
+Description=Lumiraw : mise à jour de l'API depuis la branche api-games
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lumiraw-api-update

@@ -1,0 +1,81 @@
+#!/bin/bash
+# Met à jour l'API Lumiraw sur le serveur games depuis la branche `api-games`, construite par GitHub Actions
+# (.github/workflows/api-games.yml) à chaque push sur main : aucun build ici (Celeron sans AVX).
+# Lancé toutes les 2 minutes (lumiraw-api-update.timer). Si la branche a changé : extraction dans
+# api-releases/<commit>, sauvegarde de la base (pg_dump), migrations, bascule atomique du lien /srv/lumiraw/api,
+# redémarrage de lumiraw-api, vérification de /health ; sinon retour à la version précédente.
+# Le commit refusé est noté dans /srv/lumiraw/api-failed et n'est pas réessayé (--force pour le relancer).
+set -euo pipefail
+REPO=https://github.com/ErwannL/Manga
+BRANCH=${API_BRANCH:-api-games}
+BASE=/srv/lumiraw
+SRC=$BASE/api.git
+REL=$BASE/api-releases
+APP=$BASE/api
+BACKUPS=$BASE/backups
+FAILED=$BASE/api-failed
+PORT=8791
+
+exec 9>/run/lock/lumiraw-api-update.lock
+flock -n 9 || exit 0
+
+as_lumiraw() { runuser -u lumiraw -- env HOME=$BASE "$@"; }
+# Commande lancée par lumiraw avec les variables de l'API (DATABASE_URL…), lues dans /etc/lumiraw-api.env.
+with_env() { as_lumiraw bash -c 'set -a; . /etc/lumiraw-api.env; set +a; exec "$@"' _ "$@"; }
+healthy() { [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health")" = 200 ]; }
+wait_healthy() {
+  for _ in $(seq 1 45); do
+    sleep 2
+    healthy && return 0
+  done
+  return 1
+}
+
+[ -d "$SRC" ] || as_lumiraw git init -q --bare "$SRC"
+as_lumiraw git -C "$SRC" fetch -q --depth 1 "$REPO" "+refs/heads/$BRANCH:refs/heads/$BRANCH" \
+  || { echo "lumiraw-api-update : branche $BRANCH introuvable (GitHub Actions l'a-t-il construite ?)"; exit 1; }
+new=$(as_lumiraw git -C "$SRC" rev-parse "refs/heads/$BRANCH")
+current=none
+[ -L "$APP" ] && current=$(basename "$(readlink -f "$APP")")
+if [ "${1:-}" != "--force" ]; then
+  [ "$new" = "$current" ] && exit 0
+  grep -qx "$new" "$FAILED" 2>/dev/null && exit 0
+fi
+dir=$REL/$new
+echo "lumiraw-api-update : $current -> $new ($BRANCH, source $(as_lumiraw git -C "$SRC" show "$new:SOURCE_COMMIT" 2>/dev/null | cut -c1-8))"
+fail() { echo "lumiraw-api-update : échec ($1)"; echo "$new" >> "$FAILED"; exit 1; }
+
+if [ "$dir" != "$(readlink -f "$APP" 2>/dev/null)" ]; then
+  rm -rf "$dir"
+  as_lumiraw mkdir -p "$dir"
+  as_lumiraw git -C "$SRC" archive "$new" | as_lumiraw tar -x -C "$dir"
+fi
+[ -f "$dir/apps/api/dist/server.js" ] && [ -f "$dir/apps/api/dist/db/migrate.js" ] || fail "version incomplète"
+
+# Sauvegarde de la base avant migrations, 10 dernières gardées.
+as_lumiraw mkdir -p "$BACKUPS"
+bk=$BACKUPS/lumiraw-$(date +%Y%m%d-%H%M%S).dump
+with_env bash -c 'pg_dump --format=custom --file="$1" "$DATABASE_URL"' _ "$bk" || fail "sauvegarde de la base"
+ls -1t "$BACKUPS"/lumiraw-*.dump | tail -n +11 | xargs -r rm -f
+with_env bash -c 'cd "$1" && node apps/api/dist/db/migrate.js' _ "$dir" || fail "migrations"
+
+previous=$(readlink -f "$APP" 2>/dev/null || true)
+ln -sfn "$dir" "$APP.new" && mv -T "$APP.new" "$APP"
+systemctl restart lumiraw-api
+if wait_healthy; then
+  echo "lumiraw-api-update : $new en ligne"
+  # Garde la version en ligne et les 2 précédentes.
+  ls -1dt "$REL"/*/ | tail -n +4 | xargs -r rm -rf
+  exit 0
+fi
+echo "$new" >> "$FAILED"
+if [ -n "$previous" ] && [ -d "$previous" ] && [ "$previous" != "$dir" ]; then
+  ln -sfn "$previous" "$APP.new" && mv -T "$APP.new" "$APP"
+  systemctl restart lumiraw-api
+  echo "lumiraw-api-update : échec de la vérification, retour à $(basename "$previous")"
+  wait_healthy && { echo "lumiraw-api-update : version précédente de nouveau en ligne"; exit 1; }
+  echo "lumiraw-api-update : ALERTE, la version précédente ne répond pas non plus"
+else
+  echo "lumiraw-api-update : échec de la vérification (journalctl -u lumiraw-api)"
+fi
+exit 1

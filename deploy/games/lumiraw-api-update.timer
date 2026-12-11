@@ -1,0 +1,10 @@
+[Unit]
+Description=Lumiraw : vérifie la branche api-games toutes les 2 minutes
+
+[Timer]
+OnBootSec=9min
+OnUnitActiveSec=2min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target
