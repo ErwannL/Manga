@@ -60,7 +60,7 @@ TRUST_PROXY=true
 COOKIE_SECURE=true
 SITE_ORIGINS=$SITE_ORIGIN
 SITE_URL=$SITE_ORIGIN
-# Clé de la Console Anthropic. Vide : pipeline factice (traductions de démonstration, aucun coût).
+# Clé serveur de repli, à vos frais. Vide (recommandé) : chaque utilisateur traduit avec sa propre clé, saisie dans l'extension.
 # Après l'avoir saisie : sudo systemctl restart lumiraw-api
 ANTHROPIC_API_KEY=
 EOF
@@ -92,4 +92,4 @@ fi
 sleep 2
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/health)
 [ "$code" = 200 ] || die "l'API ne répond pas derrière Caddy (HTTP $code) : journalctl -u lumiraw-api -u caddy"
-echo "install-api : API en ligne sur $SITE_ORIGIN (comptes ouverts, paiement fermé, pipeline factice tant que ANTHROPIC_API_KEY est vide)."
+echo "install-api : API en ligne sur $SITE_ORIGIN (comptes ouverts, paiement fermé, chaque utilisateur traduit avec sa propre clé Anthropic)."

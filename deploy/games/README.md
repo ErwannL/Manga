@@ -24,8 +24,10 @@ préfixe avec une page du site.
 
 Ce que l'API fait ici : comptes (inscription, connexion du site et de l'extension), quotas, mémoire de série, export et
 suppression RGPD. Paiement fermé (aucune variable Stripe : 503 `PAYMENTS_DISABLED`, « Prix à venir » sur le site).
-Sans `ANTHROPIC_API_KEY` dans `/etc/lumiraw-api.env`, le pipeline est **factice** (traductions de démonstration, aucun
-coût) ; une fois la clé saisie, `sudo systemctl restart lumiraw-api`.
+Chaque utilisateur traduit avec **sa propre clé Anthropic**, saisie dans l'extension (en-tête `X-Anthropic-Key`, jamais
+enregistrée). `ANTHROPIC_API_KEY` dans `/etc/lumiraw-api.env` reste vide : sans clé de l'utilisateur, la traduction est
+refusée avec un message clair (400 `ANTHROPIC_KEY_REQUIRED`). Une clé serveur n'y servirait que de repli, à vos frais ;
+après l'avoir saisie, `sudo systemctl restart lumiraw-api`.
 La mise en service complète ailleurs (Neon, Render, Vercel, Stripe…) reste celle du README principal.
 
 ## Build : GitHub Actions, pas le serveur
