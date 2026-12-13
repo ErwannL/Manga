@@ -26,7 +26,7 @@ jobs:
             echo "$what -> HTTP $got : $(head -c 200 body | tr '\n' ' ')"
             [ "$got" = "$want" ] || fail "$what : HTTP $got au lieu de $want"
           }
-          expect "page Compte du site" 200 "$BASE/compte/"
+          expect "page Compte du site" 200 "$BASE/compte"
           curl -s --max-time 60 -o ext.zip "$BASE/downloads/manga-extension.zip" && unzip -q -o ext.zip -d ext \
             && (grep -rl "games.unicorn-geological.ts.net:8443" ext > /dev/null && echo "zip : vise bien games:8443" || fail "zip : n'est pas construit pour games")
           expect "santé de l'API" 200 "$BASE/health"
