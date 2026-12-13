@@ -1,0 +1,50 @@
+# Essai TEMPORAIRE de l'API en ligne sur games (branche jetable, à supprimer après) : santé, inscription d'un compte
+# d'essai, connexion de l'extension, quota, refus de traduire sans clé, puis suppression du compte d'essai.
+name: Essai API en ligne (temporaire)
+on:
+  push:
+    branches: [essai/api-en-ligne]
+permissions:
+  contents: read
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Parcours d'un testeur sur https://games.unicorn-geological.ts.net:8443
+        run: |
+          set -euo pipefail
+          BASE=https://games.unicorn-geological.ts.net:8443
+          EMAIL="essai-ci-$(date +%s)@example.com"
+          PASSWORD="essai-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          json='content-type: application/json'
+          fail() { echo "ÉCHEC : $1"; exit 1; }
+          expect() { # expect <description> <code attendu> <curl args…>
+            local what=$1 want=$2; shift 2
+            local got
+            got=$(curl -s --max-time 30 -o body -D headers -w '%{http_code}' "$@")
+            echo "$what -> HTTP $got : $(head -c 200 body | tr '\n' ' ')"
+            [ "$got" = "$want" ] || fail "$what : HTTP $got au lieu de $want"
+          }
+          expect "page Compte du site" 200 "$BASE/compte/"
+          curl -s --max-time 60 -o ext.zip "$BASE/downloads/manga-extension.zip" && unzip -q -o ext.zip -d ext \
+            && (grep -rl "games.unicorn-geological.ts.net:8443" ext > /dev/null && echo "zip : vise bien games:8443" || fail "zip : n'est pas construit pour games")
+          expect "santé de l'API" 200 "$BASE/health"
+          expect "sans session, /me en JSON" 401 "$BASE/me"
+          grep -q '"UNAUTHENTICATED"' body || fail "/me : réponse qui ne vient pas de l'API"
+          expect "inscription depuis le site" 201 -H "$json" -H "origin: $BASE" \
+            -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\",\"acceptTerms\":true}" "$BASE/auth/register"
+          expect "connexion de l'extension (jeton)" 200 -H "$json" -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" "$BASE/auth/token"
+          token=$(python3 -c "import json;print(json.load(open('body'))['token'])")
+          auth="authorization: Bearer $token"
+          expect "profil" 200 -H "$auth" "$BASE/me"
+          expect "quota" 200 -H "$auth" "$BASE/me/usage"
+          png=iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==
+          page="{\"image\":{\"mimeType\":\"image/png\",\"data\":\"$png\"},\"sourceLang\":\"ja\",\"targetLang\":\"fr\"}"
+          expect "traduction sans clé Anthropic : refus clair" 400 -H "$auth" -H "$json" -d "$page" "$BASE/pages/translate"
+          grep -q 'ANTHROPIC_KEY_REQUIRED' body || fail "code ANTHROPIC_KEY_REQUIRED attendu"
+          expect "clé mal formée : refus" 400 -H "$auth" -H "$json" -H "x-anthropic-key: pas-une-cle" -d "$page" "$BASE/pages/translate"
+          grep -q 'INVALID_ANTHROPIC_KEY' body || fail "code INVALID_ANTHROPIC_KEY attendu"
+          expect "suppression du compte d'essai" 204 -X DELETE -H "$auth" -H "$json" -d "{\"password\":\"$PASSWORD\"}" "$BASE/me"
+          expect "compte supprimé : connexion refusée" 401 -H "$json" -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" "$BASE/auth/login"
+          echo "ESSAI OK : comptes ouverts"
