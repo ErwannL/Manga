@@ -8,7 +8,7 @@ import {
   groupTargetLanguages,
   targetLanguageOptionText,
 } from '@manga/shared';
-import { aroundSlot, siteTranslator, splitSlots } from '../i18n';
+import { siteTranslator, splitSlots } from '../i18n';
 import type { Lang } from '../i18n';
 import { buildPackViews } from '../lib/pricing';
 
@@ -21,7 +21,7 @@ const languageGroups = groupTargetLanguages();
 const packLabels = Object.fromEntries(buildPackViews(CREDIT_PACKS, lang).map((p) => [p.id, p.label]));
 const [signedBefore, signedMid, signedAfter] = splitSlots(t.t('account.signedIn'), ['email', 'plan']);
 const [termsBefore, termsMid, termsAfter] = splitSlots(t.t('account.terms'), ['terms', 'privacy']);
-const [keysBefore, keysAfter] = aroundSlot(t.t('account.keys.intro'), 'code');
+const [keysBefore, keysMiddle, keysAfter] = splitSlots(t.t('account.keys.intro'), ['code', 'anthropicPrefix']);
 ---
 
 <Base lang={lang} route="account" title={t.t('account.title')} description={t.t('account.desc')} noindex>
@@ -101,7 +101,7 @@ const [keysBefore, keysAfter] = aroundSlot(t.t('account.keys.intro'), 'code');
     <section aria-labelledby="keys-title" id="api-keys">
       <h2 id="keys-title">{t.t('account.keys.title')}</h2>
       <p>
-        {keysBefore}<code>mk_…</code>{keysAfter}
+        {keysBefore}<code>mk_…</code>{keysMiddle}<code>sk-ant-…</code>{keysAfter}
       </p>
       <form id="key-form">
         <label>{t.t('account.keys.name')} <input type="text" name="name" maxlength="80" required autocomplete="off" aria-describedby="key-name-hint" /></label>

@@ -277,7 +277,7 @@ export const en: Record<SiteKey, string> = {
   'account.billing.disabled': 'Payment is not available at the moment.',
   'account.keys.title': 'API keys',
   'account.keys.intro':
-    '{code} keys give access to the publishers API on your behalf. Keep them secret: they must never appear on a public site or in a code repository.',
+    '{code} keys give access to the publishers API on your behalf. Keep them secret: they must never appear on a public site or in a code repository. The extension does not need them: it signs in with your email and password, and translates with your Anthropic key ({anthropicPrefix}).',
   'account.keys.name': 'Name of the new key',
   'account.keys.hint': 'For example “Studio, production”. 80 characters maximum.',
   'account.keys.create': 'Create a key',

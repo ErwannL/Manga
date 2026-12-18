@@ -95,4 +95,4 @@ puis ajoute ses routes à Caddy. Relançable sans risque (base, mot de passe et 
 cd "$(mktemp -d)" && git clone -q --depth 1 https://github.com/ErwannL/Manga && sudo bash Manga/deploy/games/install-api.sh
 ```
 
-Les testeurs qui ont installé une extension d'avant l'API (elle visait `http://localhost:3000`) retéléchargent le zip.
+Les testeurs qui ont installé une extension d'avant l'API (elle visait `http://localhost:3000`) retéléchargent le zip. Si la popup affiche encore « Impossible de joindre l'API » avec `http://localhost:3000` dans Paramètres › URL de l'API, y mettre `https://games.unicorn-geological.ts.net:8443` puis Enregistrer (ou supprimer l'extension et la réinstaller). Depuis la carte Orqea 386, une mise à jour de l'extension oublie d'elle-même une URL locale enregistrée.

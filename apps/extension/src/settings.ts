@@ -1,6 +1,6 @@
 import { DEFAULT_TARGET_LANGUAGE, isAnthropicKeyFormat, isTargetLanguage, isUiLanguagePref, READING_MODES } from '@manga/shared';
 import type { ReadingMode, TargetLanguageCode, UiLanguagePref } from '@manga/shared';
-import { DEFAULT_API_URL, normalizeApiUrl, translatorFor } from '@manga/client-core';
+import { DEFAULT_API_URL, isLocalApiUrl, normalizeApiUrl, translatorFor } from '@manga/client-core';
 import type { AppTranslator } from '@manga/client-core';
 import { DEFAULT_MAX_IMAGE_LONG_SIDE, sanitizeMaxLongSide } from '@manga/client-core';
 
@@ -60,6 +60,22 @@ export async function saveSettings(patch: Partial<Settings>): Promise<void> {
     if (seriesId) await chrome.storage.local.set({ seriesId });
     else await chrome.storage.local.remove('seriesId');
   }
+}
+
+/**
+ * À la mise à jour de l'extension : un build de production (URL par défaut hors localhost) oublie une URL d'API locale
+ * enregistrée dans les Paramètres, par exemple par un zip d'avant la mise en ligne de l'API (défaut `http://localhost:3000`).
+ * Sans cela, la mise à jour garde cette URL et l'extension reste sur « Impossible de joindre l'API ».
+ * Le jeton de session, émis par l'autre API, est effacé aussi. Un développeur peut remettre localhost ensuite.
+ * Renvoie `true` si une URL locale a été oubliée.
+ */
+export async function forgetLocalApiUrl(defaultUrl: string = DEFAULT_API_URL): Promise<boolean> {
+  if (isLocalApiUrl(defaultUrl)) return false; // build de développement : localhost est l'URL attendue
+  const raw = (await chrome.storage.local.get('apiUrl')) as { apiUrl?: unknown };
+  if (typeof raw.apiUrl !== 'string' || !isLocalApiUrl(raw.apiUrl)) return false;
+  await chrome.storage.local.remove('apiUrl');
+  await setSession(undefined);
+  return true;
 }
 
 export async function getToken(): Promise<string | undefined> {

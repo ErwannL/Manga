@@ -133,6 +133,7 @@ export const en: Record<MessageKey, string> = {
   'popup.sessionExpired': 'Session expired, please sign in again',
   'popup.apiAccessDenied': 'API access denied',
   'popup.urlSaved': 'URL saved, please sign in again',
+  'popup.apiUrlHint': 'The extension is looking for the API at {url}. Expected address: {expected} (Settings, API URL, then Save)',
   'popup.lang.saved': 'Language saved to your account',
   'popup.lang.localOnly': 'Language applied to this browser only: {error}',
   'popup.cache.count': 'Cached pages: {n}',

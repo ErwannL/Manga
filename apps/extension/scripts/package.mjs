@@ -13,7 +13,13 @@ const dist = join(root, 'dist');
 const toSite = process.argv.includes('--site');
 
 const apiUrl = process.env.MANGA_API_URL || process.env.PUBLIC_API_URL;
-if (!apiUrl) {
+if (!apiUrl?.trim()) {
+  // Le zip du site est celui que les utilisateurs installent : sans URL, il viserait http://localhost:3000 et
+  // afficherait « Impossible de joindre l'API ». Pour un essai local, MANGA_API_URL=http://localhost:3000 explicitement.
+  if (toSite) {
+    console.error("ERREUR : MANGA_API_URL (ou PUBLIC_API_URL) est obligatoire avec --site : le zip publié doit viser l'API de production.");
+    process.exit(1);
+  }
   console.warn("ATTENTION : MANGA_API_URL absente, l'extension pointera sur http://localhost:3000 (développement).");
 }
 const build = spawnSync(process.execPath, [join(root, 'build.mjs')], { stdio: 'inherit', env: process.env });

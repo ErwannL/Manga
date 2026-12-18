@@ -26,6 +26,15 @@ export function normalizeApiUrl(input: string): string {
   return url.origin;
 }
 
+/** Vrai si l'URL vise la machine locale (localhost, 127.0.0.1, [::1]) : une API de développement. Faux si l'URL est illisible. */
+export function isLocalApiUrl(apiUrl: string): boolean {
+  try {
+    return LOCAL_HOSTS.has(new URL(apiUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** Motif de match (host permission) couvrant l'API : tous les ports d'un hôte local, sinon l'origine exacte. */
 export function hostPermissionPattern(apiUrl: string): string {
   const url = new URL(apiUrl);
