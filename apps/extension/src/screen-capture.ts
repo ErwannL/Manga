@@ -5,13 +5,18 @@ import type { CaptureVisibleReply } from './messages.js';
  * Dernier recours pour lire une image que le site refuse de partager (autre domaine sans CORS, protection contre le
  * lien direct) : l'image est capturée telle qu'elle s'affiche à l'écran (`chrome.tabs.captureVisibleTab`, permis par
  * le clic de l'utilisateur sur l'extension). Une image plus haute que la fenêtre est capturée par morceaux en faisant
- * défiler la page, puis la position de lecture est rétablie. Les overlays de l'extension sont masqués pendant la capture.
+ * défiler la page, puis la position de lecture est rétablie. Les overlays de l'extension sont masqués pendant la capture,
+ * et les barres fixes du site (en-tête, barre de navigation en bas) sont évitées : les lignes qu'elles cachent sont lues
+ * sur une autre capture.
  */
 
 /** Hôtes des éléments de l'extension (overlays, panneau, sélection) à masquer pendant une capture. */
 const OWN_HOSTS = '[data-manga-overlay], [data-manga-batch], [data-manga-selection]';
 /** Au plus autant de captures pour une image (≈ 40 écrans) : au-delà, l'image est trop haute. */
 const MAX_SHOTS = 40;
+/** Recherche des barres fixes : pas (px) et part maximale de la zone visible qu'elles peuvent occuper en haut et en bas. */
+const BAR_SCAN_STEP_PX = 4;
+const BAR_SCAN_MAX_RATIO = 0.4;
 
 /** Lignes (px CSS, depuis le haut de l'image) visibles entre `clipTop` et `clipBottom` (px de la fenêtre). */
 export function visibleRows(rect: { top: number; height: number }, clipTop: number, clipBottom: number): { from: number; to: number } {
@@ -27,6 +32,37 @@ function scrollerOf(el: Element): Element {
     if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && p.scrollHeight > p.clientHeight + 1) return p;
   }
   return document.scrollingElement ?? document.documentElement;
+}
+
+/** Élément d'une couche fixe ou collante du site (en-tête, barre d'outils) qui passe devant l'image. */
+function isFixedBar(el: Element | null, img: HTMLImageElement): boolean {
+  for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+    if (e === img) return false;
+    const position = getComputedStyle(e).position;
+    // Une couche fixe qui contient l'image (lecteur plein écran) ne la cache pas.
+    if ((position === 'fixed' || position === 'sticky') && !e.contains(img)) return true;
+  }
+  return false;
+}
+
+/** Zone visible réduite pour exclure les barres fixes collées en haut et en bas (sondées sur 3 colonnes de l'image). */
+function unobstructed(img: HTMLImageElement, clip: { top: number; bottom: number }): { top: number; bottom: number } {
+  const r = img.getBoundingClientRect();
+  const xs = [0.25, 0.5, 0.75]
+    .map((f) => r.left + r.width * f)
+    .filter((x) => x >= 0 && x < window.innerWidth);
+  if (xs.length === 0) return clip;
+  // Sondes sur des pixels entiers, à l'intérieur de la fenêtre (elementFromPoint arrondit : 719,5 sort d'une fenêtre de 720).
+  const blocked = (y: number): boolean => {
+    const py = Math.min(window.innerHeight - 1, Math.max(0, Math.round(y)));
+    return xs.some((x) => isFixedBar(document.elementFromPoint(Math.floor(x), py), img));
+  };
+  const maxScan = (clip.bottom - clip.top) * BAR_SCAN_MAX_RATIO;
+  let top = clip.top;
+  while (top < clip.top + maxScan && blocked(top + 1)) top += BAR_SCAN_STEP_PX;
+  let bottom = clip.bottom;
+  while (bottom > clip.bottom - maxScan && blocked(bottom - 2)) bottom -= BAR_SCAN_STEP_PX;
+  return { top, bottom: Math.max(top, bottom) };
 }
 
 const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
@@ -64,27 +100,48 @@ async function capture(img: HTMLImageElement): Promise<HTMLCanvasElement> {
     let scale = 1;
     let covered = 0;
     const isPage = scroller === document.scrollingElement || scroller === document.documentElement;
-    const clip = (): { top: number; bottom: number } => {
+    const viewport = (): { top: number; bottom: number } => {
       if (isPage) return { top: 0, bottom: window.innerHeight };
       const c = scroller.getBoundingClientRect();
       return { top: Math.max(0, c.top), bottom: Math.min(window.innerHeight, c.bottom) };
     };
+    /** Zone visible sans les barres fixes du site. */
+    const clip = (): { top: number; bottom: number } => unobstructed(img, viewport());
+    // Bloqué par une barre fixe que le défilement ne peut pas dégager (haut ou bas de page atteint) : la capture suivante
+    // se fait sans défiler et lit quand même les lignes cachées de ce côté (barre comprise, au plus sa hauteur).
+    let stuck: 'none' | 'top' | 'bottom' = 'none';
+    let misses = 0;
     for (let shot = 0; shot < MAX_SHOTS && covered < height - 0.5; shot++) {
-      // Amène la première ligne pas encore capturée en haut de la zone visible, sauf si tout le reste de l'image y est déjà.
-      const r0 = img.getBoundingClientRect();
-      const c0 = clip();
-      const rows0 = visibleRows(r0, c0.top, c0.bottom);
-      if (!(rows0.from <= covered && rows0.to >= height - 0.5)) {
-        scroller.scrollTop += r0.top + covered - c0.top;
-        await settle();
+      if (stuck === 'none') {
+        // Amène la première ligne pas encore capturée en haut de la zone visible, sauf si tout le reste y est déjà.
+        const r0 = img.getBoundingClientRect();
+        const c0 = clip();
+        const rows0 = visibleRows(r0, c0.top, c0.bottom);
+        if (!(rows0.from <= covered && rows0.to >= height - 0.5)) {
+          scroller.scrollTop += r0.top + covered - c0.top;
+          await settle();
+        } else {
+          await nextFrame();
+        }
       } else {
         await nextFrame();
       }
       const r = img.getBoundingClientRect();
-      const c = clip();
-      const rows = visibleRows(r, c.top, c.bottom);
-      if (rows.to <= covered + 0.5) break; // la page ne défile plus : bas de page atteint
+      const before = clip();
+      const reachable = visibleRows(r, before.top, before.bottom);
+      if (stuck === 'none' && (reachable.from > covered + 0.5 || reachable.to <= covered + 0.5)) {
+        stuck = reachable.from > covered + 0.5 ? 'top' : 'bottom';
+        continue;
+      }
       const bitmap = await requestShot();
+      // Une barre qui s'anime (en-tête qui se replie au défilement) : on garde la zone sûre avant ET après la capture.
+      const after = clip();
+      const view = viewport();
+      const c = {
+        top: stuck === 'top' ? view.top : Math.max(before.top, after.top),
+        bottom: stuck === 'bottom' ? view.bottom : Math.min(before.bottom, after.bottom),
+      };
+      const rows = visibleRows(r, c.top, Math.max(c.top, c.bottom));
       if (!out) {
         scale = bitmap.width / window.innerWidth;
         out = document.createElement('canvas');
@@ -110,7 +167,13 @@ async function capture(img: HTMLImageElement): Promise<HTMLCanvasElement> {
         );
       }
       bitmap.close();
-      covered = rows.to;
+      if (rows.from <= covered + 0.5 && rows.to > covered + 0.5) {
+        covered = rows.to;
+        stuck = 'none';
+      } else if (stuck !== 'none' || ++misses > 3) {
+        break; // plus rien à lire (page qui ne défile plus, barre qui apparaît à chaque capture)
+      }
+      // Sinon : lignes du haut cachées au moment de la capture (barre apparue entre-temps) ; on recommence sans les sauter.
     }
     if (!out || covered < height - 1) throw new I18nError('err.imageForbidden');
     return out;
