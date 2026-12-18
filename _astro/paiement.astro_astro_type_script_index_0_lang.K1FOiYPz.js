@@ -1,0 +1,1 @@
+import{n as e}from"./billing.DshLR0WW.js";var t=e(window.location.search),n=(e,t)=>{let n=document.getElementById(e);n&&(n.hidden=!t)};n(`return-success`,t===`succes`),n(`return-cancel`,t===`annule`),n(`return-unknown`,t===`inconnu`);
