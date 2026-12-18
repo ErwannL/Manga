@@ -1,7 +1,7 @@
 import { bubbleSchema } from '@manga/shared';
 import { z } from 'zod';
 import { ApiClient, ApiError, errorText } from '@manga/client-core';
-import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateMessage, TranslateReply } from './messages.js';
+import type { BackgroundMessage, CaptureVisibleReply, ContentMessage, FetchImageReply, SimpleReply, TranslateMessage, TranslateReply } from './messages.js';
 import { forgetLocalApiUrl, getAnthropicKey, getEmail, getSettings, getToken, getTranslator } from './settings.js';
 import { translateWithCache } from './cached-translate.js';
 import { MEMORY_VERSION_TTL_MS, MemoryVersionTracker, chromeMemoryVersionStorage } from './memory-version.js';
@@ -107,6 +107,30 @@ async function fetchImage(url: string): Promise<FetchImageReply> {
   }
 }
 
+/** `captureVisibleTab` est limité à 2 appels par seconde : les captures sont espacées et passent une à une. */
+const CAPTURE_INTERVAL_MS = 550;
+let lastCapture = 0;
+let captureQueue: Promise<unknown> = Promise.resolve();
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Capture de la partie visible de l'onglet de l'appelant (permission `activeTab`, accordée par le clic sur l'extension).
+ * Refusée si l'onglet n'est plus celui affiché : on capturerait une autre page.
+ */
+async function captureVisible(tab: chrome.tabs.Tab): Promise<CaptureVisibleReply> {
+  const tr = await getTranslator();
+  try {
+    const [active] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+    if (active?.id !== tab.id) return { ok: false, message: tr.t('bg.captureNotVisible') };
+    const wait = lastCapture + CAPTURE_INTERVAL_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastCapture = Date.now();
+    return { ok: true, dataUrl: await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' }) };
+  } catch {
+    return { ok: false, message: tr.t('bg.captureFailed') };
+  }
+}
+
 const openEditorSchema = z.object({ imageUrl: z.string().min(1).max(8192), bubbles: z.array(bubbleSchema).max(200) });
 
 /** Mode éditeur : les données transitent par chrome.storage.session, l'éditeur est une page de l'extension. */
@@ -159,6 +183,14 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: un
       if (!sender.tab) return false;
       void fetchImage(msg.url).then(sendResponse);
       return true;
+    case 'capture-visible': {
+      if (!sender.tab || fromExtensionPage) return false;
+      const tab = sender.tab;
+      const run = captureQueue.then(() => captureVisible(tab));
+      captureQueue = run.catch(() => undefined);
+      void run.then(sendResponse);
+      return true;
+    }
     case 'open-editor':
       if (!sender.tab || fromExtensionPage) return false;
       void openEditor(msg)

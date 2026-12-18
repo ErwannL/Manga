@@ -21,8 +21,12 @@ button:focus-visible { outline: 3px solid #ffd400; outline-offset: 1px; }
 export interface BatchPanel {
   progress(p: BatchProgress): void;
   onStop(cb: () => void): void;
-  /** Message final ; le bouton devient « Fermer ». */
+  /** Message final ; le bouton devient « Fermer » (le panneau se retire, le suivi continue). */
   finish(text: string): void;
+  /** Réaffiche le panneau s'il a été fermé (nouveau clic sur « Traduire toute la page » pendant le suivi). */
+  show(): void;
+  /** Bouton « Arrêter le suivi » (traduction continue des images chargées en défilant) ; `undefined` le retire. */
+  onStopWatching(cb: (() => void) | undefined): void;
 }
 
 /** Panneau flottant (Shadow DOM) : progression n/total, bouton Arrêter. */
@@ -43,12 +47,25 @@ export function createBatchPanel(tr: AppTranslator): BatchPanel {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = tr.t('batch.stop');
-  panel.append(status, button);
+  const watchButton = document.createElement('button');
+  watchButton.type = 'button';
+  watchButton.textContent = tr.t('batch.stopWatching');
+  watchButton.hidden = true;
+  panel.append(status, button, watchButton);
   root.append(style, panel);
   document.documentElement.append(host);
+  /** Fermé pendant le suivi : le panneau revient dès qu'il y a du nouveau (images chargées en défilant, nouveau clic). */
+  const show = (): void => {
+    if (!host.isConnected) document.documentElement.append(host);
+  };
 
   let stopCb: (() => void) | undefined;
+  let stopWatchingCb: (() => void) | undefined;
   let finished = false;
+  watchButton.addEventListener('click', () => {
+    watchButton.hidden = true;
+    stopWatchingCb?.();
+  });
   button.addEventListener('click', () => {
     if (finished) return host.remove();
     button.disabled = true;
@@ -56,12 +73,26 @@ export function createBatchPanel(tr: AppTranslator): BatchPanel {
   });
   return {
     progress: (p) => {
+      show();
       status.textContent = tr.t('batch.progress', { done: p.done, total: p.total });
+      // Nouvelles images pendant le suivi : le panneau redevient une progression, avec « Arrêter ».
+      if (finished) {
+        finished = false;
+        button.disabled = false;
+        button.textContent = tr.t('batch.stop');
+      }
+    },
+    show,
+    onStopWatching: (cb) => {
+      stopWatchingCb = cb;
+      watchButton.hidden = cb === undefined;
     },
     onStop: (cb) => {
       stopCb = cb;
     },
     finish: (text) => {
+      // Fin d'un passage sans rien de nouveau (clic sur « Fermer » déjà fait) : on ne fait pas réapparaître le panneau.
+      if (!finished) show();
       finished = true;
       status.textContent = text;
       button.disabled = false;

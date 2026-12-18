@@ -132,8 +132,9 @@ export async function prepareStrip(
 /**
  * Point d'entrée commun (extension, PWA) : une bande verticale (hauteur / largeur > 2,5) est découpée en tranches ;
  * toute autre image est réduite d'un bloc comme avant (`prepareForUpload`). Illisible : renvoyée telle quelle (page).
+ * `tileOptions` : découpe des tranches (par exemple des tranches plus hautes pour une bande déjà assemblée par l'extension).
  */
-export async function prepareImage(image: EncodedImage, maxLongSide: number, raster: Rasterizer): Promise<PreparedInput> {
+export async function prepareImage(image: EncodedImage, maxLongSide: number, raster: Rasterizer, tileOptions: TileOptions = {}): Promise<PreparedInput> {
   let size: Size;
   try {
     size = await raster.decode(image);
@@ -142,7 +143,7 @@ export async function prepareImage(image: EncodedImage, maxLongSide: number, ras
   }
   if (isTallStrip(size)) {
     try {
-      return { kind: 'strip', strip: await prepareStrip(image, size, maxLongSide, raster) };
+      return { kind: 'strip', strip: await prepareStrip(image, size, maxLongSide, raster, tileOptions) };
     } catch {
       /* découpe impossible : repli sur la réduction d'un bloc */
     }

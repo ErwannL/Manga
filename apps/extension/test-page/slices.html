@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page de test : bande découpée en tranches, chargées au défilement (fixture CC0 du projet)</title>
+  <style>
+    html, body { margin: 0; background: #fff; }
+    body { width: 640px; margin: 0 auto; }
+    /* Comme webtoons.com : des tranches empilées sans marge, à la taille réservée avant leur chargement. */
+    img.slice { display: block; width: 640px; height: 600px; }
+    p { margin: 0; padding: 24px 0; font: 16px system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <p>Bande verticale de test (800×6000) découpée en 8 tranches de 800×750. Les 4 premières sont chargées tout de suite,
+    les 4 dernières seulement quand elles approchent de l'écran.</p>
+  <div id="strip"></div>
+  <p>Fin de l'épisode.</p>
+  <script>
+    // Image de remplacement : 1×1 transparent, étiré sur la place réservée (comme les sites qui chargent au défilement).
+    const PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    const EAGER = 4;
+    const source = new Image();
+    source.src = 'format-webtoon-ko.png';
+    source.decode().then(async () => {
+      const strip = document.getElementById('strip');
+      const urls = [];
+      for (let i = 0; i < 8; i++) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = 750;
+        canvas.getContext('2d').drawImage(source, 0, i * 750, 800, 750, 0, 0, 800, 750);
+        const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+        urls.push(URL.createObjectURL(blob));
+      }
+      const lazy = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          e.target.src = e.target.dataset.url;
+          lazy.unobserve(e.target);
+        }
+      }, { rootMargin: '200px 0px' });
+      urls.forEach((url, i) => {
+        const img = document.createElement('img');
+        img.className = 'slice';
+        img.id = `slice-${i}`;
+        img.alt = `Tranche ${i + 1}`;
+        img.width = 800;
+        img.height = 750;
+        if (i < EAGER) img.src = url;
+        else {
+          img.src = PLACEHOLDER;
+          img.dataset.url = url;
+          lazy.observe(img);
+        }
+        strip.append(img);
+      });
+      document.body.dataset.ready = 'true';
+    });
+  </script>
+</body>
+</html>
