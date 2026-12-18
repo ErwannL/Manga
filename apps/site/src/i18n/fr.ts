@@ -275,7 +275,7 @@ const frDict = {
   'account.billing.disabled': 'Le paiement n’est pas disponible pour le moment.',
   'account.keys.title': 'Clés d’API',
   'account.keys.intro':
-    'Les clés {code} donnent accès à l’API éditeurs en votre nom. Gardez-les secrètes : elles ne doivent jamais figurer dans un site public ni dans un dépôt de code.',
+    'Les clés {code} donnent accès à l’API éditeurs en votre nom. Gardez-les secrètes : elles ne doivent jamais figurer dans un site public ni dans un dépôt de code. L’extension n’en a pas besoin : elle se connecte avec votre email et votre mot de passe, et traduit avec votre clé Anthropic ({anthropicPrefix}).',
   'account.keys.name': 'Nom de la nouvelle clé',
   'account.keys.hint': 'Par exemple « Studio, production ». 80 caractères maximum.',
   'account.keys.create': 'Créer une clé',

@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { buildManifest, parseBuildApiUrl } from '../scripts/manifest.mjs';
@@ -75,6 +77,16 @@ describe('URL d’API de production (build)', () => {
     expect(built.optional_host_permissions).toContain('http://localhost/*');
     expect(built.optional_host_permissions).toContain('https://*/*');
     expect(JSON.stringify(built)).not.toContain('<all_urls>');
+  });
+
+  it('--site (zip publié sur le site) : refuse de construire sans URL d’API, qui viserait localhost', () => {
+    const env = { ...process.env };
+    delete env['MANGA_API_URL'];
+    delete env['PUBLIC_API_URL'];
+    const script = fileURLToPath(new URL('../scripts/package.mjs', import.meta.url));
+    const run = spawnSync(process.execPath, [script, '--site'], { env, encoding: 'utf8' });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/MANGA_API_URL.*obligatoire avec --site/);
   });
 
   it('la version du manifest suit celle du package', () => {

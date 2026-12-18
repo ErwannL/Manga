@@ -135,6 +135,7 @@ export const fr = {
   'popup.sessionExpired': 'Session expirée, reconnectez-vous',
   'popup.apiAccessDenied': "Accès à l'API refusé",
   'popup.urlSaved': 'URL enregistrée, reconnectez-vous',
+  'popup.apiUrlHint': "L'extension cherche l'API à l'adresse {url}. Adresse attendue : {expected} (Paramètres, URL de l'API, puis Enregistrer)",
   'popup.lang.saved': 'Langue enregistrée sur votre compte',
   'popup.lang.localOnly': 'Langue appliquée sur ce navigateur seulement : {error}',
   'popup.cache.count': 'Pages en cache : {n}',

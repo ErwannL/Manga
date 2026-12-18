@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiError, hashBubbleText } from '../src/api-client.js';
-import { DEFAULT_API_URL, hostPermissionPattern, normalizeApiUrl } from '../src/api-url.js';
+import { DEFAULT_API_URL, hostPermissionPattern, isLocalApiUrl, normalizeApiUrl } from '../src/api-url.js';
 
 const quota = {
   plan: 'free',
@@ -197,6 +197,15 @@ describe('URL de l\'API', () => {
   it('calcule le motif de host permission', () => {
     expect(hostPermissionPattern('http://localhost:3000')).toBe('http://localhost/*');
     expect(hostPermissionPattern('https://api.example.com')).toBe('https://api.example.com/*');
+  });
+
+  it('reconnaît une API locale (développement)', () => {
+    expect(isLocalApiUrl('http://localhost:3000')).toBe(true);
+    expect(isLocalApiUrl('http://127.0.0.1:8080')).toBe(true);
+    expect(isLocalApiUrl('http://[::1]:3000')).toBe(true);
+    expect(isLocalApiUrl('https://games.example.net:8443')).toBe(false);
+    expect(isLocalApiUrl('https://localhost.example.com')).toBe(false);
+    expect(isLocalApiUrl('pas une url')).toBe(false);
   });
 });
 

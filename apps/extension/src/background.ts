@@ -2,14 +2,16 @@ import { bubbleSchema } from '@manga/shared';
 import { z } from 'zod';
 import { ApiClient, ApiError, errorText } from '@manga/client-core';
 import type { BackgroundMessage, ContentMessage, FetchImageReply, SimpleReply, TranslateMessage, TranslateReply } from './messages.js';
-import { getAnthropicKey, getEmail, getSettings, getToken, getTranslator } from './settings.js';
+import { forgetLocalApiUrl, getAnthropicKey, getEmail, getSettings, getToken, getTranslator } from './settings.js';
 import { translateWithCache } from './cached-translate.js';
 import { MEMORY_VERSION_TTL_MS, MemoryVersionTracker, chromeMemoryVersionStorage } from './memory-version.js';
 import { TranslationCache } from './translation-cache.js';
 
 const MENU_ID = 'manga-translate-image';
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
+  // Mise à jour (zip remplacé puis rechargé) : une URL d'API locale restée enregistrée repasse à l'URL de production.
+  if (details.reason === 'update') void forgetLocalApiUrl().catch(() => undefined);
   void getTranslator().then((tr) =>
     chrome.contextMenus.create(
       { id: MENU_ID, title: tr.t('bg.menu.translateImage'), contexts: ['image'] },

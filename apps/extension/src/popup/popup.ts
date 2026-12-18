@@ -11,7 +11,7 @@ import {
 } from '@manga/shared';
 import { ApiClient, ApiError, applyI18n, errorText, frTranslator, translatorFor } from '@manga/client-core';
 import type { AppTranslator } from '@manga/client-core';
-import { hostPermissionPattern, normalizeApiUrl } from '@manga/client-core';
+import { DEFAULT_API_URL, hostPermissionPattern, normalizeApiUrl } from '@manga/client-core';
 import type { SimpleReply } from '../messages.js';
 import { getAnthropicKey, getEmail, getSettings, getToken, saveSettings, setAnthropicKey, setSession } from '../settings.js';
 import { clearLocalReadingData, countCachedPages } from '../local-data.js';
@@ -31,6 +31,16 @@ const say = (text: string, isError = false): void => {
   message.classList.toggle('error', isError);
 };
 const failText = (e: unknown): string => errorText(e, tr);
+
+/**
+ * API injoignable alors que l'URL des Paramètres n'est pas celle du build (par exemple `http://localhost:3000` restée
+ * d'une ancienne version) : le message rappelle l'URL utilisée et l'URL attendue, pour corriger sans aide.
+ */
+const loginFailText = (e: unknown, apiUrl: string | undefined): string => {
+  const text = failText(e);
+  if (!(e instanceof ApiError) || e.code !== 'NETWORK' || apiUrl === undefined || apiUrl === DEFAULT_API_URL) return text;
+  return `${text}. ${tr.t('popup.apiUrlHint', { url: apiUrl, expected: DEFAULT_API_URL })}`;
+};
 
 /** Sélecteur de langue cible : « Recommandées » (fr, en) puis « Bêta », comme sur le site. Reconstruit au changement de langue de l'interface. */
 function fillLanguageSelect(): void {
@@ -156,8 +166,9 @@ $<HTMLFormElement>('login-form').addEventListener('submit', (ev) => {
   ev.preventDefault();
   void (async () => {
     say(tr.t('popup.signingIn'));
+    let apiUrl: string | undefined;
     try {
-      const { apiUrl } = await getSettings();
+      ({ apiUrl } = await getSettings());
       if (!(await ensureHostAccess(apiUrl))) throw new Error(tr.t('popup.apiAccessDenied'));
       const email = $<HTMLInputElement>('email').value.trim();
       const res = await new ApiClient({ baseUrl: apiUrl }).login(email, $<HTMLInputElement>('password').value);
@@ -166,7 +177,7 @@ $<HTMLFormElement>('login-form').addEventListener('submit', (ev) => {
       say('');
       await render();
     } catch (e) {
-      say(failText(e), true);
+      say(loginFailText(e, apiUrl), true);
     }
   })();
 });
