@@ -52,15 +52,23 @@ enregistré sur votre compte.
 
 ## 3. Traduire une page
 
-Deux façons de lancer une traduction sur une page web :
+Trois façons de lancer une traduction sur une page web :
 
 - **Clic droit** sur une image, puis « Traduire cette image » ;
 - **Popup** → « Sélectionner une image de la page » : survolez puis cliquez, ou utilisez les flèches / Tab puis Entrée au
-  clavier. Échap annule.
+  clavier. Échap annule ;
+- **Popup** → « Traduire toute la page » : toutes les images déjà chargées, deux à la fois, puis **suivi** : les images qui se
+  chargent ensuite (en faisant défiler) sont traduites au fur et à mesure, sans retraduire celles qui le sont déjà. Le panneau en
+  bas à droite montre l'avancement ; « Arrêter le suivi » l'interrompt, « Fermer » le range (il revient s'il y a du nouveau).
 
 La traduction apparaît **superposée** à l'image : le texte d'origine est effacé dans la forme de la bulle et la traduction y est
-lettrée. Un bouton permet de masquer ou réafficher la couche ; la page elle-même n'est jamais modifiée. Le texte traduit reste
-lisible par les lecteurs d'écran.
+lettrée. La barre de commandes est repliée en un petit bouton « 文 » dans le coin de l'image : un clic l'ouvre (masquer ou
+réafficher la couche, mode éditeur, fermer). La page elle-même n'est jamais modifiée. Le texte traduit reste lisible par les
+lecteurs d'écran.
+
+**Image que le site refuse de partager** (message « accès refusé par le site » dans les anciennes versions) : Lumiraw attend
+d'abord que l'image soit chargée, puis, si le site interdit de relire l'image, la lit **à l'écran**, comme une capture : la page
+défile un instant pendant la lecture puis revient à sa place. Gardez l'onglet au premier plan pendant ce temps.
 
 Une page déjà traduite est gardée dans le **cache local** de votre navigateur (textes et positions, jamais d'image) : la
 retraduire ne consomme rien. *Paramètres* → « Vider le cache » l'efface.
@@ -125,6 +133,12 @@ Une image beaucoup plus haute que large (hauteur / largeur > 2,5) est **découp�
 l'ordre pour que chaque tranche profite du contexte de la précédente, puis recollées en supprimant les doublons. Chaque tranche
 compte pour **une page de quota** (décompte provisoire) : une bande de 6 tranches coûte 6 pages, 12 tranches au plus. Une tranche
 en échec est remboursée. Une tranche déjà en cache ne coûte rien.
+
+**Épisode découpé en images empilées** (cas des sites officiels de webtoons : une suite d'images de 690×1280 environ, chargées en
+faisant défiler) : Lumiraw reconnaît les images posées bord à bord et les **recolle par lots de 4 au plus**, avec un morceau de
+l'image voisine pour contexte. Une bulle à cheval sur deux images est donc lue en entier ; « Sélectionner une image » choisit le
+lot entier, et la traduction couvre tout le lot (une seule barre, dans son coin). Les répliques écrites sans bulle, à côté d'un
+personnage, sont aussi traduites.
 
 ## 8. Application mobile (PWA)
 
