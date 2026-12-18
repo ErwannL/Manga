@@ -1,0 +1,25 @@
+{
+  "name": "@manga/client-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Code client partagé (extension et PWA mobile), sans dépendance à chrome.* : client d'API, réduction d'image, mise en page et rendu de l'overlay.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@manga/lettering": "^0.1.0",
+    "@manga/shared": "^0.1.0",
+    "zod": "^4.6.7"
+  }
+}

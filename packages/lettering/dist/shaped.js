@@ -1,0 +1,688 @@
+import { luminance, textColorFor } from './background.js';
+import { relToPx } from './geometry.js';
+import { fitInShape } from './fit-shape.js';
+import { contourDarkness, frameLineMask, glyphFallback, glyphFallbackPatch, inkResidue, interiorPatch, interiorTextShape, locateInterior, opaqueInteriorPatch, translucentPatch } from './interior.js';
+import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
+import { clampRect, growRect, sampleRing } from './mask.js';
+import { analyzeOnArt, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect, sfxArtPatch, unrotatedSize } from './onart.js';
+import { floodComponent } from './pixelops.js';
+import { insetShape, shapeBounds, shapeFromBubble } from './shape.js';
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+/** Style typographique historique (selon `style` seul). */
+export function textStyleFor(style) {
+    return textLookFor({ style }).style;
+}
+/** Casse du lettrage : naturelle (celle de la traduction) sauf cris et onomatopées, en capitales. */
+export function applyCase(text, style) {
+    return style === 'shout' || style === 'sfx' ? text.toLocaleUpperCase('fr') : text;
+}
+function parseHex(hex) {
+    if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex))
+        return undefined;
+    return { r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5, 7), 16) };
+}
+/** Rapport de contraste WCAG entre deux couleurs. */
+export function contrastRatio(a, b) {
+    const la = luminance(a);
+    const lb = luminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+/** Part du rayon de la forme réservée au trait et aux picots du bord, selon le contour (forme de repli). */
+const SHAPE_INSET = { oval: 0.1, cloud: 0.12, jagged: 0.15, rect: 0.06, none: 0.03 };
+/**
+ * Part de contours structurels (visage, personnage) du voisinage au-delà de laquelle un texte libre (pas une onomatopée, voir
+ * `SFX_IMPOSSIBLE_DETAIL`) posé sur le dessin n'est pas effacé : on garde l'original et on écrit une légende. En dessous, fond lisse, grainé, fumé ou éclaboussé : effacement et lettrage sur place.
+ */
+export const BUSY_DETAIL = 0.3;
+/** Onomatopée de grande taille (hauteur d'encre en px) : le décor chargé autour pèse moins, on tolère un peu plus de détail avant de renoncer à l'effacer. */
+const LARGE_SFX_PX = 100;
+const LARGE_SFX_BUSY_BONUS = 0.06;
+/**
+ * Onomatopée sur le dessin impossible à effacer proprement (seul cas où elle garde une légende) : ses glyphes dilatés couvrent plus de
+ * `SFX_IMPOSSIBLE_COVER` (60 %) de sa boîte ET le voisinage est un dessin très détaillé (part de contours structurels au-delà de
+ * `SFX_IMPOSSIBLE_DETAIL`, un visage en gros plan). Partout ailleurs, même sur un personnage ou un vêtement, elle est effacée par
+ * reconstruction et la traduction est redessinée par-dessus, grande, dans le même style : elle masque le reste de la reconstruction.
+ */
+export const SFX_IMPOSSIBLE_COVER = 0.6;
+export const SFX_IMPOSSIBLE_DETAIL = 0.45;
+/** Vrai si l'onomatopée analysée tombe dans le cas « impossible » (voir `SFX_IMPOSSIBLE_COVER`). */
+export function sfxImpossible(an) {
+    let covered = 0;
+    for (const v of an.erase)
+        covered += v;
+    return an.detail > SFX_IMPOSSIBLE_DETAIL && covered > SFX_IMPOSSIBLE_COVER * Math.max(1, an.ink.width * an.ink.height);
+}
+/** Panneau de taille « affiche » (côtés minimal et maximal de la zone de texte, px) : assez grand pour qu'une légende ait un sens. */
+const POSTER_MIN_SIDE = 60;
+const POSTER_MIN_LONG = 120;
+/** Raccord (écart au voisin non peint rapporté à l'écart naturel du dessin) au-delà duquel un effacement sur le dessin est jugé abîmé. */
+export const DAMAGED_SEAM_RATIO = 2;
+/** Zone reconstruite bien plus lisse (énergie de gradient / voisinage < ce seuil) que le dessin autour (énergie > `DAMAGED_RING_ENERGY`) : plaque floue ou en blocs. */
+export const DAMAGED_ENERGY_RATIO = 0.4;
+export const DAMAGED_RING_ENERGY = 8;
+/** Surface peinte (px) à partir de laquelle une zone lissée sur un dessin chargé se voit (une petite zone sur du grain ne se voit pas). */
+export const DAMAGED_MIN_AREA = 20000;
+/** Taille de police minimale lisible, proportionnelle à la largeur de la page. */
+const legibleMin = (surface) => clamp(Math.round(surface.width * 0.012), 9, 14);
+const rectShape = (r) => ({ kind: 'rect', x: r.x, y: r.y, width: r.width, height: r.height });
+/** Boîte englobante des pixels peints (alpha > 0) d'une pièce. */
+function patchBounds(patch) {
+    const { rect, rgba } = patch;
+    let x0 = rect.width;
+    let y0 = rect.height;
+    let x1 = -1;
+    let y1 = -1;
+    for (let y = 0; y < rect.height; y++)
+        for (let x = 0; x < rect.width; x++) {
+            if ((rgba[(y * rect.width + x) * 4 + 3] ?? 0) === 0)
+                continue;
+            if (x < x0)
+                x0 = x;
+            if (x > x1)
+                x1 = x;
+            if (y < y0)
+                y0 = y;
+            if (y > y1)
+                y1 = y;
+        }
+    return x1 < 0 ? { x: rect.x, y: rect.y, width: 0, height: 0 } : { x: rect.x + x0, y: rect.y + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+/** Composante de `free` qui contient le pixel de `ink` le plus proche du centre : zone de texte du repli (hors glyphes). */
+function fallbackTextShape(free, rect, ink) {
+    const w = rect.width;
+    const h = rect.height;
+    const cx = Math.round(ink.x + ink.width / 2 - rect.x);
+    const cy = Math.round(ink.y + ink.height / 2 - rect.y);
+    let start = -1;
+    for (let r = 0; r < Math.max(w, h) && start < 0; r++) {
+        for (let dy = -r; dy <= r && start < 0; dy++)
+            for (let dx = -r; dx <= r; dx++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) !== r)
+                    continue;
+                const x = cx + dx;
+                const y = cy + dy;
+                if (x >= 0 && y >= 0 && x < w && y < h && free[y * w + x]) {
+                    start = y * w + x;
+                    break;
+                }
+            }
+    }
+    if (start < 0)
+        return undefined;
+    const comp = new Uint8Array(w * h);
+    for (const p of floodComponent(free, w, h, start, new Uint8Array(w * h)).pixels)
+        comp[p] = 1;
+    return interiorTextShape(comp, rect);
+}
+const emptyPlan = (shape, kind, look, bboxPx) => ({
+    shape,
+    cleanShape: rectShape({ x: bboxPx.x, y: bboxPx.y, width: 0, height: 0 }),
+    textShape: shape,
+    background: { r: 255, g: 255, b: 255 },
+    mode: 'skip',
+    textRect: bboxPx,
+    maskRect: { x: bboxPx.x, y: bboxPx.y, width: 0, height: 0 },
+    kind,
+    look,
+    sourceGlyph: 0,
+});
+/** Pixels d'encre résiduelle tolérés après reconstruction d'une bulle translucide (au-delà : aplat opaque). */
+const TRANSLUCENT_MAX_RESIDUE = 40;
+/** Bulle translucide : part minimale du pourtour faite d'un trait sombre, et décalage maximal (part de la hauteur de la boîte) de la recherche. */
+const TRANSLUCENT_MIN_CONTOUR = 0.6;
+const TRANSLUCENT_MAX_SHIFT = 0.25;
+/** Écart de luminance (0..255) au fond au-delà duquel un pixel de la pièce n'est plus « du fond ». */
+const DIRTY_LUM_GAP = 30;
+const DIRTY_RATIO = 0.025;
+const DIRTY_MIN_PX = 300;
+/**
+ * Vrai si la pièce de nettoyage d'une bulle à fond uni n'est pas propre : trop de ses pixels peints restent éloignés de la couleur du
+ * fond (reste de glyphes, trait de cadre mal reconstruit, halo). Une pièce propre est quasi uniforme : moins de 1 % d'écart sur les
+ * bulles saines, plus de 4 % sur celles à moitié effacées.
+ */
+export function patchIsDirty(patch, fill) {
+    if (!patch)
+        return false;
+    const bg = 0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b;
+    const { width: pw, height: ph } = patch.rect;
+    const offMask = new Uint8Array(pw * ph);
+    let total = 0;
+    for (let i = 0; i < pw * ph; i++) {
+        const o = i * 4;
+        if ((patch.rgba[o + 3] ?? 0) < 128)
+            continue;
+        total++;
+        const l = 0.299 * (patch.rgba[o] ?? 0) + 0.587 * (patch.rgba[o + 1] ?? 0) + 0.114 * (patch.rgba[o + 2] ?? 0);
+        if (Math.abs(l - bg) > DIRTY_LUM_GAP)
+            offMask[i] = 1;
+    }
+    // Un long trait droit (bord de case reconstruit à travers la bulle) n'est pas un reste de texte.
+    const lines = frameLineMask(pw, ph, offMask);
+    let off = 0;
+    for (let i = 0; i < pw * ph; i++)
+        if (offMask[i] && !lines[i])
+            off++;
+    return off >= DIRTY_MIN_PX && off > DIRTY_RATIO * total;
+}
+/** Vrai si la zone de texte contient le texte d'origine d'une ligne : des lignes aussi larges que l'encre sur 0,8 fois sa hauteur. */
+function maskFitsInk(shape, ink) {
+    // Seul un texte d'origine sur une ligne est vérifié : un bloc de plusieurs lignes épouse déjà la forme de la bulle.
+    if (ink.width < 2.2 * ink.height)
+        return true;
+    if (shape.height < 0.8 * ink.height)
+        return false;
+    let rowsWide = 0;
+    for (let y = 0; y < shape.height; y++) {
+        let c = 0;
+        for (let x = 0; x < shape.width; x++)
+            c += shape.data[y * shape.width + x] ?? 0;
+        if (c >= 0.9 * ink.width)
+            rowsWide++;
+    }
+    return rowsWide >= 0.8 * ink.height;
+}
+/** Zones de nettoyage et de texte d'une bulle, ou undefined si sa bbox est vide. */
+export function planShapedBubble(surface, spec, options = {}, others = [], exclude = []) {
+    const { width: W, height: H } = surface;
+    const bboxPx = relToPx(spec.bbox, W, H);
+    if (!bboxPx)
+        return undefined;
+    const textPx = spec.textBox ? relToPx(spec.textBox, W, H) : undefined;
+    const kind = spec.kind ?? kindFromStyle(spec.style);
+    const voice = spec.voice ?? voiceFromStyle(spec.style);
+    const look = textLookFor({ kind, voice, style: spec.style });
+    let shapeHint = spec.shape ?? (kind === 'bubble' ? 'oval' : kind === 'narration' ? (spec.polygon ? 'rect' : 'none') : 'none');
+    // Bandeau hérité sans forme : si le bord intérieur de sa boîte est un aplat, c'est un cadre rectangulaire.
+    if (!spec.shape && kind === 'narration' && !spec.polygon) {
+        const inner = growRect(bboxPx, -8, -8);
+        if (inner.width > 8 && inner.height > 8 && sampleRing(surface, inner, 3, 0).spread <= 6)
+            shapeHint = 'rect';
+    }
+    const framed = (kind === 'bubble' || kind === 'narration') && (shapeHint !== 'none' || spec.polygon !== undefined);
+    const bubbleShape = shapeFromBubble(spec.bbox, spec.polygon, kind === 'narration' || shapeHint === 'rect' ? 'narration' : undefined, W, H);
+    if (!bubbleShape)
+        return undefined;
+    if (spec.partial)
+        return emptyPlan(bubbleShape, kind, look, bboxPx);
+    const chars = [...(spec.sourceText ?? '').replace(/\s+/g, '')].length;
+    // Taille d'un caractère d'origine : estimation par la surface (caractères carrés), corrigée par la hauteur d'une ligne (un texte
+    // latin proportionnel est plus étroit que large-carré : la surface la sous-estime).
+    const glyphSize = (ext) => {
+        if (chars <= 0)
+            return 0;
+        const byArea = Math.sqrt((ext.width * ext.height) / (chars * 1.25));
+        const lines = Math.max(1, Math.round(ext.height / (1.3 * byArea)));
+        return Math.max(byArea, ext.height / lines / 1.05);
+    };
+    // Point de départ de la recherche des glyphes : boîte serrée du modèle ; sinon le cœur de la bulle (les pixels font le reste).
+    const core = clampRect({ x: bboxPx.x + bboxPx.width * 0.15, y: bboxPx.y + bboxPx.height * 0.15, width: bboxPx.width * 0.7, height: bboxPx.height * 0.7 }, W, H) ?? bboxPx;
+    const seed = textPx && textPx.width >= 3 && textPx.height >= 3 ? textPx : framed ? core : bboxPx;
+    if (framed) {
+        const barrier = kind === 'narration' || shapeHint === 'rect' ? 'rect' : 'ellipse';
+        const base = { seed, bbox: bboxPx, barrier, hint: parseHex(spec.fill) };
+        // Boîte du modèle parfois décalée (jusqu'à une demi-hauteur) : on cherche le vrai amas de glyphes autour d'elle.
+        const located = locateInterior(surface, base, { chars, others, exclude });
+        const input = located?.input ?? base;
+        const an = located?.analysis;
+        if (an) {
+            let patch = interiorPatch(an);
+            // Jamais d'effacement à moitié. Pièce « sale » (fond non uni : bulle translucide où le dessin se voit au travers) : les glyphes
+            // sont reconstruits par exemplaires à partir du voile et du dessin voisins ; s'il reste de l'encre, tout l'intérieur est repeint en
+            // aplat de la couleur de la bulle (le contour reste intact). Le texte est toujours lettré dans la bulle, jamais en légende.
+            if (patchIsDirty(patch, an.fill)) {
+                // Seulement pour une vraie bulle : trait sombre tout autour, trouvée à la boîte du modèle (pas une zone claire du dessin trouvée
+                // par la recherche décalée). Sinon, comme avant : l'original reste et la traduction va en légende.
+                const dy = located?.dy ?? 0;
+                if (contourDarkness(an) < TRANSLUCENT_MIN_CONTOUR || Math.abs(dy) > TRANSLUCENT_MAX_SHIFT * bboxPx.height)
+                    return captionPlan(surface, bubbleShape, an.ink, kind, look, glyphSize(an.ink));
+                const veil = translucentPatch(an);
+                patch = inkResidue(an, veil) <= TRANSLUCENT_MAX_RESIDUE ? veil : opaqueInteriorPatch(an);
+            }
+            const textShape = interiorTextShape(an.interior, an.rect);
+            const ink = an.ink;
+            const fallbackShape = insetShape(bubbleShape, Math.round(Math.min(bboxPx.width, bboxPx.height) * 0.08));
+            const maskRect = patchBounds(patch);
+            return {
+                shape: bubbleShape,
+                cleanShape: rectShape(maskRect),
+                // Zone de texte trop exiguë (intérieur translucide ou rogné) pour contenir le texte d'origine : le rectangle de l'encre, un peu élargi.
+                textShape: !textShape ? fallbackShape : maskFitsInk(textShape, ink) ? textShape : rectShape(growRect(ink, Math.round(ink.width * 0.04), Math.round(ink.height * 0.1))),
+                background: an.fill,
+                mode: 'fill',
+                textRect: ink,
+                maskRect,
+                kind,
+                look,
+                sourceGlyph: glyphSize(ink),
+                patch,
+                interior: an.closure,
+                boxy: barrier === 'rect',
+            };
+        }
+        const fb = glyphFallback(surface, input);
+        if (fb) {
+            const patch = glyphFallbackPatch(fb);
+            const textShape = fallbackTextShape(fb.free, fb.rect, fb.ink);
+            const small = Math.min(bboxPx.width, bboxPx.height);
+            const inset = Math.max(3, Math.round(small * SHAPE_INSET[shapeHint === 'none' ? 'oval' : shapeHint]));
+            const fallbackShape = insetShape(bubbleShape, inset);
+            const maskRect = patchBounds(patch);
+            return {
+                shape: bubbleShape,
+                cleanShape: rectShape(maskRect),
+                textShape: textShape ?? fallbackShape,
+                background: fb.fill,
+                mode: 'fill',
+                textRect: fb.ink,
+                maskRect,
+                kind,
+                look,
+                sourceGlyph: glyphSize(fb.ink),
+                patch,
+                interior: 'glyphs',
+                boxy: barrier === 'rect',
+            };
+        }
+        // Ni intérieur ni glyphes isolables : le texte d'origine reste, la traduction va en légende.
+        return captionPlan(surface, bubbleShape, seed, kind, look, glyphSize(seed));
+    }
+    // Texte posé sur le dessin (onomatopée, texte libre, bandeau sans cadre).
+    const policy = options.sfxPolicy ?? 'auto';
+    const onArtSeed = textPx && textPx.width >= 3 && textPx.height >= 3 ? textPx : bboxPx;
+    // Panneau (étiquette d'objet, affiche, couverture) : ni dialogue ni récitatif, jamais repeint. Texte déjà latin : rien à faire.
+    if (voice === 'sign' && kind !== 'narration') {
+        const mode = options.signText ?? 'skip';
+        const latin = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]*$/u.test(spec.sourceText ?? '');
+        const poster = Math.min(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_SIDE && Math.max(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_LONG;
+        if (latin || (mode === 'skip' && !poster))
+            return emptyPlan(bubbleShape, kind, look, bboxPx);
+        return captionPlan(surface, bubbleShape, onArtSeed, kind, look, glyphSize(onArtSeed));
+    }
+    const an = policy === 'caption' ? undefined : analyzeOnArt(surface, onArtSeed);
+    // Onomatopée sur le dessin : toujours effacée (reconstruction par exemplaires) et redessinée en place, sauf cas impossible.
+    const sfxOnArt = kind === 'sfx' && an !== undefined && !an.smooth && !sfxImpossible(an);
+    const calm = an !== undefined && (an.smooth || policy === 'erase' || an.detail <= BUSY_DETAIL + (an.ink.height >= LARGE_SFX_PX ? LARGE_SFX_BUSY_BONUS : 0));
+    // Garde-fou qualité : on mesure la pièce de nettoyage réellement produite ; un raccord visible avec le dessin (plaques, blocs sur un
+    // personnage ou un vêtement) rend l'effacement pire que le texte d'origine : on garde l'original et on écrit une légende au calme.
+    const guarded = sfxOnArt ? sfxArtPatch(surface, an, exclude) : calm && policy !== 'erase' ? onArtPatch(an) : undefined;
+    const residual = !sfxOnArt && guarded !== undefined && an !== undefined && !an.smooth ? inpaintResidual(an, guarded) : undefined;
+    const damaged = residual !== undefined && (residual.seamRatio > DAMAGED_SEAM_RATIO || (residual.energyRatio < DAMAGED_ENERGY_RATIO && residual.ringEnergy > DAMAGED_RING_ENERGY && residual.area >= DAMAGED_MIN_AREA));
+    if (an && (calm || sfxOnArt) && !damaged) {
+        const patch = guarded ?? onArtPatch(an);
+        const maskRect = patchBounds(patch);
+        // Narration claire sur fond sombre : l'analyse prend parfois l'ombre douce (large, la plus « profonde ») pour le remplissage et le
+        // texte clair pour son contour. Hors onomatopée, on rétablit texte clair + ombre douce.
+        let fillColor = an.fillColor;
+        let outlineColor = an.outlineColor;
+        let shadow = false;
+        if (kind !== 'sfx' && outlineColor && luminance(fillColor) < 0.1 && luminance(outlineColor) > 0.6 && luminance(sampleRing(surface, an.ink, 6, 2).median) < 0.25) {
+            [fillColor, outlineColor] = [outlineColor, fillColor];
+            shadow = true;
+        }
+        else if (kind !== 'sfx' && outlineColor && luminance(fillColor) > 0.6 && luminance(outlineColor) < 0.1)
+            shadow = true;
+        const angle = Math.abs(an.angle) >= (2 * Math.PI) / 180 ? an.angle : 0;
+        const redrawBox = redrawRect(surface, an.ink, angle, an.outlineWidth);
+        const textShape = rectShape(redrawBox);
+        const upright = unrotatedSize(an.ink, angle);
+        const strokeEm = outlineColor ? clamp((2 * an.outlineWidth) / Math.max(8, upright.height), 0.06, 0.3) : 0.12;
+        return {
+            shape: bubbleShape,
+            cleanShape: rectShape(maskRect),
+            textShape,
+            background: fillColor,
+            mode: 'erase',
+            textRect: an.ink,
+            maskRect,
+            kind,
+            look,
+            sourceGlyph: glyphSize(an.ink),
+            patch,
+            redraw: {
+                fill: fillColor,
+                ...(outlineColor ? { outline: outlineColor } : {}),
+                ...(shadow ? { shadow: true } : {}),
+                angle,
+                strokeEm,
+                srcWidth: upright.width,
+                room: redrawRoom(surface, an.ink, redrawBox, an.outlineWidth),
+            },
+            boxy: true,
+            edgeDensity: an.edgeDensity,
+            detail: an.detail,
+        };
+    }
+    const cap = captionPlan(surface, bubbleShape, an?.ink ?? onArtSeed, kind, look, glyphSize(an?.ink ?? onArtSeed));
+    return an ? { ...cap, edgeDensity: an.edgeDensity, detail: an.detail } : cap;
+}
+const normText = (t) => (t ?? '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+/** Part (0..1) de l'aire de la plus petite des deux boîtes recouverte par l'autre. */
+function containment(a, b) {
+    const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    const small = Math.min(a.w * a.h, b.w * b.h);
+    return w > 0 && h > 0 && small > 0 ? (w * h) / small : 0;
+}
+/** Texte d'au plus ce nombre de caractères (hors ponctuation) : fragment (« LE », « … », « OF ») plutôt qu'une bulle. */
+const FRAGMENT_CHARS = 6;
+/** Recouvrement (part de la plus petite boîte) au-delà duquel une région est redondante avec une autre. */
+const REDUNDANT_OVERLAP = 0.75;
+/** Région de ponctuation seule (« … ») : elle appartient à la région voisine dès qu'elles se recouvrent un peu. */
+const PUNCT_OVERLAP = 0.3;
+/**
+ * Régions à ne ni nettoyer ni lettrer (marquées `partial`) : (1) un fragment (texte court, ou texte contenu dans celui de l'autre) dont
+ * la boîte est presque entièrement dans celle d'une région plus grande est un doublon de détection (il serait lettré par-dessus l'autre) ;
+ * (2) une « traduction » identique au texte d'origine (logo, marque, mot déjà latin) : le dessin n'est pas touché.
+ */
+export function dropRedundantSpecs(specs) {
+    const drop = new Set();
+    specs.forEach((a, i) => {
+        const src = normText(a.sourceText);
+        if (src.length >= 2 && src === normText(a.text))
+            drop.add(i);
+    });
+    specs.forEach((a, i) => {
+        if (a.partial || drop.has(i))
+            return;
+        const areaA = a.bbox.w * a.bbox.h;
+        const srcA = normText(a.sourceText);
+        specs.forEach((b, j) => {
+            if (i === j || b.partial || drop.has(j) || b.bbox.w * b.bbox.h <= areaA)
+                return;
+            if (containment(a.bbox, b.bbox) < (srcA === '' ? PUNCT_OVERLAP : REDUNDANT_OVERLAP))
+                return;
+            const srcB = normText(b.sourceText);
+            if ([...srcA].length <= FRAGMENT_CHARS || (srcA !== '' && srcB.includes(srcA)))
+                drop.add(i);
+        });
+    });
+    return specs.map((sp, i) => (drop.has(i) ? { ...sp, partial: true } : sp));
+}
+/** Marge (px) entre le texte redessiné et le cadre de la case. */
+const PANEL_MARGIN = 4;
+/**
+ * Demi-étendues (px) disponibles autour du centre de `rect` avant de toucher le cadre de la case (marge et contour compris) : le texte
+ * redessiné peut grandir sur place, sans se décaler, jusqu'à ces limites.
+ */
+export function redrawRoom(surface, ink, rect, outlineWidth) {
+    const panel = panelBounds(surface, ink);
+    const m = PANEL_MARGIN + Math.max(2, outlineWidth);
+    const cx = rect.x + rect.width / 2;
+    const cy = rect.y + rect.height / 2;
+    return {
+        x: Math.max(4, Math.min(cx - (panel.left + m), panel.right + 1 - m - cx)),
+        y: Math.max(4, Math.min(cy - (panel.top + m), panel.bottom + 1 - m - cy)),
+    };
+}
+/**
+ * Boîte droite (avant rotation autour de son centre) du texte redessiné : la taille du texte d'origine redressé, à peine élargie
+ * (+12 % en largeur, +10 % en hauteur), centrée sur le centre d'origine ; réduite puis décalée pour que la boîte tournée (contour compris)
+ * reste dans la case, à `PANEL_MARGIN` px de son cadre.
+ */
+export function redrawRect(surface, ink, angle, outlineWidth) {
+    const up = unrotatedSize(ink, angle);
+    let bw = up.width * 1.12;
+    let bh = up.height * 1.1;
+    const panel = panelBounds(surface, ink);
+    const m = PANEL_MARGIN + Math.max(2, outlineWidth);
+    const innerW = Math.max(8, panel.right - panel.left + 1 - 2 * m);
+    const innerH = Math.max(8, panel.bottom - panel.top + 1 - 2 * m);
+    const c = Math.cos(Math.abs(angle));
+    const s = Math.sin(Math.abs(angle));
+    const k = Math.min(1, innerW / (bw * c + bh * s), innerH / (bw * s + bh * c));
+    bw *= k;
+    bh *= k;
+    const ex = (bw * c + bh * s) / 2;
+    const ey = (bw * s + bh * c) / 2;
+    const cx = clamp(ink.x + ink.width / 2, panel.left + m + ex, panel.right + 1 - m - ex);
+    const cy = clamp(ink.y + ink.height / 2, panel.top + m + ey, panel.bottom + 1 - m - ey);
+    return { x: Math.round(cx - bw / 2), y: Math.round(cy - bh / 2), width: Math.max(1, Math.round(bw)), height: Math.max(1, Math.round(bh)) };
+}
+/** Plan « légende » : le texte d'origine reste, la traduction est écrite là où le dessin est le plus calme. */
+function captionPlan(surface, shape, ext, kind, look, sourceGlyph) {
+    const { width: W, height: H } = surface;
+    const w = Math.round(clamp(Math.max(ext.width, W * 0.22), 120, Math.min(W * 0.8, 440)));
+    const h = Math.round(clamp(ext.height * 0.6, 26, 110));
+    const picked = pickCaptionRect(surface, ext, Math.min(w, W), Math.min(h, H));
+    const rect = picked?.rect ?? clampRect({ x: ext.x, y: ext.y + ext.height + 3, width: w, height: h }, W, H) ?? ext;
+    return {
+        shape,
+        cleanShape: rectShape({ x: rect.x, y: rect.y, width: 0, height: 0 }),
+        textShape: rectShape(rect),
+        background: sampleRing(surface, rect, 3, 0).median,
+        mode: 'caption',
+        textRect: ext,
+        maskRect: { x: rect.x, y: rect.y, width: 0, height: 0 },
+        kind,
+        look,
+        sourceGlyph,
+        captionRect: rect,
+        boxy: true,
+    };
+}
+/** Peint la pièce de nettoyage : composition (bords adoucis) ; sans `drawPixels`, aplat par segments des pixels peints. */
+function paintPlan(surface, plan) {
+    if (!plan.patch || plan.mode === 'caption' || plan.mode === 'skip')
+        return;
+    const { rect, rgba } = plan.patch;
+    if (surface.drawPixels) {
+        surface.drawPixels(rect, rgba);
+        return;
+    }
+    for (let y = 0; y < rect.height; y++) {
+        let x = 0;
+        while (x < rect.width) {
+            const o = (y * rect.width + x) * 4;
+            if ((rgba[o + 3] ?? 0) < 128) {
+                x++;
+                continue;
+            }
+            const start = x;
+            const c = { r: rgba[o] ?? 0, g: rgba[o + 1] ?? 0, b: rgba[o + 2] ?? 0 };
+            while (x < rect.width && (rgba[(y * rect.width + x) * 4 + 3] ?? 0) >= 128)
+                x++;
+            surface.fillRect({ x: rect.x + start, y: rect.y + y, width: x - start, height: 1 }, c);
+        }
+    }
+}
+/** Plans de toutes les bulles (avant tout remplissage) ; chacune connaît les boîtes des autres. */
+function planAll(surface, specs, options) {
+    const boxes = specs.map((s) => (s.partial ? undefined : relToPx(s.bbox, surface.width, surface.height)));
+    // Texte serré des autres bulles, sans marge de bulle : ce qu'une bulle ne doit ni effacer ni lettrer chez sa voisine.
+    const tight = specs.map((s) => {
+        const t = s.partial || !s.textBox ? undefined : relToPx(s.textBox, surface.width, surface.height);
+        return t && t.width >= 3 && t.height >= 3 ? t : undefined;
+    });
+    const plans = [];
+    specs.forEach((s, i) => {
+        // Les bulles déjà localisées comptent par leur texte réel (la boîte du modèle peut être décalée), les autres par leur boîte.
+        const others = [];
+        const exclude = [];
+        boxes.forEach((b, j) => {
+            if (j === i || !b)
+                return;
+            const done = plans[j];
+            if (done && done.mode === 'fill') {
+                others.push(growRect(done.textRect, Math.round(done.textRect.width * 0.2), Math.round(done.textRect.height * 0.4)));
+                exclude.push(done.textRect);
+            }
+            else {
+                others.push(b);
+                const t = tight[j];
+                if (t)
+                    exclude.push(growRect(t, 12, 10));
+            }
+        });
+        plans.push(planShapedBubble(surface, s, options, others, exclude));
+    });
+    return plans;
+}
+/** Efface le texte d'origine : glyphes dilatés reconstruits à l'intérieur de la bulle (ou sur le fond uni), jamais hors de l'intérieur. */
+export function cleanShapedBubbles(surface, allSpecs, options = {}) {
+    const specs = dropRedundantSpecs(allSpecs);
+    // Tous les échantillons avant tout remplissage, pour que des bulles voisines ne se contaminent pas.
+    const plans = planAll(surface, specs, options);
+    const done = [];
+    for (const plan of plans) {
+        if (!plan)
+            continue;
+        paintPlan(surface, plan);
+        done.push(plan);
+    }
+    return done;
+}
+/** Couleur du texte : encre vue par le modèle si elle contraste assez avec le fond, sinon noir ou blanc. */
+function inkFor(background, hint, look) {
+    if (look.heavy)
+        return textColorFor(background);
+    const ink = parseHex(hint);
+    return ink && contrastRatio(ink, background) >= 4.5 ? ink : textColorFor(background);
+}
+/** Part de la largeur d'origine visée par une onomatopée redessinée trop petite (90 à 100 % ; on vise 95 %). */
+const REDRAW_MIN_WIDTH = 0.9;
+const REDRAW_TARGET_WIDTH = 0.95;
+/** Agrandissement maximal de la police (une traduction très courte ne devient pas démesurée en hauteur). */
+const REDRAW_MAX_GROWTH = 1.6;
+/**
+ * Onomatopée redessinée plus étroite que l'original (la hauteur de la boîte limitait la police) : on agrandit la police, sur place et autour
+ * du centre de la boîte, pour atteindre ~95 % de la largeur d'origine, sans que le bloc (tourné) sorte du cadre de la case.
+ */
+function growRedraw(fit, redraw, bounds) {
+    const widest = fit.lines.reduce((m, l) => Math.max(m, l.width), 0);
+    if (widest <= 0 || widest >= REDRAW_MIN_WIDTH * redraw.srcWidth)
+        return fit;
+    const c = Math.cos(Math.abs(redraw.angle));
+    const sn = Math.sin(Math.abs(redraw.angle));
+    const blockH = fit.lines.length * fit.lineHeightPx;
+    const k = Math.min(REDRAW_MAX_GROWTH, (REDRAW_TARGET_WIDTH * redraw.srcWidth) / widest, (2 * redraw.room.x) / (widest * c + blockH * sn), (2 * redraw.room.y) / (widest * sn + blockH * c));
+    const fontSize = Math.floor(fit.fontSize * k);
+    if (fontSize <= fit.fontSize)
+        return fit;
+    const f = fontSize / fit.fontSize;
+    const cx = (bounds.left + bounds.right) / 2;
+    const cy = (bounds.top + bounds.bottom) / 2;
+    return {
+        ...fit,
+        fontSize,
+        lineHeightPx: fit.lineHeightPx * f,
+        lines: fit.lines.map((l) => ({ ...l, centerX: cx + (l.centerX - cx) * f, top: cy + (l.top - cy) * f, width: l.width * f })),
+    };
+}
+/** Dessine chaque traduction dans la forme de sa bulle (taille auto, césure, centrage). */
+export function letterShapedBubbles(surface, allSpecs, options = {}, plans) {
+    const specs = plans ? allSpecs : dropRedundantSpecs(allSpecs);
+    const reports = [];
+    specs.forEach((spec, i) => {
+        const plan = plans?.[i] ?? planShapedBubble(surface, spec, options);
+        if (!plan || plan.mode === 'skip' || spec.text.trim() === '')
+            return;
+        const caption = plan.mode === 'caption';
+        const redraw = plan.mode === 'erase';
+        // Texte redessiné en place : police BD grasse ; onomatopée : police d'affichage en capitales, comme une onomatopée dessinée.
+        const look = redraw
+            ? plan.kind === 'sfx'
+                ? { ...plan.look, style: { family: 'display', bold: false, italic: false }, upper: true, sizeFactor: 1, heavy: false }
+                : { ...plan.look, style: { family: 'comic', bold: true, italic: false }, upper: false, sizeFactor: 1, heavy: false }
+            : plan.look;
+        // Fond sous la légende : c'est le dessin, on l'échantillonne là où elle sera écrite.
+        const background = plan.background;
+        const crisp = redraw && plan.redraw ? plan.redraw.fill : caption ? textColorFor(background) : inkFor(background, spec.ink, look);
+        // Murmure : texte adouci de 20 % vers le fond (la graisse légère de la police fait le reste).
+        const fg = look.soft
+            ? { r: Math.round(crisp.r * 0.8 + background.r * 0.2), g: Math.round(crisp.g * 0.8 + background.g * 0.2), b: Math.round(crisp.b * 0.8 + background.b * 0.2) }
+            : crisp;
+        const textStyle = { ...look.style };
+        if (caption) {
+            textStyle.strokeEm = 0.14;
+            textStyle.strokeColor = luminance(fg) > 0.5 ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 };
+        }
+        else if (redraw && plan.redraw) {
+            if (plan.redraw.shadow) {
+                // Ombre douce du texte d'origine (blanc à ombre sombre) : flou, pas de contour dur.
+                textStyle.shadowEm = 0.3;
+                textStyle.shadowColor = plan.redraw.outline ?? { r: 0, g: 0, b: 0 };
+            }
+            else {
+                textStyle.strokeEm = plan.redraw.strokeEm;
+                textStyle.strokeColor = plan.redraw.outline ?? (luminance(fg) > 0.5 ? { r: 17, g: 17, b: 17 } : { r: 255, g: 255, b: 255 });
+            }
+        }
+        else if (look.heavy) {
+            textStyle.strokeEm = 0.05;
+            textStyle.strokeColor = fg;
+        }
+        surface.useTextStyle?.(textStyle);
+        surface.useTextDirection?.(options.rtl ? 'rtl' : 'ltr');
+        const text = look.upper ? spec.text.toLocaleUpperCase('fr') : spec.text;
+        const bounds = shapeBounds(plan.textShape);
+        const height = bounds.bottom - bounds.top;
+        const boxy = plan.boxy === true || plan.textShape.kind === 'rect';
+        const minFont = options.minFont ?? legibleMin(surface);
+        let maxFont;
+        if (options.maxFont !== undefined)
+            maxFont = options.maxFont;
+        else if (caption)
+            maxFont = Math.max(minFont, Math.min(height * 0.7, plan.textRect.height * 0.55));
+        else if (redraw)
+            maxFont = Math.max(minFont, Math.round(height));
+        else {
+            maxFont = Math.max(minFont, Math.round((boxy ? 0.85 : 0.3) * height * look.sizeFactor));
+            // Petite bulle : la traduction peut être lettrée à peu près à la taille d'origine (si elle y tient).
+            if (plan.sourceGlyph > 0)
+                maxFont = Math.max(maxFont, Math.round(plan.sourceGlyph * 1.5 * look.sizeFactor));
+            // Texte sans bulle : jamais beaucoup plus gros que le texte d'origine.
+            if (plan.kind !== 'bubble' || plan.textShape.kind === 'rect') {
+                let cap = Math.round(plan.textRect.height * 1.25 * Math.min(look.sizeFactor, 1.15));
+                if (plan.sourceGlyph > 0)
+                    cap = Math.min(cap, Math.round(plan.sourceGlyph * 1.3 * Math.min(look.sizeFactor, 1.15)));
+                if (plan.kind !== 'bubble' || plan.textShape.kind === 'rect')
+                    maxFont = Math.min(maxFont, Math.max(minFont, cap));
+            }
+        }
+        const fitWith = (min) => fitInShape({
+            shape: plan.textShape,
+            text,
+            measureText: (t, px) => surface.measureText(t, px),
+            minFont: min,
+            maxFont: Math.max(min, maxFont),
+            // Onomatopée redessinée : interligne serré, la hauteur des lettres suit celle du texte d'origine.
+            ...(redraw && options.lineHeight === undefined ? { lineHeight: 1 } : {}),
+            ...(!redraw && look.lineHeight !== undefined && options.lineHeight === undefined ? { lineHeight: look.lineHeight } : {}),
+            ...(options.lineHeight !== undefined ? { lineHeight: options.lineHeight } : {}),
+            ...(spec.fontSize ? { fontSize: spec.fontSize } : {}),
+            ...(options.lang ? { lang: options.lang } : {}),
+        });
+        let fit = fitWith(minFont);
+        // Rien ne tient à la taille lisible : on descend jusqu'à 7 px plutôt que de déborder du contour.
+        if (!fit.fits)
+            for (let m = minFont - 1; m >= 7 && !fit.fits; m--)
+                fit = fitWith(m);
+        // Texte redessiné jamais plus large que l'original (une traduction longue ne déborde pas de la place du texte d'origine).
+        if (redraw && plan.redraw?.srcWidth && fit.lines.length > 0) {
+            const widest = fit.lines.reduce((m, l) => Math.max(m, l.width), 0);
+            if (widest > 1.02 * plan.redraw.srcWidth && fit.lines.length === 1) {
+                const capped = Math.max(minFont, Math.floor((fit.fontSize * 1.0 * plan.redraw.srcWidth) / widest));
+                const refit = fitInShape({ shape: plan.textShape, text, measureText: (t, px) => surface.measureText(t, px), minFont: capped, maxFont: capped, lineHeight: 1, ...(options.lang ? { lang: options.lang } : {}) });
+                if (refit.lines.length === 1)
+                    fit = refit;
+            }
+        }
+        if (redraw && plan.redraw?.srcWidth && plan.redraw.room && fit.fits && fit.lines.length > 0)
+            fit = growRedraw(fit, plan.redraw, bounds);
+        const rotation = redraw && plan.redraw && plan.redraw.angle !== 0 ? { angle: plan.redraw.angle, cx: (bounds.left + bounds.right) / 2, cy: (bounds.top + bounds.bottom) / 2 } : undefined;
+        for (const line of fit.lines)
+            surface.drawText(line.text, line.centerX, line.top, fit.fontSize, fg, rotation);
+        reports.push({ ...plan, look, index: i, fit, textStyle, text });
+    });
+    return reports;
+}
+/** Page localisée dans la forme des bulles : nettoyage de toutes les bulles puis lettrage. */
+export function renderShapedPage(surface, allSpecs, options = {}) {
+    const specs = dropRedundantSpecs(allSpecs);
+    const plans = planAll(surface, specs, options);
+    for (const plan of plans)
+        if (plan)
+            paintPlan(surface, plan);
+    return letterShapedBubbles(surface, specs, options, plans);
+}
+//# sourceMappingURL=shaped.js.map

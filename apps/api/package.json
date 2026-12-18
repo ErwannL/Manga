@@ -1,0 +1,33 @@
+{
+  "name": "@manga/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:integration": "vitest run -c vitest.integration.config.ts",
+    "start": "node dist/server.js",
+    "migrate": "node dist/db/migrate.js"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.3.0",
+    "@manga/pipeline": "^0.1.0",
+    "@manga/series-memory": "^1.0.0",
+    "@manga/shared": "^0.1.0",
+    "@node-rs/argon2": "^2.2.2",
+    "fastify": "^5.12.8",
+    "pg": "^8.23.1",
+    "stripe": "^23.2.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "@seriousme/openapi-schema-validator": "^2.12.0"
+  }
+}
