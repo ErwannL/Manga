@@ -2,6 +2,11 @@ import { IMAGE_MIME_TYPES, MAX_IMAGE_BYTES } from '@manga/shared';
 import type { ImageMimeType } from '@manga/shared';
 import type { FetchImageReply } from './messages.js';
 import { I18nError } from '@manga/client-core';
+import { isImageLoaded, waitForImage } from './image-load.js';
+import { captureFromScreen } from './screen-capture.js';
+
+/** Attente maximale (ms) d'une image chargée au défilement avant de la lire. */
+export const IMAGE_LOAD_TIMEOUT_MS = 8000;
 
 export interface CapturedImage {
   mimeType: ImageMimeType;
@@ -33,7 +38,7 @@ const toBlob = (canvas: HTMLCanvasElement, type: string, quality?: number): Prom
   new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 
 /** Encode une source dessinable en PNG, puis en JPEG / réduit si le résultat dépasse la limite de l'API. */
-async function encodeCanvas(source: CanvasImageSource, width: number, height: number): Promise<Blob> {
+export async function encodeCanvas(source: CanvasImageSource, width: number, height: number): Promise<Blob> {
   let scale = 1;
   for (let attempt = 0; attempt < 6; attempt++) {
     const canvas = document.createElement('canvas');
@@ -63,7 +68,16 @@ async function fetchBlobDirect(src: string): Promise<Blob | undefined> {
 
 async function fetchBlobViaBackground(src: string): Promise<Blob | undefined> {
   const reply = (await chrome.runtime.sendMessage({ type: 'fetch-image', url: src })) as FetchImageReply | undefined;
-  return reply?.ok ? base64ToBlob(reply.data, reply.mimeType) : undefined;
+  if (reply?.ok) return base64ToBlob(reply.data, reply.mimeType);
+  // Diagnostic (console de la page) : pourquoi le téléchargement par l'extension a échoué (403, CORS…).
+  console.debug('[Lumiraw] extension fetch failed:', src, reply?.message);
+  return undefined;
+}
+
+/** Canvas → image envoyable (PNG, sinon JPEG ou réduite si trop lourde). */
+export async function fromCanvas(canvas: HTMLCanvasElement): Promise<CapturedImage> {
+  const encoded = await encodeCanvas(canvas, canvas.width, canvas.height);
+  return { mimeType: encoded.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', data: await blobToBase64(encoded) };
 }
 
 async function fromBlob(blob: Blob): Promise<CapturedImage> {
@@ -86,10 +100,12 @@ async function fromElement(img: HTMLImageElement): Promise<CapturedImage | undef
 
 /**
  * Récupère les octets de l'image d'une page : fetch depuis le content script (même origine / CORS),
- * sinon canvas, sinon téléchargement par le service worker. Formats hors png/jpeg/webp (svg, gif, avif)
- * sont ré-encodés via canvas.
+ * sinon canvas, sinon téléchargement par le service worker, sinon capture de l'image affichée à l'écran.
+ * Une image pas encore chargée (chargement au défilement) est d'abord attendue. Formats hors png/jpeg/webp
+ * (svg, gif, avif) sont ré-encodés via canvas.
  */
 export async function captureImage(img: HTMLImageElement): Promise<CapturedImage> {
+  if (!(await waitForImage(img, IMAGE_LOAD_TIMEOUT_MS)) && !isImageLoaded(img)) throw new I18nError('err.imageNotLoaded');
   const src = img.currentSrc || img.src;
   if (!src) throw new I18nError('err.imageNoSource');
 
@@ -105,5 +121,11 @@ export async function captureImage(img: HTMLImageElement): Promise<CapturedImage
   if (viaCanvas) return viaCanvas;
   const viaBackground = await fetchBlobViaBackground(src);
   if (viaBackground) return fromBlob(viaBackground);
+  // Dernier recours : l'image telle qu'elle s'affiche (le site la montre, mais refuse de la partager).
+  try {
+    return await fromCanvas(await captureFromScreen(img));
+  } catch (e) {
+    console.debug('[Lumiraw] screen capture failed:', src, e);
+  }
   throw new I18nError('err.imageForbidden');
 }

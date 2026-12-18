@@ -49,14 +49,21 @@ quality; 50+ other languages are in **beta**, and a warning appears when you pic
 
 ## 3. Translate a page
 
-Two ways to start a translation on a web page:
+Three ways to start a translation on a web page:
 
 - **Right-click** an image, then "Translate this image";
-- **Popup** → "Select an image on the page": hover then click, or use the arrow keys / Tab then Enter. Escape cancels.
+- **Popup** → "Select an image on the page": hover then click, or use the arrow keys / Tab then Enter. Escape cancels;
+- **Popup** → "Translate the whole page": every image already loaded, two at a time, then **watching**: images that load later
+  (while scrolling) are translated as they come, without translating again those already done. The panel at the bottom right
+  shows progress; "Stop watching" ends it, "Close" puts it away (it comes back when there is something new).
 
 The translation appears **overlaid** on the image: the original text is erased inside the bubble shape and the translation is
-lettered in. A button hides or shows the layer; the page itself is never modified. The translated text stays readable by screen
-readers.
+lettered in. The toolbar is folded into a small "文" button in the image corner: a click opens it (hide or show the layer, editor
+mode, close). The page itself is never modified. The translated text stays readable by screen readers.
+
+**Image the site refuses to share** ("access denied by the site" in older versions): Lumiraw first waits for the image to load,
+then, if the site forbids reading the image again, reads it **from the screen**, like a screenshot: the page scrolls for a moment
+during the reading, then goes back to where it was. Keep the tab in front meanwhile.
 
 A page already translated is kept in your browser's **local cache** (texts and positions, never images): translating it again
 uses nothing. *Settings* → "Clear cache" empties it.
@@ -120,6 +127,11 @@ An image much taller than wide (height / width > 2.5) is **cut into overlapping 
 from the context of the previous one, then stitched back with duplicates removed. Each slice counts as **one quota page**
 (provisional counting): a 6-slice strip costs 6 pages, 12 slices at most. A failed slice is refunded. A slice already in the
 cache costs nothing.
+
+**Episode cut into stacked images** (official webtoon sites: a series of images around 690×1280, loaded while scrolling): Lumiraw
+recognises images placed edge to edge and **stitches them in batches of up to 4**, with a piece of the neighbouring image as
+context. A bubble across two images is therefore read whole; "Select an image" picks the whole batch, and the translation covers
+the whole batch (a single toolbar, in its corner). Lines written without a bubble, next to a character, are translated too.
 
 ## 8. Mobile app (PWA)
 

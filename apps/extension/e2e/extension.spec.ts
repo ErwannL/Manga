@@ -56,10 +56,28 @@ let pipelineCalls = 0;
 let lastAnthropicKey: string | undefined;
 /** Dernière page reçue par le pipeline : ce que l'API a réellement reçu de l'extension (dimensions, type, octets). */
 let lastPage: { width: number; height: number; mediaType: string; bytes: number } | undefined;
+/**
+ * Lot de tranches assemblé par l'extension (slices.html : 800 px de large) : tranches de 800×1568 (côté long maximal).
+ * Le pipeline y place une bulle au milieu de chaque tranche, pour vérifier l'assemblage et la position sur la page.
+ */
+const UNIT_TILE = { width: 800, height: 1568 };
+let unitTileCalls = 0;
 const fixedPipeline: TranslationPipeline = {
   processPage(page, context): Promise<PipelineResult> {
     pipelineCalls++;
     lastReadingMode = context.readingMode;
+    if (page.tile && page.width === UNIT_TILE.width && page.height === UNIT_TILE.height) {
+      unitTileCalls++;
+      const id = `u${page.tile.index}`;
+      const bubbles = [{ id, bbox: { x: 0.2 * page.width, y: 0.45 * page.height, width: 0.6 * page.width, height: 0.1 * page.height }, readingOrder: 0 }];
+      return Promise.resolve({
+        pageIndex: page.index,
+        bubbles,
+        ocr: [{ bubbleId: id, text: `원본 ${page.tile.index + 1}`, sourceLang: 'ko' as const, confidence: 1 }],
+        translations: [{ bubbleId: id, text: `Tranche ${page.tile.index + 1}/${page.tile.count}`, targetLang: 'fr' as const }],
+        output: page,
+      });
+    }
     if (page.tile) {
       tilePages.push({ index: page.tile.index, count: page.tile.count, width: page.width, height: page.height });
       const tile = WEBTOON_PLAN.tiles[page.tile.index]!;
@@ -207,7 +225,11 @@ async function tabIdOf(url: string): Promise<number> {
 }
 
 async function startSelectionFromPopup(page: Page): Promise<void> {
-  const tabId = await tabIdOf(pageUrl);
+  await startSelectionFromPage(page, pageUrl);
+}
+
+async function startSelectionFromPage(page: Page, url: string): Promise<void> {
+  const tabId = await tabIdOf(url);
   const popup = await openPopup(`?tabId=${tabId}`);
   const closed = popup.waitForEvent('close');
   await popup.locator('#select-image').click(); // la popup se ferme après succès
@@ -299,7 +321,8 @@ test.describe.serial('extension MV3', () => {
       .poll(async () => ((await bubbles.first().boundingBox())?.width ?? 0) / ((await img.boundingBox())?.width ?? 1), { timeout: 5000 })
       .toBeCloseTo(0.34, 1);
 
-    // Masquer / afficher.
+    // Masquer / afficher (la barre est repliée : on l'ouvre d'abord).
+    await page.locator('[data-manga-overlay] button.handle').click();
     const toggle = page.locator('[data-manga-overlay] button[aria-pressed]');
     await toggle.click();
     await expect(bubbles.first()).toBeHidden();
@@ -557,6 +580,7 @@ test.describe.serial('extension MV3', () => {
     );
     await expect(page.locator('[data-manga-overlay] .bubble')).toHaveCount(2);
 
+    await page.locator('[data-manga-overlay] button.handle').click(); // barre repliée par défaut
     const editBtn = page.locator('[data-manga-overlay] button', { hasText: 'Mode éditeur' });
     await expect(editBtn).toBeEnabled();
     const [editor] = await Promise.all([context.waitForEvent('page'), editBtn.click()]);
@@ -718,7 +742,8 @@ test.describe.serial('extension MV3', () => {
     const before = pipelineCalls;
 
     await runBatch();
-    await expect(panel).toContainText('Terminé : 2 image(s) traitée(s).');
+    // Le lettrage de la grande page (1600×2400) occupe la page plusieurs secondes sur une machine lente.
+    await expect(panel).toContainText('Terminé : 2 image(s) traitée(s).', { timeout: 15_000 });
     await expect(panel).toContainText('2 traduite(s), 0 depuis le cache local');
     await expect(page.locator('[data-manga-overlay]')).toHaveCount(2); // l'icône de 24 px est ignorée
     expect(pipelineCalls).toBe(before + 2);
@@ -727,13 +752,105 @@ test.describe.serial('extension MV3', () => {
     await expect(page.locator('[data-manga-batch]')).toHaveCount(0);
 
     await runBatch(); // deuxième passage : tout vient du cache local, aucun appel (donc aucun quota)
-    await expect(panel).toContainText('0 traduite(s), 2 depuis le cache local');
+    await expect(panel).toContainText('0 traduite(s), 2 depuis le cache local', { timeout: 15_000 });
     expect(pipelineCalls).toBe(before + 2);
 
     const popup2 = await openPopup();
     await popup2.locator('summary').click();
     await expect(popup2.locator('#cache-count')).toHaveText('Pages en cache : 2');
     await popup2.close();
+    await page.close();
+  });
+
+  test('bande découpée en tranches (comme webtoons.com) : lots assemblés, bulles à cheval bien placées, suivi au défilement sans retraduire', async () => {
+    const page = await context.newPage();
+    const slicesUrl = new URL('slices.html', pageUrl).href;
+    await page.goto(slicesUrl);
+    await page.waitForFunction(() => document.body.dataset['ready'] === 'true');
+    await page.waitForFunction(() =>
+      [0, 1, 2, 3].every((i) => {
+        const img = document.getElementById(`slice-${i}`) as HTMLImageElement | null;
+        return img?.complete === true && img.naturalWidth === 800;
+      }),
+    );
+    await sw.evaluate(async () => chrome.storage.local.remove(['maxImageLongSide', 'readingMode']));
+    const before = unitTileCalls;
+    const tabId = await tabIdOf(slicesUrl);
+    const popup = await openPopup(`?tabId=${tabId}`);
+    const closed = popup.waitForEvent('close');
+    await popup.locator('#translate-all').click();
+    await closed;
+    await page.bringToFront();
+
+    // Lot 1 = les 4 tranches chargées. La 5e (pas encore chargée) est attendue quelques secondes pour servir de
+    // contexte, puis le lot part sans elle : 4 × 600 px CSS = 800×3000 px, 3 tranches d'envoi de 800×1568.
+    const panel = page.locator('[data-manga-batch] .panel');
+    await expect(panel).toContainText('Traduction de la page : 0/1');
+    await expect(panel).toContainText('Terminé : 1 image(s) traitée(s).', { timeout: 30_000 });
+    await expect(panel).toContainText('Les images qui se chargent en défilant seront traduites aussi.');
+    const overlays = page.locator('[data-manga-overlay]');
+    await expect(overlays).toHaveCount(1);
+    expect(unitTileCalls).toBe(before + 3);
+    const bubbles = page.locator('[data-manga-overlay] .bubble');
+    await expect(bubbles).toHaveText(['Tranche 1/3', 'Tranche 2/3', 'Tranche 3/3']);
+
+    // Une seule zone pour les 4 tranches, calée sur la page ; chaque bulle à sa place (milieu de chaque tranche d'envoi).
+    const k = 640 / 800;
+    const expectBubbles = async (hostY: number, tileYs: number[], from: number): Promise<void> => {
+      for (const [i, tileY] of tileYs.entries()) {
+        const box = (await bubbles.nth(from + i).boundingBox())!;
+        expect(box.y - hostY, `bulle ${from + i + 1}`).toBeCloseTo((tileY + 0.45 * UNIT_TILE.height) * k, 0);
+      }
+    };
+    const slice0 = (await page.locator('#slice-0').boundingBox())!;
+    const host = (await overlays.first().boundingBox())!;
+    expect(host.y).toBeCloseTo(slice0.y, 0);
+    expect(host.height).toBeCloseTo(4 * 600, 0);
+    const plan1 = planTiles({ width: 800, height: 3000 }, { heightRatio: UNIT_TILE.height / UNIT_TILE.width });
+    await expectBubbles(slice0.y, plan1.tiles.map((t) => t.y), 0);
+
+    // Barre repliée : un petit bouton dans le coin ; pas de « Mode éditeur » pour un lot (pas d'image unique).
+    const handle = page.locator('[data-manga-overlay] button.handle');
+    await expect(handle).toBeVisible();
+    await expect(page.locator('[data-manga-overlay] button', { hasText: 'Masquer' })).toBeHidden();
+    await handle.click();
+    await expect(page.locator('[data-manga-overlay] button', { hasText: 'Masquer' })).toBeVisible();
+    await expect(page.locator('[data-manga-overlay] button', { hasText: 'Mode éditeur' })).toBeHidden();
+    await handle.click();
+
+    // Défilement (comme un lecteur) : les tranches 5 à 8 se chargent, le lot 2 part tout seul, avec 40 % de la 4e en
+    // contexte au-dessus : 240 + 2400 px CSS = 800×3300 px, 3 tranches d'envoi.
+    for (let y = 0; y < 5200; y += 300) {
+      await page.evaluate((top) => window.scrollTo(0, top), y);
+      await page.waitForTimeout(40);
+    }
+    await expect(overlays).toHaveCount(2, { timeout: 30_000 });
+    await expect(bubbles).toHaveCount(6, { timeout: 30_000 });
+    await expect(panel).toContainText('Terminé : 2 image(s) traitée(s).', { timeout: 30_000 });
+    expect(unitTileCalls).toBe(before + 6);
+    const slice4 = (await page.locator('#slice-4').boundingBox())!;
+    const host2 = (await overlays.nth(1).boundingBox())!;
+    expect(host2.y).toBeCloseTo(slice4.y - 0.4 * 600, 0);
+    expect(host2.height).toBeCloseTo(0.4 * 600 + 4 * 600, 0);
+    const plan2 = planTiles({ width: 800, height: 3300 }, { heightRatio: UNIT_TILE.height / UNIT_TILE.width });
+    await expectBubbles(host2.y, plan2.tiles.map((t) => t.y), 3);
+
+    // Remonter puis redescendre : rien n'est retraduit.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(2500);
+    expect(unitTileCalls).toBe(before + 6);
+    await expect(overlays).toHaveCount(2);
+
+    // Sélection d'une tranche du lot 2 : tout le lot est retraduit (depuis le cache local), pas la tranche seule.
+    await page.locator('[data-manga-batch] .panel').getByRole('button', { name: 'Arrêter le suivi' }).click();
+    await expect(panel).toContainText('Suivi arrêté');
+    await startSelectionFromPage(page, slicesUrl);
+    await page.locator('#slice-6').click();
+    await expect(page.locator('[data-manga-overlay] .status').last()).toContainText('3 depuis le cache local', { timeout: 30_000 });
+    expect(unitTileCalls).toBe(before + 6);
+    await expect(overlays).toHaveCount(2);
     await page.close();
   });
 
@@ -950,6 +1067,7 @@ test.describe.serial('extension MV3', () => {
       { tabId, srcUrl },
     );
     await expect(page.locator('[data-manga-overlay] canvas.layer')).toHaveAttribute('data-state', 'ready');
+    await page.locator('[data-manga-overlay] button.handle').click(); // barre repliée par défaut
     const editBtn = page.locator('[data-manga-overlay] button', { hasText: 'Mode éditeur' });
     await expect(editBtn).toBeEnabled();
     const [editor] = await Promise.all([context.waitForEvent('page'), editBtn.click()]);
@@ -1105,6 +1223,7 @@ test.describe.serial('extension MV3', () => {
       { tabId, srcUrl },
     );
     await expect(page.locator('[data-manga-overlay] .bubble')).toHaveCount(2);
+    await page.locator('[data-manga-overlay] button.handle').click(); // barre repliée par défaut
     const [editor] = await Promise.all([
       context.waitForEvent('page'),
       page.locator('[data-manga-overlay] button', { hasText: 'Mode éditeur' }).click(),

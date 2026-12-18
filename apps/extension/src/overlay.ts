@@ -28,6 +28,14 @@ const STYLE = `
 ${UNTRANSLATED_CSS}
 .frame.hidden .bubble, .frame.hidden .layer { display: none; }
 .toolbar { position: absolute; right: 4px; display: flex; gap: 4px; align-items: center; pointer-events: auto; }
+/* Barre repliée (par défaut) : un petit bouton dans le coin, plus le message en cours ou l'erreur ; le reste au clic. */
+.toolbar .handle {
+  width: 28px; height: 28px; padding: 0; border-radius: 50%; font: 700 13px/1 system-ui, sans-serif; opacity: 0.75;
+}
+.toolbar .handle:hover, .toolbar .handle:focus-visible, .toolbar.open .handle { opacity: 1; }
+.toolbar:not(.open) .action { display: none; }
+.toolbar:not(.open):not(.busy):not(.error) .status { display: none; }
+.toolbar.error .status { background: #8a1c1c; }
 .toolbar button {
   font: 600 12px/1.2 system-ui, sans-serif; color: #ffffff; background: #1a1a1a;
   border: 2px solid #ffffff; border-radius: 6px; padding: 4px 8px; cursor: pointer;
@@ -39,23 +47,54 @@ ${UNTRANSLATED_CSS}
 .status:empty { display: none; }
 `;
 
+/** Nature du message de la barre : `busy` (en cours) et `error` restent visibles quand la barre est repliée. */
+export type StatusKind = 'busy' | 'done' | 'error';
+
+/**
+ * Zone couverte par l'overlay : une image, ou un lot de tranches assemblées (plusieurs images empilées, plus le contexte
+ * pris sur les voisines). Les bulles sont en coordonnées relatives (0..1) de cette zone.
+ */
+export interface OverlayTarget {
+  /** Rectangle couvert, en coordonnées de la fenêtre. */
+  rect(): { left: number; top: number; width: number; height: number };
+  /** Taille de référence (px) quand aucune image source n'est fournie. */
+  natural(): { width: number; height: number };
+  /** Éléments dont la taille est suivie. */
+  elements: readonly Element[];
+  /** Décalage (px CSS) entre le haut de la zone et l'endroit où placer la barre (haut des tranches propres). */
+  toolbarOffset?(): number;
+}
+
+/** Zone d'une image seule. */
+export function imageTarget(img: HTMLImageElement): OverlayTarget {
+  return {
+    rect: () => img.getBoundingClientRect(),
+    natural: () => ({ width: img.naturalWidth || 1, height: img.naturalHeight || 1 }),
+    elements: [img],
+  };
+}
+
 export interface OverlayController {
   /** Image d'origine (octets capturés) : sert à échantillonner la couleur de fond de chaque bulle. Optionnelle. */
   setSource(bitmap: ImageBitmap | undefined): void;
   setBubbles(bubbles: readonly Bubble[]): void;
   /** Langue cible (BCP-47) des traductions : polices, césure et direction (`dir="rtl"`) selon l'écriture. */
   setLanguage(lang: string | undefined): void;
-  setStatus(text: string): void;
+  setStatus(text: string, kind?: StatusKind): void;
   destroy(): void;
 }
 
-/** Overlay positionné sur une image, isolé dans un Shadow DOM, recalculé au scroll/resize. */
+/**
+ * Overlay positionné sur une image (ou un lot de tranches), isolé dans un Shadow DOM, recalculé au scroll/resize.
+ * Sans `onEdit`, le bouton « Mode éditeur » n'est pas proposé (lot de tranches : pas d'image unique à éditer).
+ */
 export function createOverlay(
-  img: HTMLImageElement,
+  input: HTMLImageElement | OverlayTarget,
   onClose?: () => void,
   onEdit?: (bubbles: readonly Bubble[]) => void,
   tr: AppTranslator = frTranslator,
 ): OverlayController {
+  const target = input instanceof HTMLImageElement ? imageTarget(input) : input;
   const host = document.createElement('div');
   host.setAttribute(OVERLAY_HOST_ATTR, '');
   host.style.cssText = 'all: initial; position: fixed; z-index: 2147483646; pointer-events: none; display: none;';
@@ -77,18 +116,34 @@ export function createOverlay(
   const status = document.createElement('span');
   status.className = 'status';
   status.setAttribute('role', 'status');
+  const handle = document.createElement('button');
+  handle.type = 'button';
+  handle.className = 'handle';
+  handle.textContent = '文';
+  handle.setAttribute('aria-expanded', 'false');
+  handle.setAttribute('aria-label', tr.t('overlay.menu.aria'));
+  handle.title = tr.t('overlay.menu.aria');
   const toggle = document.createElement('button');
   toggle.type = 'button';
+  toggle.className = 'action';
   const editBtn = document.createElement('button');
   editBtn.type = 'button';
+  editBtn.className = 'action';
+  editBtn.hidden = onEdit === undefined;
   editBtn.textContent = tr.t('overlay.edit');
   editBtn.setAttribute('aria-label', tr.t('overlay.edit.aria'));
   editBtn.disabled = true;
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
+  closeBtn.className = 'action';
   closeBtn.textContent = tr.t('common.close');
   closeBtn.setAttribute('aria-label', tr.t('overlay.close.aria'));
-  toolbar.append(status, toggle, editBtn, closeBtn);
+  toolbar.append(status, toggle, editBtn, closeBtn, handle);
+  handle.addEventListener('click', () => {
+    const open = !toolbar.classList.contains('open');
+    toolbar.classList.toggle('open', open);
+    handle.setAttribute('aria-expanded', String(open));
+  });
   frame.append(layerCanvas, bubbleLayer, toolbar);
   root.append(style, frame);
   document.documentElement.append(host);
@@ -157,7 +212,7 @@ export function createOverlay(
     if (bubbles.some((b) => b.voice === 'whisper')) await ensureLightFont();
     if (destroyed || token !== renderToken) return;
     try {
-      const natural = source ? { width: source.width, height: source.height } : { width: img.naturalWidth || 1, height: img.naturalHeight || 1 };
+      const natural = source ? { width: source.width, height: source.height } : target.natural();
       layer = renderLayer(source, natural, bubbles, lang);
       frame.classList.remove('no-canvas');
       layerCanvas.dataset['fit'] = JSON.stringify(
@@ -184,7 +239,8 @@ export function createOverlay(
       `left: ${f.left}px; top: ${f.top}px; width: ${f.width}px; height: ${f.height}px; overflow: hidden;`;
     drawLayer(f.width, f.height);
     // La barre d'outils reste visible même si le haut de l'image est sorti de l'écran.
-    toolbar.style.top = `${Math.max(4, 4 - f.top)}px`;
+    const offset = target.toolbarOffset?.() ?? 0;
+    toolbar.style.top = `${Math.max(offset + 4, 4 - f.top)}px`;
     bubbleLayer.replaceChildren(
       ...layout.blocks.map((b) => createBubbleElement(document, b, lang, (text) => tr.t('overlay.untranslated', { text }))),
     );
@@ -194,7 +250,7 @@ export function createOverlay(
   const update = (): void => {
     raf = 0;
     if (destroyed) return;
-    const r = img.getBoundingClientRect();
+    const r = target.rect();
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const layout = computeOverlayLayout({ left: r.left, top: r.top, width: r.width, height: r.height }, bubbles, viewport);
     const key = JSON.stringify(layout);
@@ -207,7 +263,7 @@ export function createOverlay(
   };
 
   const resizeObserver = new ResizeObserver(schedule);
-  resizeObserver.observe(img);
+  for (const el of target.elements) resizeObserver.observe(el);
   window.addEventListener('scroll', schedule, { capture: true, passive: true });
   window.addEventListener('resize', schedule, { passive: true });
   // Filet de sécurité : décalages de mise en page sans événement (images chargées en différé, etc.).
@@ -242,8 +298,10 @@ export function createOverlay(
       void rebuildLayer();
       schedule();
     },
-    setStatus(text) {
+    setStatus(text, kind = 'done') {
       status.textContent = text;
+      toolbar.classList.toggle('busy', kind === 'busy');
+      toolbar.classList.toggle('error', kind === 'error');
     },
     destroy,
   };

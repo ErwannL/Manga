@@ -29,6 +29,11 @@ export interface FetchImageMessage {
   url: string;
 }
 
+/** Content script -> service worker : capturer la partie visible de l'onglet (dernier recours pour lire une image). */
+export interface CaptureVisibleMessage {
+  type: 'capture-visible';
+}
+
 /** Content script -> service worker : ouvrir le mode éditeur (onglet de l'extension) sur cette image et ces bulles. */
 export interface OpenEditorMessage {
   type: 'open-editor';
@@ -42,7 +47,13 @@ export interface StartBatchMessage {
   tabId: number;
 }
 
-export type BackgroundMessage = StartSelectionMessage | StartBatchMessage | TranslateMessage | FetchImageMessage | OpenEditorMessage;
+export type BackgroundMessage =
+  | StartSelectionMessage
+  | StartBatchMessage
+  | TranslateMessage
+  | FetchImageMessage
+  | CaptureVisibleMessage
+  | OpenEditorMessage;
 
 /** Service worker -> content script. */
 export type ContentMessage = { type: 'start-selection' } | { type: 'translate-all' } | { type: 'translate-image'; srcUrl: string };
@@ -62,3 +73,6 @@ export type FetchImageReply =
   | { ok: false; message: string };
 
 export type SimpleReply = { ok: true } | { ok: false; message: string };
+
+/** Capture de l'onglet visible : image PNG en data URL. */
+export type CaptureVisibleReply = { ok: true; dataUrl: string } | { ok: false; message: string };
