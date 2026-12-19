@@ -393,7 +393,9 @@ test.describe.serial('extension MV3', () => {
       },
       { tabId, srcUrl },
     );
-    await expect(page.locator('[data-manga-overlay] .status')).toContainText('depuis le cache local');
+    // Le lettrage de la première traduction (page 1600×2400) peut encore occuper la page plusieurs secondes sur une
+    // machine lente (runner CI) : la deuxième traduction ne démarre qu'après.
+    await expect(page.locator('[data-manga-overlay] .status')).toContainText('depuis le cache local', { timeout: 15_000 });
     expect(pipelineCalls).toBe(before + 1);
 
     // Réglage : plafond à 1000 px -> 667×1000.
