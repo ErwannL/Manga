@@ -48,6 +48,9 @@ const WEBTOON = (JSON.parse(readFileSync(join(FORMATS_DIR, 'formats.json'), 'utf
 const WEBTOON_PLAN = planTiles({ width: WEBTOON.width, height: WEBTOON.height });
 /** Tranches reçues par le pipeline (dimensions envoyées par l'extension) et dernier sens de lecture demandé. */
 let tilePages: Array<{ index: number; count: number; width: number; height: number }> = [];
+/** Tranches de bande en cours de traitement par le pipeline, et maximum observé (envoi en parallèle). */
+let tileInFlight = 0;
+let tilePeak = 0;
 let lastReadingMode: string | undefined;
 
 /** Pipeline déterministe : deux bulles aux positions connues (le pipeline factice de l'API varie avec l'image). */
@@ -80,6 +83,9 @@ const fixedPipeline: TranslationPipeline = {
     }
     if (page.tile) {
       tilePages.push({ index: page.tile.index, count: page.tile.count, width: page.width, height: page.height });
+      // Tranche « lente » : laisse voir combien de tranches de la bande arrivent en même temps.
+      tileInFlight++;
+      tilePeak = Math.max(tilePeak, tileInFlight);
       const tile = WEBTOON_PLAN.tiles[page.tile.index]!;
       const seen = WEBTOON.bubbles.flatMap((b) => {
         const top = Math.max(b.bbox.y, tile.y);
@@ -90,13 +96,13 @@ const fixedPipeline: TranslationPipeline = {
         return [{ id: b.id, bbox: { x: b.bbox.x, y: top - tile.y, width: b.bbox.width, height: bottom - top }, text }];
       });
       const bubbles = seen.map((b) => ({ id: b.id, bbox: b.bbox, readingOrder: 0 }));
-      return Promise.resolve({
+      return new Promise((r) => setTimeout(r, 300)).then(() => (tileInFlight--, {
         pageIndex: page.index,
         bubbles,
         ocr: seen.map((b) => ({ bubbleId: b.id, text: b.text, sourceLang: 'ko' as const, confidence: 1 })),
         translations: seen.map((b) => ({ bubbleId: b.id, text: `FR ${b.id}`, targetLang: 'fr' as const })),
         output: page,
-      });
+      }));
     }
     lastPage = { width: page.width, height: page.height, mediaType: page.mediaType, bytes: page.image.byteLength };
     if (page.width === THOUGHT.width && page.height === THOUGHT.height) {
@@ -409,7 +415,7 @@ test.describe.serial('extension MV3', () => {
     await page.close();
   });
 
-  test('bande verticale (webtoon) 800×6000 : tranches envoyées dans l’ordre, bulles dédoublonnées et bien placées le long de la bande', async () => {
+  test('bande verticale (webtoon) 800×6000 : tranches envoyées 3 à la fois, bulles dédoublonnées et bien placées le long de la bande', async () => {
     const page = await context.newPage();
     const webtoonUrl = new URL('webtoon.html', pageUrl).href;
     await page.goto(webtoonUrl);
@@ -427,6 +433,7 @@ test.describe.serial('extension MV3', () => {
     const usedBefore = await usedPages();
     const callsBefore = pipelineCalls;
     tilePages = [];
+    tilePeak = 0;
     await sw.evaluate(
       async ({ tabId: id, srcUrl: url }) => {
         await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
@@ -443,7 +450,10 @@ test.describe.serial('extension MV3', () => {
     // L'image n'est pas réduite d'un bloc : un appel par tranche (une page de quota chacun), tranches de 800×1120, dans l'ordre.
     expect(pipelineCalls).toBe(callsBefore + WEBTOON_PLAN.tiles.length);
     expect(await usedPages()).toBe(usedBefore + WEBTOON_PLAN.tiles.length);
-    expect(tilePages.map((t) => t.index)).toEqual(WEBTOON_PLAN.tiles.map((_, i) => i));
+    // Plusieurs tranches à la fois (au plus 3), toutes envoyées une seule fois.
+    expect(tilePages.map((t) => t.index).sort((a, b) => a - b)).toEqual(WEBTOON_PLAN.tiles.map((_, i) => i));
+    expect(tilePeak).toBeGreaterThanOrEqual(2);
+    expect(tilePeak).toBeLessThanOrEqual(3);
     expect(tilePages.every((t) => t.count === WEBTOON_PLAN.tiles.length && t.width === 800 && t.height === 1120)).toBe(true);
     expect(lastReadingMode).toBe('webtoon');
 
@@ -834,6 +844,17 @@ test.describe.serial('extension MV3', () => {
     expect(host2.height).toBeCloseTo(0.4 * 600 + 4 * 600, 0);
     const plan2 = planTiles({ width: 800, height: 3300 }, { heightRatio: UNIT_TILE.height / UNIT_TILE.width });
     await expectBubbles(host2.y, plan2.tiles.map((t) => t.y), 3);
+
+    // Le site décharge une tranche du lot 1 (image d'attente) : la traduction du lot est masquée, sans morceaux d'image
+    // qui flottent sur une zone vide ; elle revient avec l'image, sans nouvel appel.
+    const unit1 = overlays.first();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(unit1).toBeVisible();
+    await page.evaluate(() => (window as unknown as { unloadSlice(i: number): void }).unloadSlice(1));
+    await expect(unit1).toBeHidden();
+    await page.evaluate(() => (window as unknown as { reloadSlice(i: number): void }).reloadSlice(1));
+    await expect(unit1).toBeVisible();
+    expect(unitTileCalls).toBe(before + 6);
 
     // Remonter puis redescendre : rien n'est retraduit.
     await page.evaluate(() => window.scrollTo(0, 0));

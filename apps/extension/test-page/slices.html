@@ -56,6 +56,9 @@
         }
         strip.append(img);
       });
+      // Comme les lecteurs qui libèrent les images loin de l'écran : remet l'image d'attente, puis la vraie image.
+      window.unloadSlice = (i) => { document.getElementById(`slice-${i}`).src = PLACEHOLDER; };
+      window.reloadSlice = (i) => { document.getElementById(`slice-${i}`).src = urls[i]; };
       document.body.dataset.ready = 'true';
     });
   </script>

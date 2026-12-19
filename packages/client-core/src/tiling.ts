@@ -380,6 +380,11 @@ export interface TranslateStripDeps {
   /** Identifiant de chapitre commun aux tranches (contexte) ; défaut : `strip-<uuid>`. */
   chapterId?: string;
   direction?: ReadingDirection;
+  /**
+   * Tranches envoyées en même temps (défaut 1 : strictement dans l'ordre). Au-delà, la bande arrive bien plus vite, mais
+   * une tranche ne profite plus comme contexte du chapitre que des tranches déjà terminées quand elle part.
+   */
+  concurrency?: number;
 }
 
 export interface StripTranslation {
@@ -395,27 +400,35 @@ export interface StripTranslation {
 }
 
 /**
- * Traduit les tranches dans l'ordre (la tranche i-1 est traitée avant la i : l'API s'en sert comme contexte du chapitre),
- * fusionne et dédoublonne. Arrêt à la première erreur : les bulles des tranches déjà traduites sont renvoyées.
+ * Traduit les tranches dans l'ordre (par défaut, la tranche i-1 est traitée avant la i : l'API s'en sert comme contexte du
+ * chapitre ; avec `concurrency` > 1, au plus autant à la fois, lancées dans l'ordre), fusionne et dédoublonne. Arrêt à la
+ * première erreur : plus aucune tranche n'est lancée, celles en cours finissent, et les bulles des tranches traduites
+ * sont renvoyées.
  */
 export async function translateStrip(strip: PreparedStrip, deps: TranslateStripDeps): Promise<StripTranslation> {
   const chapterId = deps.chapterId ?? `strip-${globalThis.crypto.randomUUID()}`;
   const results: TileBubbles[] = [];
   const tileCount = strip.tiles.length;
+  const concurrency = Math.max(1, Math.min(tileCount, Math.floor(deps.concurrency ?? 1)));
   let tilesCached = 0;
   let error: unknown;
-  for (const prepared of strip.tiles) {
-    try {
-      const out = await deps.translateTile({ prepared, tileIndex: prepared.tile.index, tileCount, chapterId });
-      if (out.cached) tilesCached++;
-      results.push({ tile: prepared.tile, bubbles: out.bubbles });
-    } catch (e) {
-      error = e;
-      break;
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (error === undefined && next < tileCount) {
+      const prepared = strip.tiles[next++]!;
+      try {
+        const out = await deps.translateTile({ prepared, tileIndex: prepared.tile.index, tileCount, chapterId });
+        if (out.cached) tilesCached++;
+        results.push({ tile: prepared.tile, bubbles: out.bubbles });
+      } catch (e) {
+        error ??= e;
+        return;
+      }
+      const merged = mergeTileBubbles(strip.originalSize.height, results, deps.direction ? { direction: deps.direction } : {});
+      deps.onProgress?.({ done: results.length, total: tileCount, bubbles: merged });
     }
-    const merged = mergeTileBubbles(strip.originalSize.height, results, deps.direction ? { direction: deps.direction } : {});
-    deps.onProgress?.({ done: results.length, total: tileCount, bubbles: merged });
-  }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
   return {
     bubbles: mergeTileBubbles(strip.originalSize.height, results, deps.direction ? { direction: deps.direction } : {}),
     tilesDone: results.length,

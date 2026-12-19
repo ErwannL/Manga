@@ -159,7 +159,7 @@ export const fr = {
 
   // --- Script de contenu et sélection ------------------------------------------------------------
   'content.translating': 'Traduction en cours…',
-  'content.translatingTile': 'Traduction en cours… (tranche {done}/{total})',
+  'content.translatingTile': 'Traduction en cours… ({done}/{total} tranches)',
   'content.noReply': 'Pas de réponse du service worker',
   'content.truncated': 'Bande trop longue : la fin n’est pas traduite.',
   'content.stripError': '{why} (tranches traduites : {done}/{total}).',

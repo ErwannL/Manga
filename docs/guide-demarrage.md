@@ -62,8 +62,9 @@ Trois façons de lancer une traduction sur une page web :
   bas à droite montre l'avancement ; « Arrêter le suivi » l'interrompt, « Fermer » le range (il revient s'il y a du nouveau).
 
 La traduction apparaît **superposée** à l'image : le texte d'origine est effacé dans la forme de la bulle et la traduction y est
-lettrée. La barre de commandes est repliée en un petit bouton « 文 » dans le coin de l'image : un clic l'ouvre (masquer ou
-réafficher la couche, mode éditeur, fermer). La page elle-même n'est jamais modifiée. Le texte traduit reste lisible par les
+lettrée. La barre de commandes est repliée en un petit bouton « 文 » dans le coin de l'image, qui tourne pendant la
+traduction : un clic l'ouvre (avancement, masquer ou réafficher la couche, mode éditeur, fermer). Si le site décharge une
+image quand on s'en éloigne, sa traduction est masquée avec elle et revient quand l'image revient. La page elle-même n'est jamais modifiée. Le texte traduit reste lisible par les
 lecteurs d'écran.
 
 **Image que le site refuse de partager** (message « accès refusé par le site » dans les anciennes versions) : Lumiraw attend
@@ -137,7 +138,8 @@ en échec est remboursée. Une tranche déjà en cache ne coûte rien.
 **Épisode découpé en images empilées** (cas des sites officiels de webtoons : une suite d'images de 690×1280 environ, chargées en
 faisant défiler) : Lumiraw reconnaît les images posées bord à bord et les **recolle par lots de 4 au plus**, avec un morceau de
 l'image voisine pour contexte. Une bulle à cheval sur deux images est donc lue en entier ; « Sélectionner une image » choisit le
-lot entier, et la traduction couvre tout le lot (une seule barre, dans son coin). Les répliques écrites sans bulle, à côté d'un
+lot entier, et la traduction couvre tout le lot (une seule barre, dans son coin). Les morceaux d'un lot sont traduits trois à la
+fois, et les lots à l'écran passent avant les autres. Les répliques écrites sans bulle, à côté d'un
 personnage, sont aussi traduites.
 
 ## 8. Application mobile (PWA)
