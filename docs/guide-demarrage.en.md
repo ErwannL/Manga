@@ -58,8 +58,9 @@ Three ways to start a translation on a web page:
   shows progress; "Stop watching" ends it, "Close" puts it away (it comes back when there is something new).
 
 The translation appears **overlaid** on the image: the original text is erased inside the bubble shape and the translation is
-lettered in. The toolbar is folded into a small "文" button in the image corner: a click opens it (hide or show the layer, editor
-mode, close). The page itself is never modified. The translated text stays readable by screen readers.
+lettered in. The toolbar is folded into a small "文" button in the image corner, which spins while translating: a click opens
+it (progress, hide or show the layer, editor mode, close). If the site unloads an image when you scroll away, its translation is
+hidden with it and comes back with the image. The page itself is never modified. The translated text stays readable by screen readers.
 
 **Image the site refuses to share** ("access denied by the site" in older versions): Lumiraw first waits for the image to load,
 then, if the site forbids reading the image again, reads it **from the screen**, like a screenshot: the page scrolls for a moment
@@ -131,7 +132,8 @@ cache costs nothing.
 **Episode cut into stacked images** (official webtoon sites: a series of images around 690×1280, loaded while scrolling): Lumiraw
 recognises images placed edge to edge and **stitches them in batches of up to 4**, with a piece of the neighbouring image as
 context. A bubble across two images is therefore read whole; "Select an image" picks the whole batch, and the translation covers
-the whole batch (a single toolbar, in its corner). Lines written without a bubble, next to a character, are translated too.
+the whole batch (a single toolbar, in its corner). The pieces of a batch are translated three at a time, and batches on screen
+go first. Lines written without a bubble, next to a character, are translated too.
 
 ## 8. Mobile app (PWA)
 

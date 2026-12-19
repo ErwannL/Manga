@@ -14,7 +14,7 @@ import type { Bubble } from '@manga/shared';
 import type { BatchOutcome, BatchProgress } from '@manga/client-core';
 import { createBatchPanel } from './batch-panel.js';
 import type { BatchPanel } from './batch-panel.js';
-import { createOverlay } from './overlay.js';
+import { createOverlay, imageTarget } from './overlay.js';
 import type { OverlayController, OverlayTarget } from './overlay.js';
 import { canvasRasterizer } from './raster.js';
 import { listEligibleImages, startSelection } from './selection.js';
@@ -48,8 +48,10 @@ interface Job {
   after?: HTMLImageElement | undefined;
 }
 
-/** Traductions simultanées. */
+/** Traductions simultanées (images ou lots de tranches). */
 const CONCURRENCY = 2;
+/** Tranches d'envoi d'une même bande traduites en même temps : 3 fois plus vite qu'une à une, pour 6 appels au plus. */
+const STRIP_TILE_CONCURRENCY = 3;
 /** Attente (ms) d'une tranche voisine pas encore chargée avant de traduire le lot sans elle. */
 const NEIGHBOR_WAIT_MS = 4000;
 /** Hauteur de tranche maximale pour un lot assemblé : les tranches gardent la résolution de la page. */
@@ -67,6 +69,19 @@ if (!g[GUARD]) {
   let covered = new WeakSet<HTMLImageElement>();
   /** Instant où les images propres d'un lot ont été vues chargées (attente des voisines). */
   const loadedSince = new WeakMap<HTMLImageElement, number>();
+  /** Adresse (attributs src et srcset) de chaque image au moment où elle a été lue pour la traduction. */
+  const srcAt = new WeakMap<HTMLImageElement, string>();
+  const srcKey = (img: HTMLImageElement): string => `${img.getAttribute('src') ?? ''}\n${img.getAttribute('srcset') ?? ''}`;
+  /**
+   * L'image traduite est-elle affichée ? Non si le site l'a retirée, déchargée (image d'attente, lecteurs qui libèrent les
+   * images loin de l'écran), cachée, ou remplacée par une autre : sa traduction est alors masquée jusqu'à son retour.
+   */
+  const shown = (img: HTMLImageElement): boolean => {
+    if (!img.isConnected || !isImageLoaded(img)) return false;
+    const at = srcAt.get(img);
+    if (at !== undefined && at !== srcKey(img)) return false;
+    return typeof img.checkVisibility !== 'function' || img.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  };
   let stopSelection: (() => void) | undefined;
 
   const isSingle = (job: Job): boolean => job.images.length === 1 && !job.before && !job.after;
@@ -156,6 +171,7 @@ if (!g[GUARD]) {
       natural,
       elements: [...job.images, ...(job.before ? [job.before] : []), ...(job.after ? [job.after] : [])],
       toolbarOffset: contextTop,
+      present: () => job.images.every(shown),
     };
   };
 
@@ -209,6 +225,7 @@ if (!g[GUARD]) {
   const translateJob = async (job: Job): Promise<BatchOutcome> => {
     for (const img of job.images) {
       covered.add(img);
+      srcAt.delete(img);
       if (img !== job.key) overlays.get(img)?.destroy();
     }
     overlays.get(job.key)?.destroy();
@@ -217,7 +234,7 @@ if (!g[GUARD]) {
     const ctx: UnitContext = { before: false, after: false };
     let unitSize = { width: 1, height: 1 };
     const overlay = createOverlay(
-      single ? job.key : unitTarget(job, ctx, () => unitSize),
+      single ? { ...imageTarget(job.key), present: () => shown(job.key) } : unitTarget(job, ctx, () => unitSize),
       () => overlays.delete(job.key),
       single
         ? (bubbles) => {
@@ -240,6 +257,8 @@ if (!g[GUARD]) {
         geometry = unit.geometry;
         unitSize = unit.size;
       }
+      // Image(s) telles qu'elles viennent d'être lues : la traduction ne s'affiche que sur celles-ci.
+      for (const img of job.images) srcAt.set(img, srcKey(img));
       // Lot de tranches : seules les bulles centrées sur ses propres tranches sont affichées (le contexte l'est par le voisin).
       const shownBubbles = (list: readonly Bubble[]): Bubble[] => (geometry ? ownBubbles(list, geometry) : [...list]);
       // Réduction avant l'envoi (premier poste de coût IA) ; les bulles reviennent en coordonnées relatives (0..1),
@@ -283,9 +302,10 @@ if (!g[GUARD]) {
         overlay.setSource(bitmap);
         const mode = readingMode === 'auto' ? 'webtoon' : readingMode;
         const total = strip.tiles.length;
-        overlay.setStatus(tr.t('content.translatingTile', { done: 1, total }), 'busy');
+        overlay.setStatus(tr.t('content.translatingTile', { done: 0, total }), 'busy');
         const out = await translateStrip(strip, {
           direction: mode === 'manga' ? 'rtl' : mode === 'comics' ? 'ltr' : 'ttb',
+          concurrency: STRIP_TILE_CONCURRENCY,
           translateTile: async ({ prepared: tile, tileIndex, tileCount, chapterId }) => {
             const message: TranslateMessage = {
               type: 'translate',
@@ -301,7 +321,7 @@ if (!g[GUARD]) {
           },
           onProgress: ({ done, bubbles }) => {
             overlay.setBubbles(shownBubbles(bubbles));
-            if (done < total) overlay.setStatus(tr.t('content.translatingTile', { done: done + 1, total }), 'busy');
+            if (done < total) overlay.setStatus(tr.t('content.translatingTile', { done, total }), 'busy');
           },
         });
         const shown = shownBubbles(out.bubbles);
@@ -389,9 +409,23 @@ if (!g[GUARD]) {
     s.panel.finish(`${head} ${counts}${watching}`);
   };
 
-  /** Lance les travaux prêts, dans l'ordre de la page, au plus `CONCURRENCY` à la fois. */
+  /**
+   * Ordre de passage : d'abord ce qui est à l'écran (de haut en bas), puis ce qui est juste en dessous (la suite de la
+   * lecture), enfin ce qui est au-dessus, du plus proche au plus lointain.
+   */
+  const urgency = (job: Job): number => {
+    const top = job.images[0]!.getBoundingClientRect().top;
+    const bottom = job.images[job.images.length - 1]!.getBoundingClientRect().bottom;
+    const height = window.innerHeight;
+    if (bottom > 0 && top < height) return top;
+    if (top >= height) return 1e7 + top;
+    return 2e7 - bottom;
+  };
+
+  /** Lance les travaux prêts, les plus urgents d'abord, au plus `CONCURRENCY` à la fois. */
   const pump = (s: Session): void => {
-    for (const job of [...s.pending]) {
+    const ranked = s.pending.map((job) => ({ job, rank: urgency(job) })).sort((a, b) => a.rank - b.rank);
+    for (const { job } of ranked) {
       if (s.stopped || s.running >= CONCURRENCY) break;
       if (!isReady(job)) continue;
       s.pending.splice(s.pending.indexOf(job), 1);

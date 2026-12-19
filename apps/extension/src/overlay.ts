@@ -28,13 +28,23 @@ const STYLE = `
 ${UNTRANSLATED_CSS}
 .frame.hidden .bubble, .frame.hidden .layer { display: none; }
 .toolbar { position: absolute; right: 4px; display: flex; gap: 4px; align-items: center; pointer-events: auto; }
-/* Barre repliée (par défaut) : un petit bouton dans le coin, plus le message en cours ou l'erreur ; le reste au clic. */
+/* Barre repliée (par défaut) : un petit bouton dans le coin (qui tourne pendant la traduction), plus l'erreur s'il y en a
+   une ; le message en cours et les commandes au clic, pour ne jamais masquer l'image. */
 .toolbar .handle {
-  width: 28px; height: 28px; padding: 0; border-radius: 50%; font: 700 13px/1 system-ui, sans-serif; opacity: 0.75;
+  position: relative; width: 28px; height: 28px; padding: 0; border-radius: 50%; font: 700 13px/1 system-ui, sans-serif;
+  opacity: 0.75;
 }
-.toolbar .handle:hover, .toolbar .handle:focus-visible, .toolbar.open .handle { opacity: 1; }
+.toolbar .handle:hover, .toolbar .handle:focus-visible, .toolbar.open .handle, .toolbar.busy .handle { opacity: 1; }
+.toolbar.busy .handle::after {
+  content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid transparent;
+  border-top-color: #ffd400; border-right-color: #ffd400; animation: manga-spin 0.9s linear infinite;
+}
+@keyframes manga-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .toolbar.busy .handle::after { animation: none; border-color: #ffd400; border-style: dashed; }
+}
 .toolbar:not(.open) .action { display: none; }
-.toolbar:not(.open):not(.busy):not(.error) .status { display: none; }
+.toolbar:not(.open):not(.error) .status { display: none; }
 .toolbar.error .status { background: #8a1c1c; }
 .toolbar button {
   font: 600 12px/1.2 system-ui, sans-serif; color: #ffffff; background: #1a1a1a;
@@ -47,7 +57,10 @@ ${UNTRANSLATED_CSS}
 .status:empty { display: none; }
 `;
 
-/** Nature du message de la barre : `busy` (en cours) et `error` restent visibles quand la barre est repliée. */
+/**
+ * Nature du message de la barre. Barre repliée : `busy` fait tourner le bouton (message en info-bulle), `error` reste
+ * affiché en clair ; `done` ne se voit qu'en ouvrant la barre.
+ */
 export type StatusKind = 'busy' | 'done' | 'error';
 
 /**
@@ -63,6 +76,12 @@ export interface OverlayTarget {
   elements: readonly Element[];
   /** Décalage (px CSS) entre le haut de la zone et l'endroit où placer la barre (haut des tranches propres). */
   toolbarOffset?(): number;
+  /**
+   * L'image traduite est-elle affichée ? Faux quand le site l'a retirée ou remplacée par une image d'attente (lecteurs qui
+   * déchargent les images loin de l'écran) : la traduction est alors masquée, pour ne pas laisser flotter des morceaux de
+   * l'image d'origine (bulles nettoyées) sur une zone vide. Elle revient quand l'image revient.
+   */
+  present?(): boolean;
 }
 
 /** Zone d'une image seule. */
@@ -229,7 +248,7 @@ export function createOverlay(
   };
 
   const render = (layout: OverlayLayout): void => {
-    if (!layout.visible) {
+    if (!layout.visible || (target.present && !target.present())) {
       host.style.display = 'none';
       return;
     }
@@ -253,7 +272,7 @@ export function createOverlay(
     const r = target.rect();
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const layout = computeOverlayLayout({ left: r.left, top: r.top, width: r.width, height: r.height }, bubbles, viewport);
-    const key = JSON.stringify(layout);
+    const key = `${target.present?.() ?? true}|${JSON.stringify(layout)}`;
     if (key === lastKey) return;
     lastKey = key;
     render(layout);
@@ -264,6 +283,13 @@ export function createOverlay(
 
   const resizeObserver = new ResizeObserver(schedule);
   for (const el of target.elements) resizeObserver.observe(el);
+  // Image remplacée ou déchargée par le site : masquer (ou réafficher) tout de suite, sans attendre le filet de 500 ms.
+  const srcObserver = new MutationObserver(schedule);
+  for (const el of target.elements) srcObserver.observe(el, { attributes: true, attributeFilter: ['src', 'srcset', 'style', 'class'] });
+  for (const el of target.elements) {
+    el.addEventListener('load', schedule);
+    el.addEventListener('error', schedule);
+  }
   window.addEventListener('scroll', schedule, { capture: true, passive: true });
   window.addEventListener('resize', schedule, { passive: true });
   // Filet de sécurité : décalages de mise en page sans événement (images chargées en différé, etc.).
@@ -274,6 +300,11 @@ export function createOverlay(
     destroyed = true;
     if (raf) cancelAnimationFrame(raf);
     resizeObserver.disconnect();
+    srcObserver.disconnect();
+    for (const el of target.elements) {
+      el.removeEventListener('load', schedule);
+      el.removeEventListener('error', schedule);
+    }
     window.removeEventListener('scroll', schedule, { capture: true });
     window.removeEventListener('resize', schedule);
     window.clearInterval(interval);
@@ -300,6 +331,7 @@ export function createOverlay(
     },
     setStatus(text, kind = 'done') {
       status.textContent = text;
+      handle.title = text ? `${text} · ${tr.t('overlay.menu.aria')}` : tr.t('overlay.menu.aria');
       toolbar.classList.toggle('busy', kind === 'busy');
       toolbar.classList.toggle('error', kind === 'error');
     },

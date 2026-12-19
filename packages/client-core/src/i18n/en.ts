@@ -157,7 +157,7 @@ export const en: Record<MessageKey, string> = {
 
   // --- Content script and selection --------------------------------------------------------------
   'content.translating': 'Translating…',
-  'content.translatingTile': 'Translating… (slice {done}/{total})',
+  'content.translatingTile': 'Translating… ({done}/{total} slices)',
   'content.noReply': 'No response from the service worker',
   'content.truncated': 'Strip too long: the end is not translated.',
   'content.stripError': '{why} (slices translated: {done}/{total}).',

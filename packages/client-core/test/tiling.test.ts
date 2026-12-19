@@ -406,6 +406,53 @@ describe('translateStrip : tranches envoyées dans l’ordre, contexte commun', 
     expect((out.error as Error).message).toBe('quota');
   });
 
+  it('concurrency : au plus N tranches à la fois, lancées dans l’ordre, même résultat qu’en séquentiel', async () => {
+    const s = await strip();
+    expect(s.tiles.length).toBeGreaterThanOrEqual(3);
+    const reply = (i: number) => ({ bubbles: [bubble(0.1, 0.4, 0.3, 0.1, `t${i}`)] });
+    const sequential = await translateStrip(s, { chapterId: 'c', translateTile: ({ tileIndex }) => Promise.resolve(reply(tileIndex)) });
+    let inFlight = 0;
+    let peak = 0;
+    const started: number[] = [];
+    const progress: number[] = [];
+    const parallel = await translateStrip(s, {
+      chapterId: 'c',
+      concurrency: 2,
+      translateTile: async ({ tileIndex }) => {
+        started.push(tileIndex);
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        // La tranche 0 finit en dernier : la fusion ne dépend pas de l'ordre d'arrivée.
+        await new Promise((r) => setTimeout(r, tileIndex === 0 ? 15 : 2));
+        inFlight--;
+        return reply(tileIndex);
+      },
+      onProgress: ({ done }) => progress.push(done),
+    });
+    expect(peak).toBe(2);
+    expect(started).toEqual(s.tiles.map((_, i) => i));
+    expect(progress).toEqual(s.tiles.map((_, i) => i + 1));
+    expect(parallel.bubbles).toEqual(sequential.bubbles);
+    expect(parallel.tilesDone).toBe(s.tiles.length);
+  });
+
+  it('concurrency : après une erreur, plus aucune tranche n’est lancée ; celles en cours finissent', async () => {
+    const s = await strip();
+    const started: number[] = [];
+    const out = await translateStrip(s, {
+      concurrency: 2,
+      translateTile: async ({ tileIndex }) => {
+        started.push(tileIndex);
+        if (tileIndex === 0) throw new Error('quota');
+        await new Promise((r) => setTimeout(r, 5));
+        return { bubbles: [bubble(0.1, 0.4, 0.3, 0.1, 'ok')] };
+      },
+    });
+    expect(started).toEqual([0, 1]);
+    expect(out.tilesDone).toBe(1);
+    expect((out.error as Error).message).toBe('quota');
+  });
+
   it('progression et comptage des tranches venues du cache', async () => {
     const s = await strip();
     const seen: number[] = [];
