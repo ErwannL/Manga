@@ -111,7 +111,7 @@ describe('contrôle d’accès côté serveur : chaque route', () => {
 
 describe('rate limiting des routes sensibles', () => {
   it('auth, clés d’API, export, suppression, paiement et traduction répondent 429 au-delà de la limite', async () => {
-    const a = await build({ authRateLimitMax: 3, billingRateLimitMax: 3 });
+    const a = await build({ authRateLimitMax: 3, billingRateLimitMax: 3, pagesRateLimitMax: 5 });
     const sensitive: Array<[string, string, number]> = [
       ['POST', '/auth/register', 3],
       ['POST', '/auth/login', 3],
@@ -125,7 +125,7 @@ describe('rate limiting des routes sensibles', () => {
       ['POST', '/billing/checkout', 3],
       ['POST', '/billing/portal', 3],
       ['GET', '/billing/status', 3],
-      ['POST', '/pages/translate', 60],
+      ['POST', '/pages/translate', 5],
     ];
     for (const [method, url, max] of sensitive) {
       const statuses: number[] = [];

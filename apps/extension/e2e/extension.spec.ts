@@ -417,7 +417,7 @@ test.describe.serial('extension MV3', () => {
     await page.close();
   });
 
-  test('bande verticale (webtoon) 800×6000 : tranches envoyées 3 à la fois, bulles dédoublonnées et bien placées le long de la bande', async () => {
+  test('bande verticale (webtoon) 800×6000 : tranches envoyées 4 à la fois, bulles dédoublonnées et bien placées le long de la bande', async () => {
     const page = await context.newPage();
     const webtoonUrl = new URL('webtoon.html', pageUrl).href;
     await page.goto(webtoonUrl);
@@ -455,7 +455,7 @@ test.describe.serial('extension MV3', () => {
     // Plusieurs tranches à la fois (au plus 3), toutes envoyées une seule fois.
     expect(tilePages.map((t) => t.index).sort((a, b) => a - b)).toEqual(WEBTOON_PLAN.tiles.map((_, i) => i));
     expect(tilePeak).toBeGreaterThanOrEqual(2);
-    expect(tilePeak).toBeLessThanOrEqual(3);
+    expect(tilePeak).toBeLessThanOrEqual(4);
     expect(tilePages.every((t) => t.count === WEBTOON_PLAN.tiles.length && t.width === 800 && t.height === 1120)).toBe(true);
     expect(lastReadingMode).toBe('webtoon');
 

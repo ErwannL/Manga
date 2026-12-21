@@ -49,9 +49,18 @@ interface Job {
 }
 
 /** Traductions simultanées (images ou lots de tranches). */
-const CONCURRENCY = 2;
-/** Tranches d'envoi d'une même bande traduites en même temps : 3 fois plus vite qu'une à une, pour 6 appels au plus. */
-const STRIP_TILE_CONCURRENCY = 3;
+const CONCURRENCY = 4;
+/** Tranches d'envoi d'une même bande traduites en même temps, soit 16 appels au plus avec `CONCURRENCY` ; un refus « trop de demandes » est réessayé. */
+const STRIP_TILE_CONCURRENCY = 4;
+/**
+ * Contexte de traduction commun à toutes les images d'une même adresse : noms, tutoiement et ton restent cohérents d'une
+ * image à l'autre. Un nouveau chapitre (nouvelle adresse) repart de zéro.
+ */
+let chapter = { path: '', id: '' };
+const chapterId = (): string => {
+  if (chapter.path !== location.pathname) chapter = { path: location.pathname, id: `page-${crypto.randomUUID()}` };
+  return chapter.id;
+};
 /** Attente (ms) d'une tranche voisine pas encore chargée avant de traduire le lot sans elle. */
 const NEIGHBOR_WAIT_MS = 4000;
 /** Hauteur de tranche maximale pour un lot assemblé : les tranches gardent la résolution de la page. */
@@ -306,6 +315,7 @@ if (!g[GUARD]) {
         const out = await translateStrip(strip, {
           direction: mode === 'manga' ? 'rtl' : mode === 'comics' ? 'ltr' : 'ttb',
           concurrency: STRIP_TILE_CONCURRENCY,
+          chapterId: chapterId(),
           translateTile: async ({ prepared: tile, tileIndex, tileCount, chapterId }) => {
             const message: TranslateMessage = {
               type: 'translate',
@@ -348,6 +358,7 @@ if (!g[GUARD]) {
       const message: TranslateMessage = {
         type: 'translate',
         image: prepared.prepared.image,
+        chapterId: chapterId(),
         ...(eco ? { eco: true } : {}),
         ...(prepared.prepared.resized && prepared.prepared.original
           ? { original: prepared.prepared.original, originalSize: prepared.prepared.originalSize }

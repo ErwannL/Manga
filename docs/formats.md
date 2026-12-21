@@ -53,8 +53,11 @@ illisible. Le client (extension et application mobile, même code `@manga/client
   ramenée à un côté long ≤ 1568 px (réglage « côté long maximal ») ; la limite de l'API (`MAX_IMAGE_LONG_SIDE_PX`, 4096) s'applique
   à chaque tranche.
 - **Exemple** : 800×6000 → 6 tranches de 800×1120 aux y = 0, 976, 1952, 2928, 3904, 4880.
-- **Envoi dans l'ordre** : la tranche *i* n'est envoyée qu'une fois la *i-1* traduite. Elles partagent un `chapterId` généré
-  (`strip-<uuid>`), donc les tranches précédentes servent de contexte à la suivante (même mécanisme que les pages d'un chapitre).
+- **Envoi dans l'ordre** : 4 tranches à la fois dans l'extension, une seule dans l'application mobile. Elles partagent un
+  `chapterId` (dans l'extension, commun à toutes les images d'une même adresse ; sinon `strip-<uuid>`), donc les tranches déjà
+  traduites servent de contexte aux suivantes (même mécanisme que les pages d'un chapitre). Une tranche refusée pour « trop de
+  demandes » est réessayée après 5, 15 puis 40 s ; une tranche en échec n'empêche pas de traduire les autres ; un quota épuisé
+  ou une clé refusée arrête l'envoi.
   La mémoire de série choisie s'applique à chaque tranche.
 - **Champs d'API** (optionnels, validés par zod) : `tileIndex` (0-based) et `tileCount` (2 à 12), toujours ensemble, avec
   `tileIndex < tileCount`. Les bulles reviennent en coordonnées relatives à la tranche.

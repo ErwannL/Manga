@@ -264,7 +264,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   registerAuthRoutes(app);
   registerMeRoutes(app);
   registerApiKeyRoutes(app);
-  registerPageRoutes(app, { auth: app.requireAuth, rateLimit: { max: 60, timeWindow: 60_000 } });
+  registerPageRoutes(app, { auth: app.requireAuth, rateLimit: { max: config.pagesRateLimitMax, timeWindow: 60_000 } });
   registerSeriesRoutes(app, { auth: app.requireAuth, rateLimit: { max: config.seriesRateLimitMax, timeWindow: 60_000 } });
   registerV1Routes(app);
   registerWorkflowRoutes(app);

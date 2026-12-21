@@ -26,6 +26,8 @@ export interface CachedTranslateInput {
   readingMode?: ReadingMode | undefined;
   /** Mode éco : la traduction n'est pas demandée au serveur (`translate: false`) ; fait partie de la clé de cache. */
   eco?: boolean | undefined;
+  /** Contexte commun aux images d'un chapitre, pour une image entière. Hors de la clé de cache. */
+  chapterId?: string | undefined;
   /** Tranche d'une bande verticale : `chapterId` commun (contexte des tranches précédentes), rang et nombre de tranches. */
   tile?: { index: number; count: number; chapterId: string } | undefined;
 }
@@ -54,7 +56,7 @@ export async function translateWithCache(
     ...(seriesId ? { seriesId } : {}),
     ...(i.readingMode && i.readingMode !== 'auto' ? { readingMode: i.readingMode } : {}),
     ...(i.eco ? { translate: false } : {}),
-    ...(i.tile ? { tileIndex: i.tile.index, tileCount: i.tile.count, chapterId: i.tile.chapterId } : {}),
+    ...(i.tile ? { tileIndex: i.tile.index, tileCount: i.tile.count, chapterId: i.tile.chapterId } : i.chapterId ? { chapterId: i.chapterId } : {}),
   });
   let writeKey = cacheKey;
   if (seriesId) {

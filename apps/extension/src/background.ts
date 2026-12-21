@@ -69,6 +69,7 @@ async function translate(msg: TranslateMessage): Promise<TranslateReply> {
       seriesId: settings.seriesId,
       readingMode: msg.readingMode ?? settings.readingMode,
       eco: msg.eco,
+      chapterId: msg.chapterId,
       tile: msg.tile,
     });
     if (msg.eco) {
