@@ -38,6 +38,9 @@ describe('tranches empilées (bande découpée par le site)', () => {
     ]);
     expect(planChunks(9).map((c) => c.end - c.start + 1)).toEqual([3, 3, 3]);
     expect(planChunks(60).every((c) => c.end - c.start + 1 === 4)).toBe(true);
+    // Chaîne encore en train de se charger : les premiers lots ne changent pas quand elle s'allonge.
+    expect(planChunks(5, 4, true)).toEqual([{ start: 0, end: 3 }, { start: 4, end: 4 }]);
+    expect(planChunks(7, 4, true)).toEqual([{ start: 0, end: 3 }, { start: 4, end: 6 }]);
   });
 });
 

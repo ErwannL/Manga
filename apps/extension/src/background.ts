@@ -4,6 +4,7 @@ import { ApiClient, ApiError, errorText } from '@manga/client-core';
 import type { BackgroundMessage, CaptureVisibleReply, ContentMessage, FetchImageReply, SimpleReply, TranslateMessage, TranslateReply } from './messages.js';
 import { forgetLocalApiUrl, getAnthropicKey, getEmail, getSettings, getToken, getTranslator } from './settings.js';
 import { translateWithCache } from './cached-translate.js';
+import { takePendingBatch } from './image-access.js';
 import { MEMORY_VERSION_TTL_MS, MemoryVersionTracker, chromeMemoryVersionStorage } from './memory-version.js';
 import { TranslationCache } from './translation-cache.js';
 
@@ -38,6 +39,14 @@ async function sendToContent(tabId: number, message: ContentMessage, frameId = 0
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== MENU_ID || tab?.id === undefined || !info.srcUrl) return;
   void sendToContent(tab.id, { type: 'translate-image', srcUrl: info.srcUrl }, info.frameId ?? 0).catch(() => undefined);
+});
+
+// Accès aux images accordé alors que la question du navigateur a fermé la popup : la traduction demandée démarre ici.
+// (Si la popup est restée ouverte, elle lance aussi la traduction : la page ignore la seconde demande.)
+chrome.permissions.onAdded.addListener(() => {
+  void takePendingBatch()
+    .then((tabId) => (tabId === undefined ? undefined : sendToContent(tabId, { type: 'translate-all' })))
+    .catch(() => undefined);
 });
 
 const cache = new TranslationCache();
@@ -165,7 +174,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: un
     }
     case 'start-batch': {
       if (!fromExtensionPage) return false;
-      sendToContent(msg.tabId, { type: 'translate-all' })
+      takePendingBatch()
+        .catch(() => undefined)
+        .then(() => sendToContent(msg.tabId, { type: 'translate-all' }))
         .then(() => sendResponse({ ok: true } satisfies SimpleReply))
         .catch(() =>
           void getTranslator().then((tr) =>

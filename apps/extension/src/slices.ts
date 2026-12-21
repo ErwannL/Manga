@@ -53,10 +53,14 @@ export function chainBoxes(boxes: readonly Box[]): number[][] {
   return chains.sort((a, b) => (boxes[a[0]!]?.top ?? 0) - (boxes[b[0]!]?.top ?? 0));
 }
 
-/** Découpe une chaîne de `n` tranches en lots consécutifs de tailles égales (à une près), `size` au plus. */
-export function planChunks(n: number, size = SLICES_PER_UNIT): Array<{ start: number; end: number }> {
+/**
+ * Découpe une chaîne de `n` tranches en lots consécutifs, `size` au plus : de tailles égales (à une près) ou, avec
+ * `full`, pleins sauf le dernier (chaîne encore en train de se charger : les lots déjà formés ne bougent plus).
+ */
+export function planChunks(n: number, size = SLICES_PER_UNIT, full = false): Array<{ start: number; end: number }> {
   if (n <= 0) return [];
   const count = Math.ceil(n / Math.max(1, size));
+  if (full) return Array.from({ length: count }, (_, i) => ({ start: i * size, end: Math.min(n, (i + 1) * size) - 1 }));
   const base = Math.floor(n / count);
   const extra = n % count;
   const out: Array<{ start: number; end: number }> = [];

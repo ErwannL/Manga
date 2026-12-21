@@ -57,9 +57,18 @@ Trois façons de lancer une traduction sur une page web :
 - **Clic droit** sur une image, puis « Traduire cette image » ;
 - **Popup** → « Sélectionner une image de la page » : survolez puis cliquez, ou utilisez les flèches / Tab puis Entrée au
   clavier. Échap annule ;
-- **Popup** → « Traduire toute la page » : toutes les images déjà chargées, deux à la fois, puis **suivi** : les images qui se
-  chargent ensuite (en faisant défiler) sont traduites au fur et à mesure, sans retraduire celles qui le sont déjà. Le panneau en
-  bas à droite montre l'avancement ; « Arrêter le suivi » l'interrompt, « Fermer » le range (il revient s'il y a du nouveau).
+- **Popup** → « Traduire toute la page » : pour lire un chapitre entier, d'une traite.
+
+**Le bandeau de lecture.** « Traduire toute la page » floute la page (rien n'est dévoilé) et affiche « Traduction en cours » avec
+l'avancement. L'extension parcourt tout le chapitre, y compris les images qui ne se chargent qu'en défilant, puis revient au
+début, retire le bandeau et vous souhaite une bonne lecture. Gardez l'onglet ouvert au premier plan. Vous n'êtes jamais bloqué :
+
+- **Lire sans attendre** (ou Échap) retire le bandeau tout de suite ; la traduction continue pendant votre lecture ;
+- si une image échoue, elle reste en version originale et le bandeau le dit à la fin ;
+- si plus rien n'avance, le bandeau se retire de lui-même.
+
+Les images que le site ajoute ensuite sont traduites au fur et à mesure, sans retraduire celles qui le sont déjà. Le panneau en
+bas à droite montre alors l'avancement ; « Arrêter le suivi » l'interrompt, « Fermer » le range (il revient s'il y a du nouveau).
 
 La traduction apparaît **superposée** à l'image : le texte d'origine est effacé dans la forme de la bulle et la traduction y est
 lettrée. La barre de commandes est repliée en un petit bouton « 文 » dans le coin de l'image, qui tourne pendant la
@@ -67,9 +76,10 @@ traduction : un clic l'ouvre (avancement, masquer ou réafficher la couche, mode
 image quand on s'en éloigne, sa traduction est masquée avec elle et revient quand l'image revient. La page elle-même n'est jamais modifiée. Le texte traduit reste lisible par les
 lecteurs d'écran.
 
-**Image que le site refuse de partager** (message « accès refusé par le site » dans les anciennes versions) : Lumiraw attend
-d'abord que l'image soit chargée, puis, si le site interdit de relire l'image, la lit **à l'écran**, comme une capture : la page
-défile un instant pendant la lecture puis revient à sa place. Gardez l'onglet au premier plan pendant ce temps.
+**Image que le site refuse de partager.** Certains sites rangent leurs images sur un autre domaine que l'extension ne peut pas
+relire. Dans ce cas, le navigateur vous demande l'accès à ce seul domaine quand vous cliquez sur « Traduire toute la page » :
+accepter est le plus rapide. Si vous refusez, Lumiraw lit les images **à l'écran**, comme une capture : c'est plus lent et la page
+défile pendant la lecture, puis revient à sa place. Gardez l'onglet au premier plan pendant ce temps.
 
 Une page déjà traduite est gardée dans le **cache local** de votre navigateur (textes et positions, jamais d'image) : la
 retraduire ne consomme rien. *Paramètres* → « Vider le cache » l'efface.
