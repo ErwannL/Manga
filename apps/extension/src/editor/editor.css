@@ -10,7 +10,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .topbar-row { display: flex; align-items: center; gap: 8px 24px; padding: 8px 24px; min-height: 48px; }
 .topbar-row + .topbar-row { border-top: 1px solid var(--line); padding-block: 8px; }
 .topbar h1 { font-size: 20px; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-.mark { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); flex: none; }
+.mark { width: 24px; height: 24px; background: url(icons/logo.svg) center / contain no-repeat; flex: none; }
 .context { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
 .crumbs { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; min-width: 0; font-size: 14px; }
 .crumbs li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; }
