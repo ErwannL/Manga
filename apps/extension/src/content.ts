@@ -54,8 +54,8 @@ interface Job {
 interface JobWatch {
   /** Part déjà traduite (0..1), au fil des tranches. */
   progress(ratio: number): void;
-  /** Échec : code de l'API s'il y en a un, et message affichable. */
-  failed(code: string | undefined, text: string): void;
+  /** Échec : code de l'API s'il y en a un, message affichable, et `partial` si une partie de l'image est tout de même traduite. */
+  failed(code: string | undefined, text: string, partial?: boolean): void;
 }
 
 /** Erreurs qui toucheront toutes les images : inutile de continuer, le lecteur doit d'abord agir. */
@@ -368,7 +368,7 @@ if (!g[GUARD]) {
                 : 'translated';
         if (out.error !== undefined) {
           const why = errorText(out.error, tr);
-          watch?.failed(out.error instanceof ReplyError ? out.error.code : undefined, why);
+          watch?.failed(out.error instanceof ReplyError ? out.error.code : undefined, why, out.tilesDone > 0);
           overlay.setStatus(withNote(`${tr.t('content.stripError', { why, done: out.tilesDone, total: out.tileCount })}${tail}`), 'error');
         } else {
           const cached = out.tilesCached > 0 ? tr.t('content.stripCached', { n: out.tilesCached }) : '';
@@ -428,6 +428,9 @@ if (!g[GUARD]) {
     pending: Job[];
     running: number;
     quota: boolean;
+    /** Travaux dont rien n'a été traduit, et : au moins un travail a-t-il donné quelque chose ? */
+    barren: number;
+    fruitful: boolean;
     /** Suivi au défilement actif (observateurs branchés). */
     watching: boolean;
     stopWatching(): void;
@@ -487,11 +490,11 @@ if (!g[GUARD]) {
       s.pending.splice(s.pending.indexOf(job), 1);
       s.running++;
       for (const img of job.images) busy.add(img);
-      let failure: { code: string | undefined; text: string } | undefined;
+      let failure: { code: string | undefined; text: string; partial: boolean } | undefined;
       s.ratios.set(job, 0);
       void translateJob(job, {
         progress: (ratio) => void s.ratios.set(job, ratio),
-        failed: (code, text) => (failure = { code, text }),
+        failed: (code, text, partial = false) => (failure = { code, text, partial }),
       })
         .catch((): BatchOutcome => 'error')
         .then((outcome) => {
@@ -514,7 +517,9 @@ if (!g[GUARD]) {
           else if (outcome === 'quota') s.quota = true;
           else s.counts.failed++;
           const fatal = failure?.code !== undefined && FATAL_CODES.has(failure.code);
-          const hopeless = s.counts.failed >= MAX_FAILURES_IN_A_ROW && s.counts.translated + s.counts.cached === 0;
+          if (!failure?.partial && outcome === 'error') s.barren++;
+          else s.fruitful = true;
+          const hopeless = !s.fruitful && s.barren >= MAX_FAILURES_IN_A_ROW;
           if (failure && (fatal || (s.reading && hopeless))) s.halted = failure.text;
           if (s.quota || s.halted !== undefined) {
             s.pending = [];
@@ -638,6 +643,8 @@ if (!g[GUARD]) {
       pending: [],
       running: 0,
       quota: false,
+      barren: 0,
+      fruitful: false,
       watching: true,
       stopWatching: () => {
         s.watching = false;
