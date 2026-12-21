@@ -6,7 +6,7 @@ import { contourDarkness, frameLineMask, glyphFallback, glyphFallbackPatch, inkR
 import type { PaintPatch } from './interior.js';
 import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
 import type { TextLook } from './look.js';
-import { clampRect, growRect, sampleRing } from './mask.js';
+import { clampRect, growRect, intersectRect, sampleRing } from './mask.js';
 import { analyzeOnArt, drawnPatch, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect, sfxArtPatch, toneSeam, unrotatedSize } from './onart.js';
 import { floodComponent } from './pixelops.js';
 import type { RenderOptions } from './render.js';
@@ -575,8 +575,43 @@ function paintPlan(surface: Surface, plan: ShapedPlan): void {
   }
 }
 
-/** Plans de toutes les bulles (avant tout remplissage) ; chacune connaît les boîtes des autres. */
-function planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: RenderOptions): Array<ShapedPlan | undefined> {
+/**
+ * Plans déjà calculés, d'un rendu à l'autre de la MÊME page : quand les bulles arrivent par morceaux (tranches d'une bande), seules les
+ * nouvelles sont analysées. Le plan ne dépend pas de la traduction, seulement de l'image, de la bulle et de ses voisines.
+ */
+export class PlanCache {
+  private entries = new Map<string, { near: string; all: string; plan: ShapedPlan | undefined }>();
+
+  /** Plan encore valable pour cette bulle et ces voisines. Une légende cherche sa place au large : toutes les voisines comptent. */
+  get(key: string, near: string, all: string): { plan: ShapedPlan | undefined } | undefined {
+    const e = this.entries.get(key);
+    if (!e || e.near !== near || (e.plan?.mode === 'caption' && e.all !== all)) return undefined;
+    return e;
+  }
+
+  set(key: string, near: string, all: string, plan: ShapedPlan | undefined): void {
+    this.entries.set(key, { near, all, plan });
+  }
+
+  /** Oublie les bulles absentes du dernier rendu. */
+  keepOnly(keys: ReadonlySet<string>): void {
+    for (const k of [...this.entries.keys()]) if (!keys.has(k)) this.entries.delete(k);
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+}
+
+/** Portée (px, puis part du grand côté) au-delà de laquelle une voisine ne change ni l'effacement ni le lettrage d'une bulle. */
+const NEIGHBOUR_REACH = 190;
+const NEIGHBOUR_SHARE = 0.75;
+
+/**
+ * Plans de toutes les bulles (avant tout remplissage) ; chacune connaît les boîtes des autres. Rend la main après chaque bulle analysée :
+ * l'appelant peut laisser respirer la page (défilement, animation) ou abandonner.
+ */
+function* planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: RenderOptions, cache?: PlanCache): Generator<void, Array<ShapedPlan | undefined>> {
   const boxes = specs.map((s) => (s.partial ? undefined : relToPx(s.bbox, surface.width, surface.height)));
   // Texte serré des autres bulles, sans marge de bulle : ce qu'une bulle ne doit ni effacer ni lettrer chez sa voisine.
   const tight = specs.map((s) => {
@@ -584,7 +619,8 @@ function planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: 
     return t && t.width >= 3 && t.height >= 3 ? t : undefined;
   });
   const plans: Array<ShapedPlan | undefined> = [];
-  specs.forEach((s, i) => {
+  const used = new Set<string>();
+  for (const [i, s] of specs.entries()) {
     // Les bulles déjà localisées comptent par leur texte réel (la boîte du modèle peut être décalée), les autres par leur boîte.
     const others: PxRect[] = [];
     const exclude: PxRect[] = [];
@@ -600,16 +636,41 @@ function planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: 
         if (t) exclude.push(growRect(t, 12, 10));
       }
     });
-    plans.push(planShapedBubble(surface, s, options, others, exclude));
-  });
+    const box = boxes[i];
+    const pad = box ? Math.max(NEIGHBOUR_REACH, Math.round(NEIGHBOUR_SHARE * Math.max(box.width, box.height))) : 0;
+    const reach = box && growRect(box, pad, pad);
+    const close = (r: PxRect): boolean => reach !== undefined && intersectRect(r, reach) !== undefined;
+    const key = JSON.stringify([s.bbox, s.polygon, s.textBox, s.kind, s.style, s.shape, s.voice, s.fill, s.sourceText, s.partial, options.sfxPolicy, options.signText]);
+    const near = JSON.stringify([others.filter(close), exclude.filter(close)]);
+    const all = JSON.stringify([others, exclude]);
+    used.add(key);
+    const known = cache?.get(key, near, all);
+    if (known) {
+      plans.push(known.plan);
+      continue;
+    }
+    const plan = planShapedBubble(surface, s, options, others, exclude);
+    cache?.set(key, near, all, plan);
+    plans.push(plan);
+    yield;
+  }
+  cache?.keepOnly(used);
   return plans;
+}
+
+/** Déroule un rendu par étapes d'une traite. */
+function finish<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
 }
 
 /** Efface le texte d'origine : glyphes dilatés reconstruits à l'intérieur de la bulle (ou sur le fond uni), jamais hors de l'intérieur. */
 export function cleanShapedBubbles(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedPlan[] {
   const specs = dropRedundantSpecs(allSpecs);
   // Tous les échantillons avant tout remplissage, pour que des bulles voisines ne se contaminent pas.
-  const plans = planAll(surface, specs, options);
+  const plans = finish(planAll(surface, specs, options));
   const done: ShapedPlan[] = [];
   for (const plan of plans) {
     if (!plan) continue;
@@ -768,8 +829,16 @@ export function letterShapedBubbles(
 
 /** Page localisée dans la forme des bulles : nettoyage de toutes les bulles puis lettrage. */
 export function renderShapedPage(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedReport[] {
+  return finish(renderShapedPageSteps(surface, allSpecs, options));
+}
+
+/**
+ * `renderShapedPage` par étapes : rend la main après l'analyse de chaque bulle (de loin le plus long), puis peint et lettre toute la page
+ * d'un coup, à la dernière étape. Tant que le rendu n'est pas fini, rien n'est dessiné : on peut l'abandonner. `cache` : voir `PlanCache`.
+ */
+export function* renderShapedPageSteps(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}, cache?: PlanCache): Generator<void, ShapedReport[]> {
   const specs = dropRedundantSpecs(allSpecs);
-  const plans = planAll(surface, specs, options);
+  const plans = yield* planAll(surface, specs, options, cache);
   for (const plan of plans) if (plan) paintPlan(surface, plan);
   return letterShapedBubbles(surface, specs, options, plans);
 }

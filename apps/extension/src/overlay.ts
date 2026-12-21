@@ -4,8 +4,8 @@ import { computeOverlayLayout } from '@manga/client-core';
 import { UNTRANSLATED_CSS, createBubbleElement, frTranslator } from '@manga/client-core';
 import type { AppTranslator } from '@manga/client-core';
 import type { OverlayLayout } from '@manga/client-core';
-import { renderLayer } from '@manga/client-core';
-import type { LayerRender } from '@manga/client-core';
+import { createLayerRenderer } from '@manga/client-core';
+import type { LayerRender, LayerRenderer } from '@manga/client-core';
 
 export const OVERLAY_HOST_ATTR = 'data-manga-overlay';
 
@@ -83,6 +83,9 @@ export interface OverlayTarget {
    */
   present?(): boolean;
 }
+
+/** Attente (ms) sans nouvelle bulle avant de libérer la copie de l'image et les analyses gardées pour le rendu. */
+const RENDERER_IDLE_MS = 45_000;
 
 /** Zone d'une image seule. */
 export function imageTarget(img: HTMLImageElement): OverlayTarget {
@@ -172,6 +175,9 @@ export function createOverlay(
   let lang: string | undefined;
   /** Couche rendue (nettoyage + lettrage) à la résolution de la page ; recalculée seulement quand les bulles changent. */
   let layer: LayerRender | undefined;
+  /** Moteur de rendu de l'image courante : garde l'analyse des bulles déjà vues tant que d'autres arrivent. */
+  let renderer: LayerRenderer | undefined;
+  let releaseTimer = 0;
   let layerVersion = 0;
   let drawnVersion = -1;
   let drawnW = 0;
@@ -217,7 +223,16 @@ export function createOverlay(
     drawnH = h;
   };
 
-  /** (Re)rend la couche une fois les polices chargées ; un appel plus récent annule le précédent. */
+  /** Copie de l'image et analyses gardées en mémoire : rendues quand plus aucune bulle n'arrive. */
+  const releaseRenderer = (): void => {
+    window.clearTimeout(releaseTimer);
+    renderer = undefined;
+  };
+
+  /**
+   * (Re)rend la couche une fois les polices chargées ; un appel plus récent annule le précédent. La couche affichée reste en place pendant
+   * le calcul. `data-state` n'est posé (`ready` ou `fallback`) qu'une fois la DERNIÈRE couche demandée dessinée.
+   */
   const rebuildLayer = async (): Promise<void> => {
     const token = ++renderToken;
     layerCanvas.removeAttribute('data-state');
@@ -231,13 +246,18 @@ export function createOverlay(
     if (bubbles.some((b) => b.voice === 'whisper')) await ensureLightFont();
     if (destroyed || token !== renderToken) return;
     try {
-      const natural = source ? { width: source.width, height: source.height } : target.natural();
-      layer = renderLayer(source, natural, bubbles, lang);
+      renderer ??= createLayerRenderer(source, source ? { width: source.width, height: source.height } : target.natural());
+      const next = await renderer.render(bubbles, lang, () => destroyed || token !== renderToken);
+      if (!next || destroyed || token !== renderToken) return;
+      layer = next;
+      window.clearTimeout(releaseTimer);
+      releaseTimer = window.setTimeout(releaseRenderer, RENDERER_IDLE_MS);
       frame.classList.remove('no-canvas');
       layerCanvas.dataset['fit'] = JSON.stringify(
         layer.reports.map((r) => ({ fontSize: r.fit.fontSize, lines: r.fit.lines.length, fits: r.fit.fits, style: r.textStyle })),
       );
     } catch {
+      if (destroyed || token !== renderToken) return;
       layer = undefined;
       frame.classList.add('no-canvas');
     }
@@ -308,6 +328,7 @@ export function createOverlay(
     window.removeEventListener('scroll', schedule, { capture: true });
     window.removeEventListener('resize', schedule);
     window.clearInterval(interval);
+    releaseRenderer();
     source?.close();
     source = undefined;
     host.remove();
@@ -318,6 +339,7 @@ export function createOverlay(
     setSource(bitmap) {
       source?.close();
       source = bitmap;
+      releaseRenderer();
     },
     setLanguage(next) {
       lang = next;
