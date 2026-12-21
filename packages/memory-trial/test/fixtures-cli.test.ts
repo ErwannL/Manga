@@ -103,7 +103,9 @@ describe('rejeu du JSON réel (après l\'essai réel)', () => {
     expect(report.totals.costMicroEur).toBeLessThanOrEqual(report.maxCostMicroEur);
     expect(report.totals.calls).toBe(report.chapters.reduce((n, c) => n + c.usage.calls, 0));
     expect(report.totals.costMicroEur).toBe(report.chapters.reduce((n, c) => n + c.usage.costMicroEur, 0));
-    expect(report.pricing).toMatchObject(resolvePricing(report.model, {}));
+    // L'enregistrement précède le tarif de relecture du cache : seuls les deux prix d'alors sont comparés.
+    const { inputMicroEurPerMTok, outputMicroEurPerMTok } = resolvePricing(report.model, {});
+    expect(report.pricing).toMatchObject({ inputMicroEurPerMTok, outputMicroEurPerMTok });
     expect(await replayVerdict(report)).toEqual(report.verdict);
   });
 });

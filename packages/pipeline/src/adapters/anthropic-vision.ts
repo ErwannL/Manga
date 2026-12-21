@@ -12,49 +12,95 @@ import {
   systemFor,
   requestOptions,
   type AnthropicAdapterOptions,
+  type Attempt,
   type MessageParams,
   type Pricing,
 } from './anthropic-common.js';
 import { resolvePricing } from './pricing.js';
+import { resizedSize, visionLimits, type Size } from './vision-size.js';
 
 const unit = z.number().min(0).max(1);
 const box = z.object({ x: unit, y: unit, width: unit, height: unit });
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
-/** Valeur d'énumération inconnue ou invalide : ignorée (champ absent) plutôt que de rejeter toute la page. */
-const lenientEnum = <T extends readonly [string, ...string[]]>(values: T) => z.enum(values).optional().catch(undefined);
+/** Valeur d'énumération inconnue ou invalide : ignorée (champ absent) plutôt que de perdre la région ; la casse est tolérée. */
+const lenientEnum = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.preprocess((v) => (typeof v === 'string' ? v.toLowerCase() : v), z.enum(values).optional()).catch(undefined);
+
+/** Confiance supposée quand le modèle ne la donne pas (le prompt ne la demande qu'en cas de doute). */
+const DEFAULT_CONFIDENCE = 0.95;
 
 /**
- * Coordonnées normalisées (0..1) : indépendantes de la résolution réellement vue par le modèle.
- * Forme canonique après `normalizeVisionRaw` : `bbox` = boîte de la bulle, `textBox` = boîte serrée du texte.
+ * Une région sous sa forme canonique (après `normalizeVisionRaw`) : coordonnées ramenées entre 0 et 1, `bbox` = boîte de
+ * la bulle, `textBox` = boîte serrée du texte.
  */
-export const visionOutputSchema = z.object({
-  bubbles: z.array(
-    z.object({
-      id: z.string().min(1),
-      bbox: box,
-      textBox: box.optional().catch(undefined),
-      polygon: z.array(z.object({ x: unit, y: unit })).min(3).optional(),
-      /** Style inconnu ou invalide : ignoré (traité comme un dialogue) plutôt que de rejeter toute la page. */
-      style: lenientEnum(BUBBLE_STYLES),
-      kind: lenientEnum(TEXT_KINDS),
-      shape: lenientEnum(BUBBLE_SHAPES),
-      voice: lenientEnum(VOICES),
-      fill: hex.optional().catch(undefined),
-      ink: hex.optional().catch(undefined),
-      orientation: lenientEnum(TEXT_ORIENTATIONS),
-      text: z.string(),
-      /** Langue lue : toute étiquette est acceptée (une langue inattendue, `fr` par exemple, ne fait pas échouer la page). */
-      lang: z.unknown().transform(normalizeLangTag),
-      confidence: unit,
-    }),
-  ),
+const regionSchema = z.object({
+  id: z.string().min(1),
+  bbox: box,
+  textBox: box.optional().catch(undefined),
+  polygon: z.array(z.object({ x: unit, y: unit })).min(3).optional().catch(undefined),
+  /** Style inconnu ou invalide : ignoré (traité comme un dialogue) plutôt que de perdre la région. */
+  style: lenientEnum(BUBBLE_STYLES),
+  kind: lenientEnum(TEXT_KINDS),
+  shape: lenientEnum(BUBBLE_SHAPES),
+  voice: lenientEnum(VOICES),
+  fill: hex.optional().catch(undefined),
+  ink: hex.optional().catch(undefined),
+  orientation: lenientEnum(TEXT_ORIENTATIONS),
+  text: z.string(),
+  /** Langue lue : toute étiquette est acceptée (une langue inattendue, `fr` par exemple, ne fait pas échouer la page). */
+  lang: z.unknown().transform(normalizeLangTag),
+  confidence: unit.catch(DEFAULT_CONFIDENCE),
 });
-export type VisionOutput = z.infer<typeof visionOutputSchema>;
+
+export interface VisionOutput {
+  bubbles: Array<z.infer<typeof regionSchema>>;
+}
+
+/**
+ * Lit la sortie du modèle région par région : une région inexploitable est laissée de côté sans perdre les autres, un
+ * identifiant répété est renommé. Aucune région exploitable alors qu'il y en avait : `PipelineOutputError`.
+ */
+export function readVisionOutput(raw: unknown, frame?: Size): VisionOutput {
+  const list = z.object({ bubbles: z.array(z.unknown()) }).safeParse(normalizeVisionRaw(raw, frame));
+  if (!list.success) throw new PipelineOutputError(`Sortie vision invalide : ${list.error.message}`);
+  const bubbles: VisionOutput['bubbles'] = [];
+  const ids = new Set<string>();
+  let problem: string | undefined;
+  for (const item of list.data.bubbles) {
+    const region = regionSchema.safeParse(item);
+    if (!region.success) {
+      problem ??= region.error.message;
+      continue;
+    }
+    let { id } = region.data;
+    for (let n = 2; ids.has(id); n++) id = `${region.data.id}~${n}`;
+    ids.add(id);
+    bubbles.push({ ...region.data, id });
+  }
+  if (bubbles.length === 0 && problem !== undefined) throw new PipelineOutputError(`Sortie vision invalide : ${problem}`);
+  return { bubbles };
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Boîte compacte `[x, y, w, h]` (ou objet `{x,y,w,h}`) vers la forme canonique ; valeur inchangée si autre chose. */
-function toBox(v: unknown): unknown {
+const isCorners = (v: unknown): v is [number, number, number, number] =>
+  Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+
+/**
+ * Boîte vers la forme canonique ; valeur inchangée si autre chose. Un tableau est lu selon la page : coins
+ * `[x1, y1, x2, y2]` en pixels de l'image vue par le modèle (`frame`), ou ancienne forme normalisée `[x, y, w, h]`.
+ */
+function toBox(v: unknown, frame: Size | undefined): unknown {
+  if (frame && isCorners(v)) {
+    const [x1, y1, x2, y2] = v;
+    const x = clamp01(x1 / frame.width);
+    const y = clamp01(y1 / frame.height);
+    const width = clamp01(x2 / frame.width) - x;
+    const height = clamp01(y2 / frame.height) - y;
+    return width > 0 && height > 0 ? { x, y, width, height } : undefined;
+  }
   if (Array.isArray(v) && v.length === 4) return { x: v[0], y: v[1], width: v[2], height: v[3] };
   if (isRecord(v) && v.w !== undefined && v.width === undefined) return { x: v.x, y: v.y, width: v.w, height: v.h };
   return v;
@@ -73,20 +119,32 @@ export function legacyStyle(kind: TextKind | undefined, voice: Voice | undefined
 
 /**
  * Accepte la forme compacte du prompt (`regions`, `box`, `text_box`, `dir`, `conf`, boîtes en tableaux) comme l'ancienne
- * forme (`bubbles`, `bbox` objets, `style`) et la ramène à la forme canonique de `visionOutputSchema`.
+ * forme (`bubbles`, `bbox` objets, `style`) et la ramène à la forme canonique de `regionSchema`.
+ * `frame` : taille de l'image vue par le modèle, à laquelle se rapportent les coordonnées en pixels.
  */
-export function normalizeVisionRaw(raw: unknown): unknown {
+export function normalizeVisionRaw(raw: unknown, frame?: Size): unknown {
   if (!isRecord(raw)) return raw;
   const list = raw.regions ?? raw.bubbles;
   if (!Array.isArray(list)) return raw;
+  // Pixels ou ancienne forme normalisée : décidé pour toute la page, une valeur isolée aberrante ne fait pas basculer le reste.
+  const boxes = list.flatMap((item) => (isRecord(item) ? [item.box, item.bbox, item.text_box].filter(isCorners) : []));
+  const inPixels = boxes.filter((b) => b.some((n) => n > 1)).length * 2 > boxes.length;
+  const scale = inPixels ? frame : undefined;
+  const compact = raw.regions !== undefined;
   return {
     bubbles: list.map((item: unknown) => {
       if (!isRecord(item)) return item;
       const out: Record<string, unknown> = { ...item };
-      out.bbox = toBox(item.box ?? item.bbox);
-      const tb = item.text_box ?? item.textBox;
-      if (tb !== undefined) out.textBox = toBox(tb);
-      const dir = item.dir ?? item.orientation;
+      const textBox = toBox(item.text_box ?? item.textBox, scale);
+      if (textBox !== undefined) out.textBox = textBox;
+      // Sans bulle, seule la boîte du texte est donnée.
+      out.bbox = toBox(item.box ?? item.bbox, scale) ?? textBox;
+      if (compact) {
+        // Valeurs que le prompt demande de ne pas écrire.
+        out.voice = item.voice ?? 'normal';
+        if (item.shape === undefined && (item.box ?? item.bbox) === undefined) out.shape = 'none';
+      }
+      const dir = item.dir ?? item.orientation ?? (compact ? 'h' : undefined);
       if (typeof dir === 'string') out.orientation = ORIENTATION_ALIASES[dir] ?? dir;
       out.confidence = item.conf ?? item.confidence;
       // Ancienne forme : `style` seul. On en déduit nature et voix.
@@ -104,9 +162,10 @@ const SYSTEM_PROMPT = [
   "Webtoon, manhwa et comics : une réplique est souvent écrite SANS bulle, à côté du personnage (lettres blanches cernées de noir, ou lettres sombres sur un fond clair). C'est du texte à lister comme les autres, en \"free_text\", même très court (un mot isolé, une question de deux mots, des points de suspension). Ne la saute jamais parce qu'elle n'a pas de contour.",
   'Le texte japonais ou chinois peut être VERTICAL (tategaki) : colonnes de droite à gauche, caractères de haut en bas ; "text" le restitue dans son ordre de lecture (colonne de droite d\'abord), sur une seule ligne, et "box" englobe TOUTES les colonnes. Le coréen et l\'anglais sont horizontaux.',
   'Réponds UNIQUEMENT par du JSON compact (sans espaces superflus) :',
-  '{"regions":[{"id":"r1","kind":"bubble","shape":"oval","voice":"normal","box":[x,y,w,h],"text_box":[x,y,w,h],"fill":"#ffffff","ink":"#000000","dir":"h","text":"...","lang":"ja","conf":0.9}]}',
-  'Coordonnées normalisées entre 0 et 1, origine en haut à gauche, boîtes en [x,y,largeur,hauteur].',
-  '- "box" : la boîte de la bulle ENTIÈRE (contour compris, sans la queue). Sans bulle (texte posé sur le dessin), "box" = "text_box".',
+  '{"regions":[{"id":"r1","kind":"bubble","shape":"oval","voice":"shout","box":[x1,y1,x2,y2],"text_box":[x1,y1,x2,y2],"fill":"#ffffff","ink":"#000000","dir":"v","text":"...","lang":"ja","conf":0.6},{"id":"r2","kind":"sfx","text_box":[x1,y1,x2,y2],"fill":"#1a2a3b","ink":"#ffffff","text":"...","lang":"ja"}]}',
+  'Coordonnées en PIXELS de l\'image reçue (sa taille est donnée avec elle), entiers, origine en haut à gauche ; une boîte est [x1,y1,x2,y2] : coin haut gauche puis coin bas droit.',
+  'N\'écris pas les valeurs courantes, elles sont sous-entendues : "voice" si c\'est "normal", "dir" si c\'est "h", "conf" si tu es sûr de ta lecture, "box" et "shape" s\'il n\'y a pas de bulle.',
+  '- "box" : la boîte de la bulle ENTIÈRE (contour compris, sans la queue).',
   '- "text_box" : la boîte SERRÉE autour des seuls caractères d\'origine (toutes les lignes ou colonnes, contour du lettrage et ombre compris), la plus petite qui les contient tous. Elle sert à effacer le texte : elle ne doit couper aucun caractère.',
   '- "kind" : "bubble" (bulle de dialogue ou de pensée), "narration" (bandeau ou récitatif, avec ou sans cadre), "sfx" (onomatopée dessinée) ou "free_text" (texte libre sur le dessin : soupir, panneau, écran, légende).',
   '- "shape" (contour de la bulle) : "oval", "rect", "jagged" (hérissé, éclair, électrique), "cloud" (nuage ou pointillé) ou "none" (pas de contour).',
@@ -144,30 +203,21 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
   }
 
   private async callModel(page: Page, signal: AbortSignal | undefined): Promise<VisionOutput> {
+    const frame = resizedSize(page, visionLimits(this.model));
     const raw = await requestJson(
-      (strict) => this.options.client.messages.create(this.params(page, strict), requestOptions(signal)),
+      (attempt) => this.options.client.messages.create(this.params(page, frame, attempt), requestOptions(signal)),
       (response) => reportCost(this.options.onCost, response, this.model, this.pricing),
+      'regions',
     );
-    const parsed = visionOutputSchema.safeParse(normalizeVisionRaw(raw));
-    if (!parsed.success) {
-      throw new PipelineOutputError(`Sortie vision invalide : ${parsed.error.message}`);
-    }
-    const ids = new Set<string>();
-    for (const b of parsed.data.bubbles) {
-      if (ids.has(b.id)) throw new PipelineOutputError(`Sortie vision invalide : id de bulle dupliqué (${b.id})`);
-      ids.add(b.id);
-    }
-    return parsed.data;
+    return readVisionOutput(raw, frame);
   }
 
-  /** `strict` : unique nouvel essai après une réponse illisible (rappel « JSON seul », périmètre réduit : max_tokens plus bas, sans polygones). */
-  private params(page: Page, strict: boolean): MessageParams {
+  private params(page: Page, frame: Size, { strict, maxTokens }: Attempt): MessageParams {
     return {
         model: this.model,
-        // Nombre de bulles inconnu avant l'appel : max_tokens reste à 4096 (un JSON tronqué serait invalide) ; réduit au nouvel essai.
-        max_tokens: strict ? 2048 : 4096,
-        system: systemFor(SYSTEM_PROMPT, this.options.lean),
-        ...(this.options.lean ? { output_config: { effort: this.options.lean.effort } } : {}),
+        max_tokens: maxTokens,
+        system: systemFor(SYSTEM_PROMPT),
+        ...(this.options.effort ? { output_config: { effort: this.options.effort } } : {}),
         messages: [
           {
             role: 'user',
@@ -179,6 +229,7 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
               {
                 type: 'text',
                 text: [
+                  `Image de ${frame.width} × ${frame.height} pixels.`,
                   page.sourceLang
                     ? `Langue probable du texte : ${page.sourceLang}. Liste tous les textes et lis-les.`
                     : 'Liste tous les textes et lis-les.',
@@ -189,9 +240,7 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
                   .filter((t) => t !== '')
                   .join(' '),
               },
-              ...(strict
-                ? [{ type: 'text' as const, text: `${STRICT_JSON_REMINDER} Sans "fill" ni "ink" ; seulement les régions les plus nettes.` }]
-                : []),
+              ...(strict ? [{ type: 'text' as const, text: STRICT_JSON_REMINDER }] : []),
             ],
           },
         ],

@@ -4,7 +4,7 @@ import { AnthropicVisionAdapter } from '../src/adapters/anthropic-vision.js';
 import { PipelineOutputError } from '../src/adapters/anthropic-common.js';
 import { createPipeline } from '../src/factory.js';
 import type { CostReport, TranslateRequest } from '../src/types.js';
-import { makePage, mockClient } from './helpers.js';
+import { makePage, mockClient, systemText } from './helpers.js';
 
 const visionJson = JSON.stringify({
   bubbles: [
@@ -70,7 +70,6 @@ describe('AnthropicVisionAdapter', () => {
     ['JSON invalide', 'pas du json'],
     ['coordonnées hors 0..1', JSON.stringify({ bubbles: [{ id: 'b', bbox: { x: 0, y: 0, width: 5, height: 1 }, text: 'x', lang: 'en', confidence: 1 }] })],
     ['champ manquant', JSON.stringify({ bubbles: [{ id: 'b', text: 'x' }] })],
-    ['ids dupliqués', JSON.stringify({ bubbles: [1, 2].map(() => ({ id: 'b', bbox: { x: 0, y: 0, width: 1, height: 1 }, text: 'x', lang: 'en', confidence: 1 })) })],
   ])('rejette une sortie malformée : %s', async (_name, text) => {
     const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text }, { text }]) });
     await expect(adapter.detect(makePage(0))).rejects.toBeInstanceOf(PipelineOutputError);
@@ -80,6 +79,16 @@ describe('AnthropicVisionAdapter', () => {
     const text = JSON.stringify({ bubbles: [{ id: 'b', bbox: { x: 0, y: 0, width: 1, height: 1 }, text: 'x', lang: 'de', confidence: 1 }] });
     const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text }]) });
     expect(await adapter.detect(makePage(0))).toHaveLength(1);
+  });
+
+  it('une région inexploitable ne fait pas perdre les autres, un identifiant répété est renommé', async () => {
+    const good = { id: 'b', bbox: { x: 0, y: 0, width: 0.5, height: 0.5 }, text: 'x', lang: 'en', confidence: 1 };
+    const text = JSON.stringify({ bubbles: [good, { id: 'c', text: 'sans boîte' }, { ...good, text: 'y' }] });
+    const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text }]) });
+    const page = makePage(0);
+    const bubbles = await adapter.detect(page);
+    expect(bubbles.map((b) => b.id)).toEqual(['b', 'b~2']);
+    expect((await adapter.recognize(page, bubbles)).map((r) => r.text)).toEqual(['x', 'y']);
   });
 
   it('accepte une réponse entourée de clôtures ```json', async () => {
@@ -131,7 +140,7 @@ describe('AnthropicTranslator', () => {
     expect(payload.targetLang).toBe('fr');
     expect(payload.previousPages[0]?.entries[0]?.translation).toBe('Merci');
     expect(payload.glossary).toEqual([{ source: '元気', target: 'Genki' }]);
-    expect(client.calls[0]?.system).toContain('JSON');
+    expect(systemText(client.calls[0])).toContain('JSON');
   });
 
   it('accepte toute langue de la liste fermée (ex. pt-BR) et transmet son code', async () => {
@@ -300,7 +309,7 @@ describe('qualité de rendu : style de bulle et prompt de traduction (carte 243)
   it('le prompt vision décrit nature, contour, voix, couleurs et ponctuation à recopier', async () => {
     const client = mockClient([{ text: thoughtJson }]);
     await new AnthropicVisionAdapter({ client }).detect(makePage(0));
-    const system = client.calls[0]?.system ?? '';
+    const system = systemText(client.calls[0]);
     for (const word of ['bubble', 'narration', 'sfx', 'free_text', 'jagged', 'cloud', 'whisper', 'robotic', 'demonic', 'thought', 'shout', 'text_box', 'fill', 'ink']) expect(system).toContain(word);
     expect(system).toContain('…');
   });
@@ -312,7 +321,7 @@ describe('qualité de rendu : style de bulle et prompt de traduction (carte 243)
       items: [{ bubbleId: 'b1', text: '이거 심상치 않은데…', sourceLang: 'ko', style: 'thought' }],
       context: { targetLang: 'fr', previousPages: [] },
     });
-    const system = client.calls[0]?.system ?? '';
+    const system = systemText(client.calls[0]);
     expect(system).toContain('« 이거 심상치 않은데… » se traduit « Ça sent pas bon, ça… »');
     expect(system).toContain('« Ceci ne sent pas bon. »');
     expect(system).toMatch(/calque littéral/);

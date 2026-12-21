@@ -16,17 +16,17 @@ import { mockClient } from './helpers.js';
 describe('grille tarifaire', () => {
   it('contient la grille officielle du 2026-12-09 (USD / M tokens)', () => {
     expect(MODEL_PRICES_USD).toEqual({
-      'claude-sonnet-5-5': { inputUsdPerMTok: 2, outputUsdPerMTok: 10 },
-      'claude-haiku-5-5': { inputUsdPerMTok: 0.1, outputUsdPerMTok: 0.5 },
-      'claude-opus-5-5': { inputUsdPerMTok: 4, outputUsdPerMTok: 20 },
+      'claude-sonnet-5-5': { inputUsdPerMTok: 2, outputUsdPerMTok: 10, cacheReadUsdPerMTok: 0.1 },
+      'claude-haiku-5-5': { inputUsdPerMTok: 0.1, outputUsdPerMTok: 0.5, cacheReadUsdPerMTok: 0.01 },
+      'claude-opus-5-5': { inputUsdPerMTok: 4, outputUsdPerMTok: 20, cacheReadUsdPerMTok: 0.2 },
     });
   });
 
   it('convertit en micro-EUR avec le taux par défaut (0.92)', () => {
     expect(DEFAULT_USD_EUR_RATE).toBe(0.92);
-    expect(resolvePricing('claude-sonnet-5-5', {})).toEqual({ inputMicroEurPerMTok: 1_840_000, outputMicroEurPerMTok: 9_200_000 });
-    expect(resolvePricing('claude-haiku-5-5', {})).toEqual({ inputMicroEurPerMTok: 92_000, outputMicroEurPerMTok: 460_000 });
-    expect(resolvePricing('claude-opus-5-5', {})).toEqual({ inputMicroEurPerMTok: 3_680_000, outputMicroEurPerMTok: 18_400_000 });
+    expect(resolvePricing('claude-sonnet-5-5', {})).toEqual({ inputMicroEurPerMTok: 1_840_000, outputMicroEurPerMTok: 9_200_000, cacheReadMicroEurPerMTok: 92_000 });
+    expect(resolvePricing('claude-haiku-5-5', {})).toEqual({ inputMicroEurPerMTok: 92_000, outputMicroEurPerMTok: 460_000, cacheReadMicroEurPerMTok: 9_200 });
+    expect(resolvePricing('claude-opus-5-5', {})).toEqual({ inputMicroEurPerMTok: 3_680_000, outputMicroEurPerMTok: 18_400_000, cacheReadMicroEurPerMTok: 184_000 });
   });
 
   it('applique USD_EUR_RATE', () => {
@@ -34,6 +34,7 @@ describe('grille tarifaire', () => {
     expect(resolvePricing('claude-sonnet-5-5', { USD_EUR_RATE: '1' })).toEqual({
       inputMicroEurPerMTok: 2_000_000,
       outputMicroEurPerMTok: 10_000_000,
+      cacheReadMicroEurPerMTok: 100_000,
     });
     expect(() => usdEurRate({ USD_EUR_RATE: 'abc' })).toThrow(/USD_EUR_RATE/);
     expect(() => usdEurRate({ USD_EUR_RATE: '0' })).toThrow(/USD_EUR_RATE/);

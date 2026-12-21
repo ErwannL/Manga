@@ -16,6 +16,7 @@ import {
   textSimilarity,
 } from '../src/fixtures/snapshot.js';
 import type { MessageParams, MessageResponse, MessagesClient } from '../src/adapters/anthropic-common.js';
+import { systemText } from './helpers.js';
 
 const fixturesDir = fileURLToPath(new URL('../fixtures', import.meta.url));
 
@@ -57,7 +58,9 @@ describe('fixtures CJK', () => {
   it('le dossier ne contient que les pages, pages.json, la licence et les résultats', async () => {
     expect((await readdir(fixturesDir)).sort()).toEqual([
       'LICENSE.md',
+      'art',
       'formats',
+      'make-art-fixtures.mjs',
       'make-format-fixtures.mjs',
       'make-quality-fixtures.mjs',
       'overlay-ko-thought.json',
@@ -166,7 +169,7 @@ describe('snapshot avec client simulé (aucun appel réseau)', () => {
     return {
       messages: {
         create(params: MessageParams): Promise<MessageResponse> {
-          const wantsDetection = typeof params.system === 'string' && params.system.toLowerCase().includes('bulle') && !params.system.toLowerCase().includes('traduct');
+          const wantsDetection = systemText(params).toLowerCase().includes('bulle') && !systemText(params).toLowerCase().includes('traduct');
           void wantsDetection;
           throw new Error('non utilisé');
         },
