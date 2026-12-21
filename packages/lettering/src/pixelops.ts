@@ -95,8 +95,34 @@ export function erodeDisk(mask: Uint8Array, w: number, h: number, r: number, edg
   return out;
 }
 
+/** Dilatation par un carré de côté 2r+1 (= r dilatations 3x3) : deux passes à une dimension, coût indépendant de `r`. */
+function dilateBox(seed: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  if (r <= 0) return Uint8Array.from(seed);
+  const row = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    // `until` : dernière colonne couverte par un pixel déjà vu ; `next` : colonnes couvertes par un pixel à venir.
+    let until = -1;
+    const base = y * w;
+    for (let x = 0; x < Math.min(r, w); x++) if (seed[base + x]) until = x + r;
+    for (let x = 0; x < w; x++) {
+      if (x + r < w && seed[base + x + r]) until = x + 2 * r;
+      if (x <= until) row[base + x] = 1;
+    }
+  }
+  const out = new Uint8Array(w * h);
+  const until = new Int32Array(w).fill(-1);
+  for (let y = 0; y < Math.min(r, h); y++) for (let x = 0; x < w; x++) if (row[y * w + x]) until[x] = y + r;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (y + r < h && row[(y + r) * w + x]) until[x] = y + 2 * r;
+      if (y <= until[x]!) out[y * w + x] = 1;
+    }
+  return out;
+}
+
 /** Dilatation 3x3 (8 voisins) répétée `times` fois, éventuellement bornée à `within`. */
 export function dilate3(seed: Uint8Array, w: number, h: number, times = 1, within?: Uint8Array): Uint8Array {
+  if (!within) return dilateBox(seed, w, h, times);
   let cur: Uint8Array = seed;
   for (let t = 0; t < times; t++) {
     const next = new Uint8Array(w * h);

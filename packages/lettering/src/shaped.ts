@@ -7,7 +7,7 @@ import type { PaintPatch } from './interior.js';
 import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
 import type { TextLook } from './look.js';
 import { clampRect, growRect, sampleRing } from './mask.js';
-import { analyzeOnArt, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect, sfxArtPatch, unrotatedSize } from './onart.js';
+import { analyzeOnArt, drawnPatch, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect, sfxArtPatch, toneSeam, unrotatedSize } from './onart.js';
 import { floodComponent } from './pixelops.js';
 import type { RenderOptions } from './render.js';
 import { insetShape, shapeBounds, shapeFromBubble } from './shape.js';
@@ -155,6 +155,9 @@ export const DAMAGED_ENERGY_RATIO = 0.4;
 export const DAMAGED_RING_ENERGY = 8;
 /** Surface peinte (px) à partir de laquelle une zone lissée sur un dessin chargé se voit (une petite zone sur du grain ne se voit pas). */
 export const DAMAGED_MIN_AREA = 20000;
+
+/** Rupture de ton (0..255, voir `toneSeam`) au bord d'une pièce au-delà de laquelle l'effacement est jugé raté. */
+export const DAMAGED_TONE = 45;
 
 /** Taille de police minimale lisible, proportionnelle à la largeur de la page. */
 const legibleMin = (surface: Surface): number => clamp(Math.round(surface.width * 0.012), 9, 14);
@@ -317,7 +320,7 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
         // Seulement pour une vraie bulle : trait sombre tout autour, trouvée à la boîte du modèle (pas une zone claire du dessin trouvée
         // par la recherche décalée). Sinon, comme avant : l'original reste et la traduction va en légende.
         const dy = located?.dy ?? 0;
-        if (contourDarkness(an) < TRANSLUCENT_MIN_CONTOUR || Math.abs(dy) > TRANSLUCENT_MAX_SHIFT * bboxPx.height) return captionPlan(surface, bubbleShape, an.ink, kind, look, glyphSize(an.ink));
+        if (contourDarkness(an) < TRANSLUCENT_MIN_CONTOUR || Math.abs(dy) > TRANSLUCENT_MAX_SHIFT * bboxPx.height) return captionPlan(surface, bubbleShape, an.ink, kind, look, glyphSize(an.ink), exclude);
         const veil = translucentPatch(an);
         patch = inkResidue(an, veil) <= TRANSLUCENT_MAX_RESIDUE ? veil : opaqueInteriorPatch(an);
       }
@@ -367,7 +370,7 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       };
     }
     // Ni intérieur ni glyphes isolables : le texte d'origine reste, la traduction va en légende.
-    return captionPlan(surface, bubbleShape, seed, kind, look, glyphSize(seed));
+    return captionPlan(surface, bubbleShape, seed, kind, look, glyphSize(seed), exclude);
   }
 
   // Texte posé sur le dessin (onomatopée, texte libre, bandeau sans cadre).
@@ -379,17 +382,19 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
     const latin = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]*$/u.test(spec.sourceText ?? '');
     const poster = Math.min(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_SIDE && Math.max(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_LONG;
     if (latin || (mode === 'skip' && !poster)) return emptyPlan(bubbleShape, kind, look, bboxPx);
-    return captionPlan(surface, bubbleShape, onArtSeed, kind, look, glyphSize(onArtSeed));
+    return captionPlan(surface, bubbleShape, onArtSeed, kind, look, glyphSize(onArtSeed), exclude);
   }
-  const an = policy === 'caption' ? undefined : analyzeOnArt(surface, onArtSeed);
+  const an = policy === 'caption' ? undefined : analyzeOnArt(surface, onArtSeed, exclude);
   // Onomatopée sur le dessin : toujours effacée (reconstruction par exemplaires) et redessinée en place, sauf cas impossible.
   const sfxOnArt = kind === 'sfx' && an !== undefined && !an.smooth && !sfxImpossible(an);
   const calm = an !== undefined && (an.smooth || policy === 'erase' || an.detail <= BUSY_DETAIL + (an.ink.height >= LARGE_SFX_PX ? LARGE_SFX_BUSY_BONUS : 0));
   // Garde-fou qualité : on mesure la pièce de nettoyage réellement produite ; un raccord visible avec le dessin (plaques, blocs sur un
   // personnage ou un vêtement) rend l'effacement pire que le texte d'origine : on garde l'original et on écrit une légende au calme.
-  const guarded = sfxOnArt ? sfxArtPatch(surface, an, exclude) : calm && policy !== 'erase' ? onArtPatch(an) : undefined;
+  const guarded = an?.drawn && (sfxOnArt || calm) ? drawnPatch(surface, an, exclude) : sfxOnArt ? sfxArtPatch(surface, an, exclude) : calm && policy !== 'erase' ? onArtPatch(an) : undefined;
   const residual = !sfxOnArt && guarded !== undefined && an !== undefined && !an.smooth ? inpaintResidual(an, guarded) : undefined;
-  const damaged = residual !== undefined && (residual.seamRatio > DAMAGED_SEAM_RATIO || (residual.energyRatio < DAMAGED_ENERGY_RATIO && residual.ringEnergy > DAMAGED_RING_ENERGY && residual.area >= DAMAGED_MIN_AREA));
+  const blotched = residual !== undefined && (residual.seamRatio > DAMAGED_SEAM_RATIO || (residual.energyRatio < DAMAGED_ENERGY_RATIO && residual.ringEnergy > DAMAGED_RING_ENERGY && residual.area >= DAMAGED_MIN_AREA));
+  // Onomatopée comprise : une rupture de ton au bord de la pièce (morceau du mauvais endroit) se voit même sous la traduction.
+  const damaged = blotched || (policy !== 'erase' && guarded !== undefined && an !== undefined && toneSeam(an, guarded) > DAMAGED_TONE);
   if (an && (calm || sfxOnArt) && !damaged) {
     const patch = guarded ?? onArtPatch(an);
     const maskRect = patchBounds(patch);
@@ -433,7 +438,7 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       detail: an.detail,
     };
   }
-  const cap = captionPlan(surface, bubbleShape, an?.ink ?? onArtSeed, kind, look, glyphSize(an?.ink ?? onArtSeed));
+  const cap = captionPlan(surface, bubbleShape, an?.ink ?? onArtSeed, kind, look, glyphSize(an?.ink ?? onArtSeed), exclude);
   return an ? { ...cap, edgeDensity: an.edgeDensity, detail: an.detail } : cap;
 }
 
@@ -524,11 +529,11 @@ export function redrawRect(surface: Surface, ink: PxRect, angle: number, outline
 }
 
 /** Plan « légende » : le texte d'origine reste, la traduction est écrite là où le dessin est le plus calme. */
-function captionPlan(surface: Surface, shape: Shape, ext: PxRect, kind: LetterKind, look: TextLook, sourceGlyph: number): ShapedPlan {
+function captionPlan(surface: Surface, shape: Shape, ext: PxRect, kind: LetterKind, look: TextLook, sourceGlyph: number, avoid: readonly PxRect[] = []): ShapedPlan {
   const { width: W, height: H } = surface;
   const w = Math.round(clamp(Math.max(ext.width, W * 0.22), 120, Math.min(W * 0.8, 440)));
   const h = Math.round(clamp(ext.height * 0.6, 26, 110));
-  const picked = pickCaptionRect(surface, ext, Math.min(w, W), Math.min(h, H));
+  const picked = pickCaptionRect(surface, ext, Math.min(w, W), Math.min(h, H), avoid);
   const rect = picked?.rect ?? clampRect({ x: ext.x, y: ext.y + ext.height + 3, width: w, height: h }, W, H) ?? ext;
   return {
     shape,

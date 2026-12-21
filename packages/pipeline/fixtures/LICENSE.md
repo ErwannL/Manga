@@ -29,3 +29,11 @@ et `formats.json`) est **créé par le projet** avec `make-format-fixtures.mjs` 
 noir et blanc à texte vertical, page de manhua couleur, page de comics. Cases, aplats, dégradés, trames et dialogues banals
 inventés, aucune œuvre existante, aucun scan ni art tiers. Mêmes conditions que ci-dessus : **CC0 1.0**, texte rendu avec
 Noto Sans CJK (SIL OFL 1.1, non redistribuée).
+
+## Fixtures « dessin chargé »
+
+Le dossier `art/` (`a01-vortex.webp`, `a01-vortex-art.webp` et `art.json`) est **créé par le projet** avec `make-art-fixtures.mjs` : une
+planche de webtoon en couleur dessinée par code (tourbillon peint, personnage de dos inventé, gouttière noire), avec des onomatopées à
+liseré posées sur le dessin et des répliques sans bulle. Chaque page existe avec et sans ses textes : le dessin nu est la vérité terrain de
+l'effacement (`node packages/pipeline/scripts/measure-erase.mjs`). Aucune œuvre existante, aucun scan ni art tiers. Mêmes conditions que
+ci-dessus : **CC0 1.0**, texte rendu avec Noto Sans CJK et Bangers (SIL OFL 1.1).

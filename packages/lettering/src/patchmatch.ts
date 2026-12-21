@@ -3,11 +3,13 @@
 // correspondances sont cherchées par propagation et recherche aléatoire (PatchMatch), d'abord sur une copie réduite (la structure :
 // bords de vêtement, aplat sombre, ombre), puis affinées à chaque échelle (le détail : grain, traits fins). Le dessin effacé sous une
 // onomatopée est ainsi prolongé par de vrais morceaux du dessin voisin, pas par une plaque lissée.
-import { distanceToZero, inpaintHarmonic } from './pixelops.js';
+import { dilate3, distanceToZero, floodComponent, inpaintHarmonic } from './pixelops.js';
 
 /** Rayon des pièces (côté 2R+1 = 9 px : assez de contexte pour suivre un bord de vêtement sans recopier une autre matière). */
 const R = 4;
 const MAX_LEVELS = 5;
+/** Pièces sources entières en deçà desquelles une échelle réduite n'est pas utilisée. */
+const MIN_SOURCES = 150;
 
 interface Level {
   w: number;
@@ -65,74 +67,254 @@ function downsample(l: Level): Level {
   return { w, h, rgb, hole, src };
 }
 
+/** Trou dont le pourtour est un aplat (gouttière, nuit, papier) : part des pixels du pourtour proches de sa médiane, et écart toléré. */
+const FLAT_SHARE = 0.97;
+const FLAT_TOL = 12;
+/** Pourtour lu (px) autour d'un trou pour savoir s'il est posé sur un aplat. */
+const FLAT_RING = 5;
+
+/**
+ * Parties du trou posées sur un aplat : prolongées directement (exact et immédiat). Renvoie le trou restant, à reconstruire par
+ * exemplaires : les lettres qui chevauchent un vrai dessin.
+ */
+function fillFlatParts(rgb: Float32Array, w: number, h: number, hole: Uint8Array): Uint8Array {
+  const rest = Uint8Array.from(hole);
+  const seen = new Uint8Array(w * h);
+  const mark = new Int32Array(w * h);
+  let id = 0;
+  for (let i = 0; i < hole.length; i++) {
+    if (!hole[i] || seen[i]) continue;
+    const { pixels } = floodComponent(hole, w, h, i, seen);
+    id++;
+    // Pourtour : pixels connus à moins de `FLAT_RING` px, de proche en proche.
+    const ring: number[] = [];
+    let front = pixels;
+    for (const p of pixels) mark[p] = id;
+    for (let step = 0; step < FLAT_RING; step++) {
+      const next: number[] = [];
+      for (const p of front) {
+        const x = p % w;
+        for (const j of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+          if (j < 0 || j >= mark.length || mark[j] === id || hole[j]) continue;
+          mark[j] = id;
+          next.push(j);
+          ring.push(j);
+        }
+      }
+      front = next;
+    }
+    if (ring.length < 8) continue;
+    const med = [0, 1, 2].map((c) => {
+      const v = Float32Array.from(ring, (p) => rgb[p * 3 + c]!).sort();
+      return v[v.length >> 1]!;
+    });
+    let close = 0;
+    for (const p of ring) if (Math.abs(rgb[p * 3]! - med[0]!) <= FLAT_TOL && Math.abs(rgb[p * 3 + 1]! - med[1]!) <= FLAT_TOL && Math.abs(rgb[p * 3 + 2]! - med[2]!) <= FLAT_TOL) close++;
+    if (close < FLAT_SHARE * ring.length) continue;
+    for (const p of pixels) {
+      rest[p] = 0;
+      rgb[p * 3] = med[0]!;
+      rgb[p * 3 + 1] = med[1]!;
+      rgb[p * 3 + 2] = med[2]!;
+    }
+  }
+  return rest;
+}
+
+/** Bord de case : nombre minimal de points alignés, points essayés au plus, tours de recherche, largeur (px) de la bande vérifiée de part et d'autre. */
+const EDGE_MIN_POINTS = 28;
+const EDGE_MAX_POINTS = 900;
+const EDGE_TRIES = 120;
+const EDGE_BAND = 10;
+/** Part minimale de l'aplat du côté gouttière, et maximale du côté du dessin. */
+const GUTTER_SIDE = 0.93;
+const ART_SIDE = 0.45;
+
+interface EdgeLine {
+  nx: number;
+  ny: number;
+  c: number;
+}
+
+/**
+ * Gouttière : quand des lettres chevauchent le bord droit d'une case, la partie du trou située du côté de l'aplat (noir, blanc) est
+ * remplie de sa couleur, exactement jusqu'au bord prolongé en ligne droite. Le reste du trou est le dessin de la case. `hole` est modifié.
+ * Renvoie tous les pixels situés hors de la case (undefined si aucun bord droit n'est sûr).
+ */
+function fillGutter(rgb: Float32Array, w: number, h: number, hole: Uint8Array, rand: () => number): Uint8Array | undefined {
+  let beyond: Uint8Array | undefined;
+  const n = w * h;
+  const near = dilate3(hole, w, h, 2);
+  const bins = new Map<number, { n: number; r: number; g: number; b: number }>();
+  let known = 0;
+  for (let i = 0; i < n; i++) {
+    if (near[i]) continue;
+    known++;
+    const r = rgb[i * 3]!, g = rgb[i * 3 + 1]!, b = rgb[i * 3 + 2]!;
+    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+    const e = bins.get(key);
+    if (e) {
+      e.n++;
+      e.r += r;
+      e.g += g;
+      e.b += b;
+    } else bins.set(key, { n: 1, r, g, b });
+  }
+  const ring = dilate3(hole, w, h, EDGE_BAND);
+  for (const e of [...bins.values()].sort((a, b) => b.n - a.n).slice(0, 2)) {
+    if (e.n < 0.08 * known) break;
+    const c = [e.r / e.n, e.g / e.n, e.b / e.n];
+    const like = (i: number): boolean => Math.abs(rgb[i * 3]! - c[0]!) <= FLAT_TOL && Math.abs(rgb[i * 3 + 1]! - c[1]!) <= FLAT_TOL && Math.abs(rgb[i * 3 + 2]! - c[2]!) <= FLAT_TOL;
+    // Points du bord de l'aplat, parmi les pixels connus.
+    let pts: Array<[number, number]> = [];
+    for (let y = 1; y < h - 1; y++)
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        if (near[i] || !like(i)) continue;
+        if ((!near[i + 1] && !like(i + 1)) || (!near[i - 1] && !like(i - 1)) || (!near[i + w] && !like(i + w)) || (!near[i - w] && !like(i - w))) pts.push([x, y]);
+      }
+    // Un point sur `every` suffit à trouver les droites ; les seuils sont ramenés à l'échelle.
+    const every = Math.max(1, Math.floor(pts.length / EDGE_MAX_POINTS));
+    if (every > 1) pts = pts.filter((_, k) => k % every === 0);
+    const lines: EdgeLine[] = [];
+    while (lines.length < 4 && pts.length >= EDGE_MIN_POINTS / every) {
+      let best: { line: EdgeLine; count: number } | undefined;
+      for (let t = 0; t < EDGE_TRIES; t++) {
+        const a = pts[Math.floor(rand() * pts.length)]!;
+        const b = pts[Math.floor(rand() * pts.length)]!;
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len < 16) continue;
+        const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
+        const line = { nx, ny, c: nx * a[0] + ny * a[1] };
+        let count = 0;
+        for (const p of pts) if (Math.abs(nx * p[0] + ny * p[1] - line.c) <= 1) count++;
+        if (!best || count > best.count) best = { line, count };
+      }
+      if (!best || best.count < EDGE_MIN_POINTS / every) break;
+      const { nx, ny, c: k } = best.line;
+      // Portion de la droite où le bord se voit vraiment : au-delà (coin de la case), les deux côtés sont de la gouttière.
+      let from = Infinity;
+      let to = -Infinity;
+      for (const p of pts) {
+        if (Math.abs(nx * p[0] + ny * p[1] - k) > 1) continue;
+        const along = ny * p[0] - nx * p[1];
+        if (along < from) from = along;
+        if (along > to) to = along;
+      }
+      pts = pts.filter((p) => Math.abs(nx * p[0] + ny * p[1] - k) > 2.5);
+      // De quel côté est l'aplat ? Vérifié sur les pixels connus voisins du trou et de la ligne.
+      const side = [0, 0, 0, 0];
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const d = nx * x + ny * y - k;
+          const along = ny * x - nx * y;
+          if (near[i] || Math.abs(d) < 1.5 || Math.abs(d) > EDGE_BAND || along < from || along > to) continue;
+          const o = d > 0 ? 0 : 2;
+          side[o]!++;
+          if (like(i)) side[o + 1]!++;
+        }
+      const plus = side[1]! / Math.max(1, side[0]!);
+      const minus = side[3]! / Math.max(1, side[2]!);
+      if (plus >= GUTTER_SIDE && minus <= ART_SIDE) lines.push(best.line);
+      else if (minus >= GUTTER_SIDE && plus <= ART_SIDE) lines.push({ nx: -nx, ny: -ny, c: -k });
+    }
+    if (lines.length === 0) continue;
+    const gutter = (x: number, y: number): boolean => lines.some((l) => l.nx * x + l.ny * y - l.c > -0.5);
+    // La case est l'intersection des demi-plans : autour du trou, tout ce qui tombe dehors doit bien être l'aplat.
+    let out = 0;
+    let flat = 0;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (!ring[i] || near[i] || !gutter(x, y)) continue;
+        out++;
+        if (like(i)) flat++;
+      }
+    if (out < 20 || flat < GUTTER_SIDE * out) continue;
+    beyond ??= new Uint8Array(n);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (!gutter(x, y)) continue;
+        beyond[i] = 1;
+        if (!hole[i]) continue;
+        hole[i] = 0;
+        rgb[i * 3] = c[0]!;
+        rgb[i * 3 + 1] = c[1]!;
+        rgb[i * 3 + 2] = c[2]!;
+      }
+  }
+  return beyond;
+}
+
+/** Pièces cherchées, au plus, à une échelle : au-delà, on cherche sur une copie réduite et l'échelle fine ne fait qu'ajuster. */
+const MAX_SEARCH_TARGETS = 14_000;
+/** Écart moyen (par canal) que « coûte » une source éloignée d'une taille de trou : à ressemblance égale, le dessin voisin l'emporte. */
+const FAR_COST = 16;
+
 /**
  * Remplit les pixels `hole` de `data` (RGBA, w x h) à partir de pièces prises dans `source` (pixels fiables, hors trou). Renvoie 3 canaux
- * flottants par pixel (les pixels hors trou gardent leur valeur). Repli sur la diffusion harmonique quand il n'y a pas de pièce source.
+ * flottants par pixel (les pixels hors trou gardent leur valeur). Les parties du trou posées sur un aplat le prolongent directement. Repli
+ * sur la diffusion harmonique quand il n'y a pas de pièce source.
  */
 export function inpaintPatches(data: ArrayLike<number>, w: number, h: number, hole: Uint8Array, source: Uint8Array, seed = 1): Float32Array {
   const n = w * h;
-  const base: Level = { w, h, rgb: new Float32Array(n * 3), hole: Uint8Array.from(hole), src: new Uint8Array(n) };
-  let any = false;
+  const rgb0 = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    base.rgb[i * 3] = data[i * 4] ?? 0;
-    base.rgb[i * 3 + 1] = data[i * 4 + 1] ?? 0;
-    base.rgb[i * 3 + 2] = data[i * 4 + 2] ?? 0;
-    base.src[i] = source[i] && !hole[i] ? 1 : 0;
-    if (hole[i]) any = true;
+    rgb0[i * 3] = data[i * 4] ?? 0;
+    rgb0[i * 3 + 1] = data[i * 4 + 1] ?? 0;
+    rgb0[i * 3 + 2] = data[i * 4 + 2] ?? 0;
   }
-  if (!any) return base.rgb;
+  const rand = mulberry32(seed * 2654435761 + w * 131 + h);
+  const todo = fillFlatParts(rgb0, w, h, hole);
+  const beyond = todo.some((v) => v === 1) ? fillGutter(rgb0, w, h, todo, rand) : undefined;
+  // Bord de case connu : le dessin est prolongé un peu au-delà du bord, à partir du seul dessin, puis la gouttière est remise par-dessus.
+  // Sans cela, l'aplat noir voisin « bave » dans la case.
+  const kept = beyond && Float32Array.from(rgb0);
+  if (beyond) {
+    const near = dilate3(todo, w, h, 2 * R);
+    for (let i = 0; i < n; i++) if (beyond[i] && near[i]) todo[i] = 1;
+  }
+  const base: Level = { w, h, rgb: rgb0, hole: todo, src: new Uint8Array(n) };
+  let hx0 = w, hy0 = h, hx1 = -1, hy1 = -1;
+  for (let i = 0; i < n; i++) {
+    base.src[i] = source[i] && !hole[i] && !beyond?.[i] ? 1 : 0;
+    if (!todo[i]) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (x < hx0) hx0 = x;
+    if (x > hx1) hx1 = x;
+    if (y < hy0) hy0 = y;
+    if (y > hy1) hy1 = y;
+  }
+  if (hx1 < 0) return base.rgb;
+  const span = Math.max(48, 0.5 * Math.max(hx1 - hx0, hy1 - hy0));
   const levels: Level[] = [base];
   // Profondeur de la pyramide : on réduit tant que le trou est « épais » (rayon inscrit > 2R) : un trou fin (traits de glyphes) se
   // reconstruit avec son voisinage immédiat ; le réduire davantage le ferait fondre en une tache où le décor dominant déborderait.
-  const depth = distanceToZero(hole, w, h);
+  const depth = distanceToZero(todo, w, h);
   let radius = 0;
   for (let i = 0; i < n; i++) if (depth[i]! > radius) radius = depth[i]!;
   while (levels.length < MAX_LEVELS && radius > 2 * R) {
     const top = levels[levels.length - 1]!;
     if (top.w < 8 * R || top.h < 8 * R) break;
-    levels.push(downsample(top));
+    const next = downsample(top);
+    // Trop réduit, le dessin autour du trou ne contient presque plus de pièces entières : la structure serait choisie au hasard.
+    if (validCentres(next.src, next.w, next.h).list.length < MIN_SOURCES) break;
+    levels.push(next);
     radius /= 2;
   }
-  const rand = mulberry32(seed * 2654435761 + w * 131 + h);
-
-  // Échelle la plus grossière : diffusion harmonique comme première estimée.
-  const coarse = levels[levels.length - 1]!;
-  {
-    const known = new Uint8Array(coarse.w * coarse.h);
-    for (let i = 0; i < known.length; i++) known[i] = coarse.hole[i] ? 0 : 1;
-    inpaintHarmonic(coarse.rgb, coarse.w, coarse.h, coarse.hole, known, 60);
-  }
-
+  // Échelle la plus grossière : première estimée construite couche par couche depuis le bord du trou, avec de vrais morceaux du dessin.
   let prevNnf: Int32Array | undefined;
   let prevW = 0;
+  const start = peel(levels[levels.length - 1]!, rand);
+
   for (let li = levels.length - 1; li >= 0; li--) {
     const L = levels[li]!;
     const { w: lw, h: lh, rgb, hole: lhole, src } = L;
     const ln = lw * lh;
-    // Centres de pièces sources : la pièce entière est source et dans l'image.
-    const valid = new Uint8Array(ln);
-    const validList: number[] = [];
-    {
-      // Somme cumulée des sources pour tester une pièce en O(1).
-      const stride = lw + 1;
-      const integ = new Int32Array(stride * (lh + 1));
-      for (let y = 0; y < lh; y++) {
-        let row = 0;
-        for (let x = 0; x < lw; x++) {
-          row += src[y * lw + x]!;
-          integ[(y + 1) * stride + x + 1] = integ[y * stride + x + 1]! + row;
-        }
-      }
-      const side2 = (2 * R + 1) * (2 * R + 1);
-      for (let y = R; y < lh - R; y++)
-        for (let x = R; x < lw - R; x++) {
-          const s = integ[(y + R + 1) * stride + x + R + 1]! - integ[(y - R) * stride + x + R + 1]! - integ[(y + R + 1) * stride + x - R]! + integ[(y - R) * stride + x - R]!;
-          if (s === side2) {
-            valid[y * lw + x] = 1;
-            validList.push(y * lw + x);
-          }
-        }
-    }
+    const { valid, list: validList } = validCentres(src, lw, lh);
     if (validList.length === 0) {
       // Aucune pièce source à cette échelle : diffusion depuis les pixels connus.
       if (li < levels.length - 1) upsampleInto(levels[li + 1]!, L);
@@ -142,67 +324,49 @@ export function inpaintPatches(data: ArrayLike<number>, w: number, h: number, ho
       prevNnf = undefined;
       continue;
     }
-    // Pixels cibles : centres des pièces qui touchent le trou (trou dilaté de R), clampés pour que la pièce reste dans l'image.
-    const targets: number[] = [];
-    const isTarget = new Int32Array(ln).fill(-1);
-    for (let y = 0; y < lh; y++)
-      for (let x = 0; x < lw; x++) {
-        let touch = false;
-        for (let dy = -R; dy <= R && !touch; dy++) {
-          const yy = y + dy;
-          if (yy < 0 || yy >= lh) continue;
-          for (let dx = -R; dx <= R; dx++) {
-            const xx = x + dx;
-            if (xx >= 0 && xx < lw && lhole[yy * lw + xx]) {
-              touch = true;
-              break;
-            }
-          }
-        }
-        if (touch) {
-          isTarget[y * lw + x] = targets.length;
-          targets.push(y * lw + x);
-        }
-      }
+    const { targets, index: isTarget } = targetCentres(lhole, lw, lh);
     // Estimée de départ du trou à cette échelle : celle de l'échelle grossière agrandie.
     if (li < levels.length - 1) upsampleInto(levels[li + 1]!, L);
     const nt = targets.length;
     const nnf = new Int32Array(nt);
     const cost = new Float64Array(nt);
     const randomValid = (): number => validList[Math.floor(rand() * validList.length)]!;
+    let inherited = 0;
     for (let k = 0; k < nt; k++) {
-      let s = -1;
+      let s = li === levels.length - 1 ? start[targets[k]!]! : -1;
       if (prevNnf) {
         const t = targets[k]!;
         const tx = t % lw;
         const ty = (t - tx) / lw;
-        const pw = prevW;
-        const px = Math.min(pw - 1, tx >> 1);
-        const py = ty >> 1;
-        const pm = prevNnf[py * pw + px] ?? -1;
+        const pm = prevNnf[(ty >> 1) * prevW + Math.min(prevW - 1, tx >> 1)] ?? -1;
         if (pm >= 0) {
-          const sx = 2 * (pm % pw) + (tx & 1);
-          const sy = 2 * Math.floor(pm / pw) + (ty & 1);
-          if (sx >= 0 && sy >= 0 && sx < lw && sy < lh && valid[sy * lw + sx]) s = sy * lw + sx;
+          const sx = 2 * (pm % prevW) + (tx & 1);
+          const sy = 2 * Math.floor(pm / prevW) + (ty & 1);
+          if (sx < lw && sy < lh && valid[sy * lw + sx]) s = sy * lw + sx;
         }
       }
+      if (s >= 0) inherited++;
       nnf[k] = s >= 0 ? s : randomValid();
     }
+    // Coût d'éloignement : par pixel de pièce, au carré de la distance rapportée à la taille du trou (à cette échelle).
+    const lspan = span / 2 ** li;
+    const farK = ((2 * R + 1) * (2 * R + 1) * 3 * FAR_COST * FAR_COST) / (lspan * lspan);
     // Distance entre la pièce cible (estimée courante) et une pièce source, coupée au-delà de `best`. Les pixels hors image comptent 0.
     const dist = (t: number, s: number, best: number): number => {
       const tx = t % lw;
       const ty = (t - tx) / lw;
-      let d = 0;
-      for (let dy = -R; dy <= R; dy++) {
-        const yy = ty + dy;
-        if (yy < 0 || yy >= lh) continue;
-        const rowT = yy * lw;
-        const rowS = s + dy * lw;
-        for (let dx = -R; dx <= R; dx++) {
-          const xx = tx + dx;
-          if (xx < 0 || xx >= lw) continue;
-          const a = (rowT + xx) * 3;
-          const b = (rowS + dx) * 3;
+      const sx = s % lw;
+      const sy = (s - sx) / lw;
+      let d = farK * ((sx - tx) * (sx - tx) + (sy - ty) * (sy - ty));
+      if (d >= best) return d;
+      const x0 = tx < R ? -tx : -R;
+      const x1 = tx > lw - 1 - R ? lw - 1 - tx : R;
+      const y0 = ty < R ? -ty : -R;
+      const y1 = ty > lh - 1 - R ? lh - 1 - ty : R;
+      for (let dy = y0; dy <= y1; dy++) {
+        let a = (t + dy * lw + x0) * 3;
+        let b = (s + dy * lw + x0) * 3;
+        for (let dx = x0; dx <= x1; dx++, a += 3, b += 3) {
           const e0 = rgb[a]! - rgb[b]!;
           const e1 = rgb[a + 1]! - rgb[b + 1]!;
           const e2 = rgb[a + 2]! - rgb[b + 2]!;
@@ -212,40 +376,17 @@ export function inpaintPatches(data: ArrayLike<number>, w: number, h: number, ho
       }
       return d;
     };
-    // Première passe à l'échelle grossière : seuls les pixels connus comptent (l'estimée du trou n'est qu'une diffusion floue ; s'y fier
-    // ferait recopier sa teinte, celle du liseré des glyphes, dans tout le trou).
-    const full2 = (2 * R + 1) * (2 * R + 1);
-    const distKnown = (t: number, s: number): number => {
-      const tx = t % lw;
-      const ty = (t - tx) / lw;
-      let d = 0;
-      let k = 0;
-      for (let dy = -R; dy <= R; dy++) {
-        const yy = ty + dy;
-        if (yy < 0 || yy >= lh) continue;
-        for (let dx = -R; dx <= R; dx++) {
-          const xx = tx + dx;
-          if (xx < 0 || xx >= lw || lhole[yy * lw + xx]) continue;
-          const a = (yy * lw + xx) * 3;
-          const b = (s + dy * lw + dx) * 3;
-          const e0 = rgb[a]! - rgb[b]!;
-          const e1 = rgb[a + 1]! - rgb[b + 1]!;
-          const e2 = rgb[a + 2]! - rgb[b + 2]!;
-          d += e0 * e0 + e1 * e1 + e2 * e2;
-          k++;
-        }
-      }
-      return k < 4 ? Infinity : (d * full2) / k;
-    };
-    const emIters = li === 0 ? 3 : li === levels.length - 1 ? 6 : 4;
-    const searchRadius = Math.max(lw, lh);
-    const accum = new Float64Array(ln * 3);
-    const wsum = new Float64Array(ln);
+    const coarsest = li === levels.length - 1;
+    // Grande échelle fine dont les correspondances viennent de l'échelle réduite : un seul ajustement local suffit.
+    const refineOnly = !coarsest && nt > MAX_SEARCH_TARGETS && inherited > 0.5 * nt;
+    const emIters = coarsest ? 6 : refineOnly ? 1 : li === 0 ? 2 : 3;
+    const passes = refineOnly ? 1 : 2;
+    const searchRadius = refineOnly ? 4 : Math.max(8, Math.min(Math.max(lw, lh), Math.round(2 * lspan)));
+    const accum = new Float32Array(ln * 3);
+    const wsum = new Float32Array(ln);
     for (let em = 0; em < emIters; em++) {
-      const masked = em === 0 && li === levels.length - 1;
-      const D = masked ? (t: number, s2: number): number => distKnown(t, s2) : dist;
-      for (let k = 0; k < nt; k++) cost[k] = D(targets[k]!, nnf[k]!, Infinity);
-      for (let pass = 0; pass < 2; pass++) {
+      for (let k = 0; k < nt; k++) cost[k] = dist(targets[k]!, nnf[k]!, Infinity);
+      for (let pass = 0; pass < passes; pass++) {
         const fwd = (em + pass) % 2 === 0;
         for (let q = 0; q < nt; q++) {
           const k = fwd ? q : nt - 1 - q;
@@ -262,68 +403,59 @@ export function inpaintPatches(data: ArrayLike<number>, w: number, h: number, ho
             if (nx < 0 || ny < 0 || nx >= lw || ny >= lh) continue;
             const kn = isTarget[ny * lw + nx]!;
             if (kn < 0) continue;
-            const m = nnf[kn]!;
-            const sx = (m % lw) + (tx - nx);
-            const sy = Math.floor(m / lw) + (ty - ny);
-            if (sx < 0 || sy < 0 || sx >= lw || sy >= lh) continue;
-            const cand = sy * lw + sx;
-            if (!valid[cand] || cand === bestS) continue;
-            const d = D(t, cand, best);
+            const cand = nnf[kn]! + (side === 0 ? -dir : -dir * lw);
+            if (cand < 0 || cand >= ln || !valid[cand] || cand === bestS) continue;
+            const d = dist(t, cand, best);
             if (d < best) {
               best = d;
               bestS = cand;
             }
           }
           // Recherche aléatoire autour de la meilleure, rayon divisé par deux à chaque essai.
-          const bx = bestS % lw;
-          const by = (bestS - bx) / lw;
           for (let rad = searchRadius; rad >= 1; rad >>= 1) {
+            const bx = bestS % lw;
+            const by = (bestS - bx) / lw;
             const sx = Math.round(bx + (rand() * 2 - 1) * rad);
             const sy = Math.round(by + (rand() * 2 - 1) * rad);
             if (sx < 0 || sy < 0 || sx >= lw || sy >= lh) continue;
             const cand = sy * lw + sx;
-            if (!valid[cand]) continue;
-            const d = D(t, cand, best);
+            if (!valid[cand] || cand === bestS) continue;
+            const d = dist(t, cand, best);
             if (d < best) {
               best = d;
               bestS = cand;
             }
           }
           // Un essai entièrement aléatoire : évite de rester coincé dans une région de sources.
-          const far = randomValid();
-          const dfar = D(t, far, best);
-          if (dfar < best) {
-            best = dfar;
-            bestS = far;
+          if (!refineOnly && pass === 0) {
+            const far = randomValid();
+            const dfar = dist(t, far, best);
+            if (dfar < best) {
+              best = dfar;
+              bestS = far;
+            }
           }
           nnf[k] = bestS;
           cost[k] = best;
         }
       }
-      // Vote : chaque pixel du trou = moyenne des pixels que lui proposent les pièces qui le recouvrent, pondérée par leur ressemblance.
+      // Vote : chaque pixel du trou = moyenne des pixels que lui proposent les pièces qui le recouvrent, pondérée par leur ressemblance. Au
+      // tout dernier tour, seules les pièces centrées tout près votent : le grain et les traits copiés restent nets.
       accum.fill(0);
       wsum.fill(0);
       let sigma = 0;
-      let finite = 0;
-      for (let k = 0; k < nt; k++)
-        if (Number.isFinite(cost[k]!)) {
-          sigma += cost[k]!;
-          finite++;
-        }
-      sigma = Math.max(1, sigma / Math.max(1, finite));
+      for (let k = 0; k < nt; k++) sigma += cost[k]!;
+      sigma = Math.max(1, sigma / Math.max(1, nt));
+      const reach = li === 0 && em === emIters - 1 ? 1 : R;
       for (let k = 0; k < nt; k++) {
         const t = targets[k]!;
         const s = nnf[k]!;
         const tx = t % lw;
         const ty = (t - tx) / lw;
         const wt = Math.exp(-cost[k]! / (2 * sigma)) + 1e-6;
-        for (let dy = -R; dy <= R; dy++) {
-          const yy = ty + dy;
-          if (yy < 0 || yy >= lh) continue;
-          for (let dx = -R; dx <= R; dx++) {
-            const xx = tx + dx;
-            if (xx < 0 || xx >= lw) continue;
-            const p = yy * lw + xx;
+        for (let dy = Math.max(-reach, -ty); dy <= reach && ty + dy < lh; dy++) {
+          for (let dx = Math.max(-reach, -tx); dx <= reach && tx + dx < lw; dx++) {
+            const p = t + dy * lw + dx;
             if (!lhole[p]) continue;
             const sp = s + dy * lw + dx;
             accum[p * 3] = accum[p * 3]! + wt * rgb[sp * 3]!;
@@ -346,7 +478,154 @@ export function inpaintPatches(data: ArrayLike<number>, w: number, h: number, ho
     prevNnf = full;
     prevW = lw;
   }
+  if (beyond && kept) for (let i = 0; i < n; i++) if (beyond[i]) for (let c = 0; c < 3; c++) base.rgb[i * 3 + c] = kept[i * 3 + c]!;
   return base.rgb;
+}
+
+/** Essais au hasard par pièce, dans l'épluchage : autour d'elle, puis partout (au moins). */
+const PEEL_LOCAL = 28;
+const PEEL_ANY = 14;
+/** Comparaisons de pièces, en tout, dans l'épluchage : un petit trou est comparé à toutes les sources (une rayure garde son pas). */
+const PEEL_BUDGET = 150_000;
+
+/**
+ * Première estimée du trou à l'échelle grossière : couche par couche depuis le bord, chaque pixel reçoit le centre de la pièce source qui
+ * ressemble le plus à ce qui est déjà connu autour de lui (ses voisins proposent la suite de leur propre pièce). Une diffusion mélangerait
+ * les teintes des deux rives (noir et bleu donnent un bleu sombre) et le mélange se propagerait à toutes les échelles. Renvoie la
+ * correspondance choisie pour chaque pixel du trou (-1 ailleurs).
+ */
+function peel(l: Level, rand: () => number): Int32Array {
+  const { w, h, rgb, hole } = l;
+  const { valid, list } = validCentres(l.src, w, h);
+  const from = new Int32Array(w * h).fill(-1);
+  const known = new Uint8Array(w * h);
+  for (let i = 0; i < known.length; i++) known[i] = hole[i] ? 0 : 1;
+  if (list.length === 0) {
+    inpaintHarmonic(rgb, w, h, hole, known, 60);
+    return from;
+  }
+  const area = (2 * R + 1) * (2 * R + 1);
+  const cost = (t: number, s: number, best: number): number => {
+    const tx = t % w;
+    const ty = (t - tx) / w;
+    const sx = s % w;
+    const sy = (s - sx) / w;
+    const far = (3 * FAR_COST * FAR_COST * ((sx - tx) * (sx - tx) + (sy - ty) * (sy - ty))) / Math.max(400, 0.25 * w * h);
+    if (far >= best) return best;
+    let d = 0;
+    let k = 0;
+    for (let dy = Math.max(-R, -ty); dy <= R && ty + dy < h; dy++) {
+      for (let dx = Math.max(-R, -tx); dx <= R && tx + dx < w; dx++) {
+        const p = t + dy * w + dx;
+        if (!known[p]) continue;
+        const q = s + dy * w + dx;
+        const e0 = rgb[p * 3]! - rgb[q * 3]!;
+        const e1 = rgb[p * 3 + 1]! - rgb[q * 3 + 1]!;
+        const e2 = rgb[p * 3 + 2]! - rgb[q * 3 + 2]!;
+        d += e0 * e0 + e1 * e1 + e2 * e2;
+        k++;
+      }
+      // Déjà pire, même si tous les pixels restants étaient identiques.
+      if (d > (best - far) * area) return best;
+    }
+    const c = k === 0 ? Infinity : d / k + far;
+    return c < best ? c : best;
+  };
+  let layer: number[] = [];
+  const next = (i: number): number[] => {
+    const x = i % w;
+    return [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < w * (h - 1) ? i + w : -1].filter((j) => j >= 0);
+  };
+  const queued = new Uint8Array(w * h);
+  for (let i = 0; i < hole.length; i++) if (hole[i] && next(i).some((j) => known[j])) {
+    layer.push(i);
+    queued[i] = 1;
+  }
+  let holes = 0;
+  for (let i = 0; i < hole.length; i++) holes += hole[i]!;
+  const tries = Math.max(PEEL_ANY, Math.floor(PEEL_BUDGET / Math.max(1, holes)));
+  const all = tries >= list.length;
+  while (layer.length > 0) {
+    for (const t of layer) {
+      let best = Infinity;
+      let bestS = -1;
+      const attempt = (s: number): void => {
+        if (s < 0 || s >= valid.length || !valid[s]) return;
+        const c = cost(t, s, best);
+        if (c < best) {
+          best = c;
+          bestS = s;
+        }
+      };
+      const tx = t % w;
+      const ty = (t - tx) / w;
+      for (const j of next(t)) if (from[j]! >= 0) attempt(from[j]! + (t - j));
+      if (all) for (const s of list) attempt(s);
+      for (let k = 0; !all && k < PEEL_LOCAL; k++) {
+        const rad = 6 + (k / PEEL_LOCAL) * 0.4 * Math.max(w, h);
+        const sx = Math.round(tx + (rand() * 2 - 1) * rad);
+        const sy = Math.round(ty + (rand() * 2 - 1) * rad);
+        if (sx >= 0 && sy >= 0 && sx < w && sy < h) attempt(sy * w + sx);
+      }
+      for (let k = 0; !all && k < tries; k++) attempt(list[Math.floor(rand() * list.length)]!);
+      if (bestS < 0) bestS = list[Math.floor(rand() * list.length)]!;
+      from[t] = bestS;
+    }
+    for (const t of layer) {
+      const s = from[t]!;
+      rgb[t * 3] = rgb[s * 3]!;
+      rgb[t * 3 + 1] = rgb[s * 3 + 1]!;
+      rgb[t * 3 + 2] = rgb[s * 3 + 2]!;
+    }
+    const following: number[] = [];
+    for (const t of layer) known[t] = 1;
+    for (const t of layer)
+      for (const j of next(t))
+        if (hole[j] && !known[j] && !queued[j]) {
+          queued[j] = 1;
+          following.push(j);
+        }
+    layer = following;
+  }
+  return from;
+}
+
+/** Centres de pièces sources : la pièce entière est faite de pixels sources et tient dans l'image. */
+function validCentres(src: Uint8Array, w: number, h: number): { valid: Uint8Array; list: number[] } {
+  const stride = w + 1;
+  const integ = new Int32Array(stride * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += src[y * w + x]!;
+      integ[(y + 1) * stride + x + 1] = integ[y * stride + x + 1]! + row;
+    }
+  }
+  const valid = new Uint8Array(w * h);
+  const list: number[] = [];
+  const area = (2 * R + 1) * (2 * R + 1);
+  for (let y = R; y < h - R; y++)
+    for (let x = R; x < w - R; x++) {
+      const s = integ[(y + R + 1) * stride + x + R + 1]! - integ[(y - R) * stride + x + R + 1]! - integ[(y + R + 1) * stride + x - R]! + integ[(y - R) * stride + x - R]!;
+      if (s === area) {
+        valid[y * w + x] = 1;
+        list.push(y * w + x);
+      }
+    }
+  return { valid, list };
+}
+
+/** Pixels cibles : centres des pièces qui touchent le trou (trou dilaté de R). `index` : rang dans `targets`, -1 sinon. */
+function targetCentres(hole: Uint8Array, w: number, h: number): { targets: number[]; index: Int32Array } {
+  const near = dilate3(hole, w, h, R);
+  const index = new Int32Array(w * h).fill(-1);
+  const targets: number[] = [];
+  for (let i = 0; i < near.length; i++)
+    if (near[i]) {
+      index[i] = targets.length;
+      targets.push(i);
+    }
+  return { targets, index };
 }
 
 /** Estimée du trou de `fine` = pixels de `coarse` agrandis (bilinéaire). */
