@@ -189,6 +189,16 @@ async function translateProtected(url: string, scrollY: number): Promise<number>
   return barPixels;
 }
 
+/** Cache local vidé : l'image doit être relue et renvoyée. */
+async function clearCache(): Promise<void> {
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await popup.locator('summary').click();
+  await popup.locator('#clear-cache').click();
+  await expect(popup.locator('#message')).toContainText('Cache local vidé');
+  await popup.close();
+}
+
 test('image d’un autre domaine qui refuse le lien direct : lue par capture d’écran sans les barres fixes du site, page remise en place', async () => {
   expect(await translateProtected(pageUrl, 100)).toBe(0);
 });
@@ -196,4 +206,49 @@ test('image d’un autre domaine qui refuse le lien direct : lue par capture d�
 test('image collée en haut et en bas de la page : lue quand même, seules les lignes que les barres cachent forcément sont perdues', async () => {
   // En haut, l'en-tête (64 px) cache 24 lignes de l'image (marge de 40 px) ; en bas, la barre (48 px) en cache 8.
   expect(await translateProtected(pageUrl.replace('protected.html', 'edge.html'), 0)).toBeLessThanOrEqual(600 * (24 + 8));
+});
+
+test('derrière le bandeau de lecture : l’image est lue sans lui, puis il se lève', async () => {
+  // Référence : la même image lue sans bandeau (elle est peut-être déjà dans le cache local, vidé à chaque fois).
+  await clearCache();
+  await translateProtected(pageUrl, 100);
+  const reference = (received as { dataUrl: string } | undefined)!.dataUrl;
+  received = undefined;
+  await clearCache();
+  const page = await context.newPage();
+  await page.goto(pageUrl);
+  await page.waitForFunction(() => (document.getElementById('protected') as HTMLImageElement).naturalWidth === 600);
+  await sw.evaluate(async (u) => {
+    const id = (await chrome.tabs.query({ url: u }))[0]!.id!;
+    await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content.js'] });
+    await chrome.tabs.sendMessage(id, { type: 'translate-all' });
+  }, pageUrl);
+  const veil = page.locator('[data-manga-veil]');
+  await expect(veil.locator('.title')).toHaveText('Bonne lecture !', { timeout: 30_000 });
+  await expect(veil).toHaveCount(0);
+  await expect(page.locator('[data-manga-overlay] .bubble')).toHaveText(['Capturée à l’écran']);
+  // Aucun pixel ne diffère de la référence : ni le bandeau, ni le bouton de la traduction ne sont photographiés.
+  const different = await page.evaluate(
+    async ([a, b]) => {
+      const read = async (src: string): Promise<ImageData> => {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const c2d = canvas.getContext('2d')!;
+        c2d.drawImage(image, 0, 0);
+        return c2d.getImageData(0, 0, canvas.width, canvas.height);
+      };
+      const [x, y] = [await read(a!), await read(b!)];
+      if (x.width !== y.width || x.height !== y.height) return 1;
+      let n = 0;
+      for (let k = 0; k < x.data.length; k += 4) if (Math.abs(x.data[k]! - y.data[k]!) > 24) n++;
+      return n / (x.width * x.height);
+    },
+    [reference, (received as { dataUrl: string } | undefined)?.dataUrl ?? ''],
+  );
+  expect(different).toBe(0);
+  await page.close();
 });

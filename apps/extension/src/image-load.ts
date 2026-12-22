@@ -15,6 +15,19 @@ export function isImageLoaded(img: HTMLImageElement): boolean {
   return !(stretched && Math.min(img.naturalWidth, img.naturalHeight) <= PLACEHOLDER_MAX_SIDE);
 }
 
+/** À partir d'autant de grandes images avec la même adresse, c'est l'image d'attente du site (un chapitre ne répète pas une page). */
+const SHARED_SOURCE_MIN = 3;
+
+/** Adresses partagées par plusieurs images : images d'attente de taille normale, que `isImageLoaded` prendrait pour la page. */
+export function sharedSources(images: readonly HTMLImageElement[]): string[] {
+  const counts = new Map<string, number>();
+  for (const img of images) {
+    const src = img.currentSrc || img.src;
+    if (src) counts.set(src, (counts.get(src) ?? 0) + 1);
+  }
+  return [...counts].filter(([, n]) => n >= SHARED_SOURCE_MIN).map(([src]) => src);
+}
+
 /** Attend que l'image soit chargée (nouvelle adresse, événement `load`), au plus `timeoutMs`. Renvoie l'état final. */
 export function waitForImage(img: HTMLImageElement, timeoutMs: number): Promise<boolean> {
   if (isImageLoaded(img)) return Promise.resolve(true);

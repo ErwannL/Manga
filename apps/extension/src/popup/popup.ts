@@ -14,6 +14,7 @@ import type { AppTranslator } from '@manga/client-core';
 import { DEFAULT_API_URL, hostPermissionPattern, normalizeApiUrl } from '@manga/client-core';
 import type { SimpleReply } from '../messages.js';
 import { getAnthropicKey, getEmail, getSettings, getToken, saveSettings, setAnthropicKey, setSession } from '../settings.js';
+import { imageOriginsToRequest, requestImageAccess } from '../image-access.js';
 import { clearLocalReadingData, countCachedPages } from '../local-data.js';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -94,6 +95,10 @@ function renderKey(key: string | undefined, apiUrl: string): void {
   status.textContent = key ? tr.t('popup.key.current', { masked: maskAnthropicKey(key) }) : tr.t('popup.key.none');
   status.className = key ? 'ok' : 'missing';
   $('remove-key').hidden = key === undefined;
+  // Sans clé, il faut d'abord en mettre une ; ensuite, « Traduire toute la page » passe en tête.
+  const [main, block] = [$('main-view'), $('key-view')];
+  if (key !== undefined && main.nextElementSibling !== block) main.after(block);
+  else if (key === undefined && block.nextElementSibling !== main) main.before(block);
   const guide = tr.locale === 'en' ? '/en/download/#anthropic-key' : '/telechargement/#anthropic-key';
   $<HTMLAnchorElement>('key-howto').href = `${apiUrl}${guide}`;
 }
@@ -155,6 +160,7 @@ async function render(): Promise<void> {
   $('key-view').hidden = !loggedIn;
   renderKey(anthropicKey, settings.apiUrl);
   if (loggedIn) {
+    void prepareImageAccess();
     $('user-email').textContent = email ?? '';
     await refreshQuota(settings.apiUrl, token, anthropicKey !== undefined);
     await syncLanguage(settings.apiUrl, token);
@@ -298,26 +304,38 @@ $('logout').addEventListener('click', () => {
   })();
 });
 
-$('select-image').addEventListener('click', () => {
-  void (async () => {
-    // Quand la popup est ouverte dans un onglet (tests), `tabId` peut être passé en paramètre d'URL.
-    const forced = Number(new URLSearchParams(location.search).get('tabId'));
-    const tabId = Number.isInteger(forced) && forced > 0 ? forced : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
-    if (tabId === undefined) return say(tr.t('popup.noTab'), true);
-    const reply = (await chrome.runtime.sendMessage({ type: 'start-selection', tabId })) as SimpleReply | undefined;
-    if (reply?.ok) window.close();
-    else say(reply?.message ?? tr.t('popup.failed'), true);
-  })();
-});
+/** Onglet à traduire. Quand la popup est ouverte dans un onglet (tests), `tabId` peut être passé en paramètre d'URL. */
+async function targetTab(): Promise<number | undefined> {
+  const forced = Number(new URLSearchParams(location.search).get('tabId'));
+  if (Number.isInteger(forced) && forced > 0) return forced;
+  return (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+}
+
+async function launch(type: 'start-selection' | 'start-batch', tabId: number | undefined): Promise<void> {
+  if (tabId === undefined) return say(tr.t('popup.noTab'), true);
+  const reply = (await chrome.runtime.sendMessage({ type, tabId })) as SimpleReply | undefined;
+  if (reply?.ok) window.close();
+  else say(reply?.message ?? tr.t('popup.failed'), true);
+}
+
+/** Domaines d'images à demander au clic, cherchés dès l'ouverture : la question du navigateur doit partir dans le clic. */
+let imageOrigins: string[] = [];
+async function prepareImageAccess(): Promise<void> {
+  const tabId = await targetTab().catch(() => undefined);
+  imageOrigins = tabId === undefined ? [] : await imageOriginsToRequest(tabId);
+  const hint = $('image-access');
+  hint.textContent = imageOrigins.length > 0 ? tr.t('popup.imageAccess', { hosts: imageOrigins.map((o) => new URL(o).hostname).join(', ') }) : '';
+  hint.hidden = imageOrigins.length === 0;
+}
+
+$('select-image').addEventListener('click', () => void targetTab().then((tabId) => launch('start-selection', tabId)));
 
 $('translate-all').addEventListener('click', () => {
   void (async () => {
-    const forced = Number(new URLSearchParams(location.search).get('tabId'));
-    const tabId = Number.isInteger(forced) && forced > 0 ? forced : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
-    if (tabId === undefined) return say(tr.t('popup.noTab'), true);
-    const reply = (await chrome.runtime.sendMessage({ type: 'start-batch', tabId })) as SimpleReply | undefined;
-    if (reply?.ok) window.close();
-    else say(reply?.message ?? tr.t('popup.failed'), true);
+    const tabId = await targetTab();
+    // Accordé ou refusé, la traduction part : sans accès, les images sont lues à l'écran.
+    if (tabId !== undefined) await requestImageAccess(imageOrigins, tabId);
+    await launch('start-batch', tabId);
   })();
 });
 

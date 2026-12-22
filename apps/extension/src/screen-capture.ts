@@ -1,5 +1,7 @@
 import { I18nError } from '@manga/client-core';
 import type { CaptureVisibleReply } from './messages.js';
+import { exclusiveScroll, scrollerOf, scrollerView } from './page-scroll.js';
+import { VEIL_HOST_ATTR, VEIL_THROUGH_ATTR } from './veil.js';
 
 /**
  * Dernier recours pour lire une image que le site refuse de partager (autre domaine sans CORS, protection contre le
@@ -12,6 +14,8 @@ import type { CaptureVisibleReply } from './messages.js';
 
 /** Hôtes des éléments de l'extension (overlays, panneau, sélection) à masquer pendant une capture. */
 const OWN_HOSTS = '[data-manga-overlay], [data-manga-batch], [data-manga-selection]';
+/** Bandeau de lecture : il n'est retiré de l'écran que le temps de chaque capture, pour ne pas dévoiler la page. */
+const VEIL = `[${VEIL_HOST_ATTR}]`;
 /** Au plus autant de captures pour une image (≈ 40 écrans) : au-delà, l'image est trop haute. */
 const MAX_SHOTS = 40;
 /** Recherche des barres fixes : pas (px) et part maximale de la zone visible qu'elles peuvent occuper en haut et en bas. */
@@ -23,15 +27,6 @@ export function visibleRows(rect: { top: number; height: number }, clipTop: numb
   const from = Math.max(0, clipTop - rect.top);
   const to = Math.min(rect.height, clipBottom - rect.top);
   return { from, to: Math.max(from, to) };
-}
-
-/** Conteneur qui fait défiler l'image : le plus proche ancêtre défilant, sinon la page. */
-function scrollerOf(el: Element): Element {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    const oy = getComputedStyle(p).overflowY;
-    if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && p.scrollHeight > p.clientHeight + 1) return p;
-  }
-  return document.scrollingElement ?? document.documentElement;
 }
 
 /** Élément d'une couche fixe ou collante du site (en-tête, barre d'outils) qui passe devant l'image. */
@@ -71,8 +66,31 @@ const settle = async (): Promise<void> => {
   await nextFrame();
 };
 
+async function askShot(): Promise<CaptureVisibleReply | undefined> {
+  return (await chrome.runtime.sendMessage({ type: 'capture-visible' })) as CaptureVisibleReply | undefined;
+}
+
+/** Écart entre deux captures imposé par le navigateur (service worker : 550 ms), attendu ici bandeau en place. */
+const SHOT_INTERVAL_MS = 600;
+let lastShot = 0;
+
 async function requestShot(): Promise<ImageBitmap> {
-  const reply = (await chrome.runtime.sendMessage({ type: 'capture-visible' })) as CaptureVisibleReply | undefined;
+  const veil = document.querySelector<HTMLElement>(VEIL);
+  let reply: CaptureVisibleReply | undefined;
+  if (veil) {
+    const wait = lastShot + SHOT_INTERVAL_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    veil.style.visibility = 'hidden';
+    try {
+      await settle();
+      lastShot = Date.now();
+      reply = await askShot();
+    } finally {
+      veil.style.visibility = '';
+    }
+  } else {
+    reply = await askShot();
+  }
   if (!reply?.ok) throw new I18nError('err.imageForbidden');
   const blob = await (await fetch(reply.dataUrl)).blob();
   return createImageBitmap(blob);
@@ -84,7 +102,13 @@ function hideOwnElements(): () => void {
     el.style.visibility = 'hidden';
     return () => (el.style.visibility = before);
   });
-  return () => hidden.forEach((restore) => restore());
+  // Bandeau : les sondes des barres fixes (`elementFromPoint`) doivent voir la page à travers lui.
+  const veil = document.querySelector(VEIL);
+  veil?.setAttribute(VEIL_THROUGH_ATTR, '');
+  return () => {
+    hidden.forEach((restore) => restore());
+    veil?.removeAttribute(VEIL_THROUGH_ATTR);
+  };
 }
 
 async function capture(img: HTMLImageElement): Promise<HTMLCanvasElement> {
@@ -99,12 +123,7 @@ async function capture(img: HTMLImageElement): Promise<HTMLCanvasElement> {
     let ctx: CanvasRenderingContext2D | null = null;
     let scale = 1;
     let covered = 0;
-    const isPage = scroller === document.scrollingElement || scroller === document.documentElement;
-    const viewport = (): { top: number; bottom: number } => {
-      if (isPage) return { top: 0, bottom: window.innerHeight };
-      const c = scroller.getBoundingClientRect();
-      return { top: Math.max(0, c.top), bottom: Math.min(window.innerHeight, c.bottom) };
-    };
+    const viewport = (): { top: number; bottom: number } => scrollerView(scroller);
     /** Zone visible sans les barres fixes du site. */
     const clip = (): { top: number; bottom: number } => unobstructed(img, viewport());
     // Bloqué par une barre fixe que le défilement ne peut pas dégager (haut ou bas de page atteint) : la capture suivante
@@ -184,11 +203,7 @@ async function capture(img: HTMLImageElement): Promise<HTMLCanvasElement> {
   }
 }
 
-let queue: Promise<unknown> = Promise.resolve();
-
 /** Capture d'écran de l'image (une à la fois : chaque capture fait défiler la page). */
 export function captureFromScreen(img: HTMLImageElement): Promise<HTMLCanvasElement> {
-  const run = queue.then(() => capture(img));
-  queue = run.catch(() => undefined);
-  return run;
+  return exclusiveScroll(() => capture(img));
 }
