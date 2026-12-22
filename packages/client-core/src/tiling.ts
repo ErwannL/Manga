@@ -385,6 +385,8 @@ export interface TranslateStripDeps {
    * une tranche ne profite plus comme contexte du chapitre que des tranches déjà terminées quand elle part.
    */
   concurrency?: number;
+  /** Attente avant un nouvel essai (tests). */
+  wait?(ms: number): Promise<void>;
 }
 
 export interface StripTranslation {
@@ -393,7 +395,7 @@ export interface StripTranslation {
   tileCount: number;
   /** Tranches servies par le cache local (donc sans page décomptée). */
   tilesCached: number;
-  /** Première erreur : les tranches suivantes ne sont pas envoyées (le quota n'est pas dépensé pour elles). */
+  /** Première erreur : soit propre à une tranche (les autres sont traduites quand même), soit bloquante (voir `translateStrip`). */
   error?: unknown;
   /** Bande trop longue : la fin n'est pas traduite. */
   truncated: boolean;
@@ -401,10 +403,46 @@ export interface StripTranslation {
 
 /**
  * Traduit les tranches dans l'ordre (par défaut, la tranche i-1 est traitée avant la i : l'API s'en sert comme contexte du
- * chapitre ; avec `concurrency` > 1, au plus autant à la fois, lancées dans l'ordre), fusionne et dédoublonne. Arrêt à la
- * première erreur : plus aucune tranche n'est lancée, celles en cours finissent, et les bulles des tranches traduites
- * sont renvoyées.
+ * chapitre ; avec `concurrency` > 1, au plus autant à la fois, lancées dans l'ordre), fusionne et dédoublonne.
+ *
+ * Échec d'une tranche, selon le `code` de l'erreur :
+ * - passager (trop de demandes à la fois, réseau, service en panne) : nouvel essai après une attente ;
+ * - propre à la tranche (toujours en échec, ou réponse illisible) : les autres tranches sont traduites quand même ;
+ * - autre (quota, clé refusée, erreur inconnue) : bloquant, plus aucune tranche n'est lancée et celles en cours finissent.
+ * Les bulles des tranches traduites sont renvoyées dans tous les cas, avec la première erreur.
  */
+const RATE_LIMIT_WAITS_MS = [5_000, 15_000, 40_000];
+const GLITCH_WAITS_MS = [1_000];
+/** Attentes successives avant un nouvel essai, par code d'erreur ; un code absent n'est pas réessayé. */
+const RETRY_WAITS_MS: Readonly<Record<string, readonly number[]>> = {
+  RATE_LIMITED: RATE_LIMIT_WAITS_MS,
+  ANTHROPIC_RATE_LIMITED: RATE_LIMIT_WAITS_MS,
+  NETWORK: GLITCH_WAITS_MS,
+  PIPELINE_FAILED: GLITCH_WAITS_MS,
+  PIPELINE_TIMEOUT: GLITCH_WAITS_MS,
+};
+/** Échecs qui ne disent rien des autres tranches. */
+const TILE_ONLY_ERRORS: ReadonlySet<string> = new Set(['PIPELINE_FAILED', 'PIPELINE_TIMEOUT', 'PIPELINE_BAD_OUTPUT']);
+
+const errorCode = (e: unknown): string => {
+  const code = typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined;
+  return typeof code === 'string' ? code : '';
+};
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function withRetries<T>(call: () => Promise<T>, giveUp: () => boolean, wait: (ms: number) => Promise<void>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (e) {
+      const ms = RETRY_WAITS_MS[errorCode(e)]?.[attempt];
+      if (ms === undefined || giveUp()) throw e;
+      await wait(ms);
+    }
+  }
+}
+
 export async function translateStrip(strip: PreparedStrip, deps: TranslateStripDeps): Promise<StripTranslation> {
   const chapterId = deps.chapterId ?? `strip-${globalThis.crypto.randomUUID()}`;
   const results: TileBubbles[] = [];
@@ -412,17 +450,23 @@ export async function translateStrip(strip: PreparedStrip, deps: TranslateStripD
   const concurrency = Math.max(1, Math.min(tileCount, Math.floor(deps.concurrency ?? 1)));
   let tilesCached = 0;
   let error: unknown;
+  let blocked = false;
   let next = 0;
   const worker = async (): Promise<void> => {
-    while (error === undefined && next < tileCount) {
+    while (!blocked && next < tileCount) {
       const prepared = strip.tiles[next++]!;
       try {
-        const out = await deps.translateTile({ prepared, tileIndex: prepared.tile.index, tileCount, chapterId });
+        const out = await withRetries(
+          () => deps.translateTile({ prepared, tileIndex: prepared.tile.index, tileCount, chapterId }),
+          () => blocked,
+          deps.wait ?? sleep,
+        );
         if (out.cached) tilesCached++;
         results.push({ tile: prepared.tile, bubbles: out.bubbles });
       } catch (e) {
+        if (!TILE_ONLY_ERRORS.has(errorCode(e))) blocked = true;
         error ??= e;
-        return;
+        continue;
       }
       const merged = mergeTileBubbles(strip.originalSize.height, results, deps.direction ? { direction: deps.direction } : {});
       deps.onProgress?.({ done: results.length, total: tileCount, bubbles: merged });

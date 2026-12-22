@@ -84,19 +84,19 @@ export class AnthropicTranslator implements Translator {
 
     context.signal?.throwIfAborted();
     const raw = await requestJson(
-      (strict) =>
+      ({ strict, maxTokens }) =>
         this.options.client.messages.create(
           {
             model: this.model,
-            // Mode lean : ~300 tokens de marge + ~220 par bulle (JSON + traduction, texte français plus long que le coréen ou le japonais), borné à 8192 : une sortie tronquée perdait des bulles.
-            max_tokens: this.options.lean ? Math.min(8192, 300 + 220 * items.length) : 4096,
-            system: systemFor(TRANSLATOR_SYSTEM_PROMPT, this.options.lean),
-            ...(this.options.lean ? { output_config: { effort: this.options.lean.effort } } : {}),
+            max_tokens: maxTokens,
+            system: systemFor(TRANSLATOR_SYSTEM_PROMPT),
+            ...(this.options.effort ? { output_config: { effort: this.options.effort } } : {}),
             messages: [{ role: 'user', content: strict ? `${STRICT_JSON_REMINDER}\n${JSON.stringify(payload)}` : JSON.stringify(payload) }],
           },
           requestOptions(context.signal),
         ),
       (response) => reportCost(this.options.onCost, response, this.model, this.pricing),
+      'translations',
     );
 
     const parsed = translationOutputSchema.safeParse(raw);

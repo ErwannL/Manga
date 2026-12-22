@@ -21,6 +21,8 @@
     // Image de remplacement : 1×1 transparent, étiré sur la place réservée (comme les sites qui chargent au défilement).
     const PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     const EAGER = 4;
+    const SLICE_DELAY_MS = Number(new URLSearchParams(location.search).get('delai') ?? 0);
+    let arrival = 0;
     const source = new Image();
     source.src = 'format-webtoon-ko.png';
     source.decode().then(async () => {
@@ -37,8 +39,10 @@
       const lazy = new IntersectionObserver((entries) => {
         for (const e of entries) {
           if (!e.isIntersecting) continue;
-          e.target.src = e.target.dataset.url;
           lazy.unobserve(e.target);
+          // Les tranches arrivent l'une après l'autre, comme sur une connexion lente (`?delai=`, 0 par défaut).
+          arrival = Math.max(arrival, performance.now()) + SLICE_DELAY_MS;
+          setTimeout(() => { e.target.src = e.target.dataset.url; }, arrival - performance.now());
         }
       }, { rootMargin: '200px 0px' });
       urls.forEach((url, i) => {

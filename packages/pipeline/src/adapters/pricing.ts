@@ -4,6 +4,8 @@ import type { Pricing } from './anthropic-common.js';
 export interface UsdPrice {
   inputUsdPerMTok: number;
   outputUsdPerMTok: number;
+  /** Lecture du cache de prompt ; absent : 10 % du prix d'entrée. */
+  cacheReadUsdPerMTok?: number;
 }
 
 /**
@@ -12,9 +14,9 @@ export interface UsdPrice {
  */
 export const PRICING_SOURCE_DATE = '2026-12-09';
 export const MODEL_PRICES_USD: Readonly<Record<string, UsdPrice>> = {
-  'claude-sonnet-5-5': { inputUsdPerMTok: 2, outputUsdPerMTok: 10 },
-  'claude-haiku-5-5': { inputUsdPerMTok: 0.1, outputUsdPerMTok: 0.5 },
-  'claude-opus-5-5': { inputUsdPerMTok: 4, outputUsdPerMTok: 20 },
+  'claude-sonnet-5-5': { inputUsdPerMTok: 2, outputUsdPerMTok: 10, cacheReadUsdPerMTok: 0.1 },
+  'claude-haiku-5-5': { inputUsdPerMTok: 0.1, outputUsdPerMTok: 0.5, cacheReadUsdPerMTok: 0.01 },
+  'claude-opus-5-5': { inputUsdPerMTok: 4, outputUsdPerMTok: 20, cacheReadUsdPerMTok: 0.2 },
 };
 
 /** Taux USD -> EUR par défaut (indicatif, à ajuster via `USD_EUR_RATE`). */
@@ -50,6 +52,7 @@ export function toMicroEurPricing(price: UsdPrice, rate: number): Pricing {
   return {
     inputMicroEurPerMTok: Math.round(price.inputUsdPerMTok * rate * 1_000_000),
     outputMicroEurPerMTok: Math.round(price.outputUsdPerMTok * rate * 1_000_000),
+    ...(price.cacheReadUsdPerMTok === undefined ? {} : { cacheReadMicroEurPerMTok: Math.round(price.cacheReadUsdPerMTok * rate * 1_000_000) }),
   };
 }
 

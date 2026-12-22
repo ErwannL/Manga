@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AnthropicVisionAdapter, legacyStyle, normalizeVisionRaw } from '../src/adapters/anthropic-vision.js';
+import { resizedSize, visionLimits } from '../src/adapters/vision-size.js';
 import { createPipeline } from '../src/factory.js';
 import { translateComplete } from '../src/pipeline.js';
 import type { TranslateRequest, Translation, Translator } from '../src/types.js';
@@ -41,6 +42,42 @@ describe('détection : forme compacte avec nature, contour, voix, couleurs et bo
     expect(bubbles[2]?.style).toBe('sfx');
     const ocr = await adapter.recognize(page, bubbles);
     expect(ocr.map((o) => o.text)).toEqual(['지옥', '눈', '하아…']);
+  });
+
+  it('coordonnées en pixels : coins ramenés à la page, valeurs sous-entendues rétablies', async () => {
+    const text = JSON.stringify({
+      regions: [
+        { id: 'r1', kind: 'bubble', shape: 'oval', box: [100, 200, 500, 600], text_box: [150, 300, 450, 500], text: 'HUH?!', lang: 'en' },
+        { id: 'r2', kind: 'SFX', text_box: [600, 1900, 1010, 2100], text: 'バキッ', lang: 'ja', conf: 0.5 },
+        { id: 'r3', kind: 'free_text', text_box: [700, 50, 600, 90], text: 'coins inversés', lang: 'en' },
+      ],
+    });
+    const client = mockClient([{ text }]);
+    const bubbles = await new AnthropicVisionAdapter({ client }).detect(makePage(0, { width: 1000, height: 2000 }));
+    expect(bubbles).toHaveLength(2);
+    expect(bubbles[0]).toMatchObject({ bbox: { x: 100, y: 200, width: 400, height: 400 }, textBox: { x: 150, y: 300, width: 300, height: 200 }, voice: 'normal', orientation: 'horizontal', confidence: 0.95 });
+    // Sans "box" : celle du texte ; débordement ramené au bord de l'image.
+    expect(bubbles[1]).toMatchObject({ kind: 'sfx', shape: 'none', bbox: { x: 600, y: 1900, width: 400, height: 100 }, confidence: 0.5 });
+    expect(JSON.stringify(client.calls[0]?.messages)).toContain('Image de 1000 × 2000 pixels.');
+  });
+
+  it("image réduite par le modèle : la taille annoncée et l'échelle sont celles de l'image qu'il voit", async () => {
+    const page = makePage(0, { width: 2000, height: 4000 });
+    const seen = resizedSize(page, visionLimits('claude-sonnet-5-5'));
+    expect(seen.height).toBeLessThanOrEqual(2576);
+    const text = JSON.stringify({ regions: [{ id: 'r1', kind: 'sfx', text_box: [0, 0, seen.width / 2, seen.height / 2], text: 'x', lang: 'ja' }] });
+    const client = mockClient([{ text }]);
+    const [bubble] = await new AnthropicVisionAdapter({ client }).detect(page);
+    expect(bubble?.bbox).toEqual({ x: 0, y: 0, width: 1000, height: 2000 });
+    expect(JSON.stringify(client.calls[0]?.messages)).toContain(`Image de ${seen.width} × ${seen.height} pixels.`);
+  });
+
+  it('taille vue par le modèle : exemple de la documentation, paliers par version', () => {
+    const standard = visionLimits('claude-haiku-4-5');
+    expect(resizedSize({ width: 1075, height: 1520 }, standard)).toEqual({ width: 924, height: 1307 });
+    expect(resizedSize({ width: 800, height: 1568 }, visionLimits('claude-sonnet-5-5'))).toEqual({ width: 800, height: 1568 });
+    expect(standard.maxEdge).toBe(1568);
+    expect(visionLimits('claude-haiku-5-5').maxEdge).toBe(2576);
   });
 
   it('une page sans texte donne zéro région', async () => {

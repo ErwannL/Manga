@@ -12,7 +12,8 @@ function sfxPage(w: number, h: number, ink: PxRect): MemorySurface {
   const s = new MemorySurface(w, h, { r: 120, g: 20, b: 30 });
   const t = 4;
   const count = 5;
-  const gw = (ink.width - 2 * t - 4 * 12) / count;
+  // Largeur entière : à une abscisse fractionnaire, la surface d'essai décalerait les canaux de couleur (liserés bleus, verts, rouges).
+  const gw = Math.floor((ink.width - 2 * t - 4 * 12) / count);
   for (let c = 0; c < count; c++) {
     const r: PxRect = { x: ink.x + t + c * (gw + 12), y: ink.y + t, width: gw, height: ink.height - 2 * t };
     s.fillRect({ x: r.x - t, y: r.y - t, width: r.width + 2 * t, height: r.height + 2 * t }, BLACK);

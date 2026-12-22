@@ -107,7 +107,13 @@ describe('auth', () => {
 describe('config : routage des modèles IA (carte 266)', () => {
   const base = { NODE_ENV: 'test', SESSION_SECRET: 'x'.repeat(40) };
   it('défauts Sonnet / Haiku (effort low) et surcharges', () => {
-    expect(loadConfig(base).models).toEqual({ recommended: 'claude-sonnet-5-5', beta: 'claude-haiku-5-5', effortBeta: 'low' });
+    expect(loadConfig(base).models).toEqual({
+      recommended: 'claude-sonnet-5-5',
+      beta: 'claude-haiku-5-5',
+      effortBeta: 'low',
+      effortReading: 'low',
+      effortTranslation: 'medium',
+    });
     expect(loadConfig({ ...base, ANTHROPIC_MODEL_BETA: 'claude-opus-5-5', ANTHROPIC_EFFORT_BETA: 'medium' }).models).toMatchObject({
       beta: 'claude-opus-5-5',
       effortBeta: 'medium',

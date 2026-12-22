@@ -2,10 +2,11 @@
 // contours, effacement par reconstruction harmonique (prolonge un aplat ou un dégradé), inclinaison du texte d'origine et choix de
 // l'emplacement d'une légende là où le dessin est le plus calme.
 import { sampleMedianColor } from './background.js';
-import { colorDistance, clampRect, growRect, intersectRect } from './mask.js';
+import { colorDistance, clampRect, growRect, intersectRect, unionRect } from './mask.js';
 import { dilate3, dilateDisk, distanceToZero, floodComponent, inpaintHarmonic, toFloatRgb } from './pixelops.js';
 import { inpaintTextured } from './texture.js';
 import { inpaintPatches } from './patchmatch.js';
+import { dominantColors, findOutlinedText, findSolidText, measureGlow } from './drawn-text.js';
 import type { PaintPatch } from './interior.js';
 import type { Pixels, PxRect, Rgb, Surface } from './types.js';
 
@@ -23,6 +24,8 @@ const FLAT_MIN_DEPTH = 16;
 const FLAT_RIM_KEEP = 5;
 /** Écart (RGB) à la couleur du contour en deçà duquel un pixel collé au cœur d'un glyphe fait partie de son liseré. */
 const RIM_COLOR_TOL = 90;
+/** Pixels de glyphe lus, au plus, pour estimer l'inclinaison d'un texte. */
+const TILT_SAMPLES = 8000;
 /** Écart au fond (plus grand écart par canal) au-delà duquel un pixel collé aux glyphes est du halo (artefacts JPEG, anti-crénelage). */
 const HALO_MIN = 3;
 
@@ -45,12 +48,16 @@ export interface OnArtAnalysis {
   ink: PxRect;
   /** Épaisseur moyenne (px) du contour des glyphes (0 sans contour). */
   outlineWidth: number;
+  /** Halo lumineux ou ombre autour des lettres : couleur au ras du texte et rayon (px). */
+  glow?: { color: Rgb; radius: number };
+  /** Lettres reconnues à leur construction (cœur cerné d'un liseré, ou composantes nettes contenues dans la boîte), pas à la seule couleur. */
+  drawn?: boolean;
 }
 
 const rgbAt = (px: Pixels, i: number): Rgb => ({ r: px.data[i * 4] ?? 0, g: px.data[i * 4 + 1] ?? 0, b: px.data[i * 4 + 2] ?? 0 });
 
-/** Carte des contours (laplacien 4 voisins) : 1 = contour. Les bords de la fenêtre ne sont pas évalués. */
-export function edgeMap(px: Pixels): Uint8Array {
+/** Carte des contours (laplacien 4 voisins au-delà de `threshold`) : 1 = contour. Les bords de la fenêtre ne sont pas évalués. */
+export function edgeMap(px: Pixels, threshold = EDGE_THRESHOLD): Uint8Array {
   const { width: w, height: h } = px;
   const out = new Uint8Array(w * h);
   for (let y = 1; y < h - 1; y++)
@@ -62,7 +69,7 @@ export function edgeMap(px: Pixels): Uint8Array {
         const lap = Math.abs(4 * v - (px.data[(i - 1) * 4 + c] ?? 0) - (px.data[(i + 1) * 4 + c] ?? 0) - (px.data[(i - w) * 4 + c] ?? 0) - (px.data[(i + w) * 4 + c] ?? 0));
         if (lap > m) m = lap;
       }
-      if (m > EDGE_THRESHOLD) out[i] = 1;
+      if (m > threshold) out[i] = 1;
     }
   return out;
 }
@@ -133,25 +140,34 @@ const lum = (c: Rgb): number => 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
  * composantes donne une droite de base (régression des centres) ; l'angle est la médiane des lignes, sinon celui du profil. Plage 2..20°.
  */
 export function estimateTilt(mask: Uint8Array, w: number, h: number): number {
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (let i = 0; i < mask.length; i++)
+  let total = 0;
+  for (let i = 0; i < mask.length; i++) total += mask[i] ? 1 : 0;
+  if (total < 12) return 0;
+  // Grand texte : le profil se lit aussi bien sur un pixel de glyphe sur `every`.
+  const every = Math.max(1, Math.floor(total / TILT_SAMPLES));
+  const m = Math.ceil(total / every);
+  const xs = new Float64Array(m);
+  const ys = new Float64Array(m);
+  for (let i = 0, k = 0; i < mask.length; i++)
     if (mask[i]) {
-      xs.push(i % w);
-      ys.push(Math.floor(i / w));
+      if (k % every === 0) {
+        xs[k / every] = i % w;
+        ys[k / every] = Math.floor(i / w);
+      }
+      k++;
     }
-  if (xs.length < 12) return 0;
   const deg = Math.PI / 180;
+  const hist = new Uint32Array(2 * (w + h) + 4);
   const score = (a: number): number => {
     const c = Math.cos(a);
     const sn = Math.sin(a);
-    const hist = new Map<number, number>();
-    for (let k = 0; k < xs.length; k++) {
-      const v = Math.round(ys[k]! * c - xs[k]! * sn);
-      hist.set(v, (hist.get(v) ?? 0) + 1);
+    hist.fill(0);
+    for (let k = 0; k < m; k++) {
+      const v = Math.round(ys[k]! * c - xs[k]! * sn) + w + h;
+      hist[v] = hist[v]! + 1;
     }
     let sum = 0;
-    for (const n of hist.values()) sum += n * n;
+    for (const n of hist) sum += n * n;
     return sum;
   };
   let best = 0;
@@ -219,7 +235,9 @@ export function estimateTilt(mask: Uint8Array, w: number, h: number): number {
     if (sxx < 1e-6) continue;
     slopes.push(Math.atan(sxy / sxx));
   }
-  let angle = profile;
+  // Sans vraie ligne (2 ou 3 grosses lettres empilées), le profil ne lit que l'inclinaison des traits des lettres : pas un texte penché.
+  const flatEnough = Math.max(...ys) - Math.min(...ys) < Math.max(...xs) - Math.min(...xs);
+  let angle = slopes.length > 0 || flatEnough ? profile : 0;
   if (slopes.length > 0) {
     slopes.sort((a, b) => a - b);
     const med = slopes[Math.floor(slopes.length / 2)]!;
@@ -229,8 +247,143 @@ export function estimateTilt(mask: Uint8Array, w: number, h: number): number {
   return angle;
 }
 
-/** Analyse un texte sur le dessin : `ext` est sa boîte (modèle ou pixels). Undefined si aucun glyphe n'est trouvé. */
-export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | undefined {
+/** Dessin autour des glyphes effacés : densité de contours (fond uni ou dégradé doux si faible) et part de détail structuré. */
+function surroundings(px: Pixels, erase: Uint8Array): { edgeDensity: number; detail: number } {
+  const { width: w, height: h } = px;
+  const n = w * h;
+  const edges = edgeMap(px);
+  const structure = structureMap(px, STRUCTURE_THRESHOLD);
+  const wide = dilate3(erase, w, h, 2);
+  let known = 0;
+  let edgeCount = 0;
+  let structKnown = 0;
+  let structCount = 0;
+  for (let i = 0; i < n; i++) {
+    if (wide[i]) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (x < 1 || y < 1 || x > w - 2 || y > h - 2) continue;
+    known++;
+    if (edges[i]) edgeCount++;
+    if (x < 2 || y < 2 || x > w - 3 || y > h - 3) continue;
+    structKnown++;
+    if (structure[i]) structCount++;
+  }
+  return { edgeDensity: known === 0 ? 1 : edgeCount / known, detail: structKnown === 0 ? 1 : structCount / structKnown };
+}
+
+/** Rayon maximal (px) d'un halo autour des lettres, selon la largeur de la page. */
+const glowReach = (surface: Surface): number => Math.min(40, Math.max(10, Math.round(surface.width * 0.035)));
+
+/** Dessin tramé (points noirs et blancs d'un manga imprimé) : part de pixels dont le laplacien dépasse ce seuil, bien au-dessus du grain. */
+const SCREENTONE_DENSITY = 0.25;
+const SCREENTONE_STEP = 60;
+
+/**
+ * Copie « détramée » d'un dessin en points noirs et blancs (moyenne 3x3, deux fois) : la trame redevient un gris, les lettres et leur liseré,
+ * bien plus larges qu'un point, gardent leur couleur. Rend l'image telle quelle si elle n'est pas tramée.
+ */
+function descreen(px: Pixels): Pixels {
+  const { width: w, height: h } = px;
+  const edges = edgeMap(px, SCREENTONE_STEP);
+  let count = 0;
+  for (const v of edges) count += v;
+  if (count < SCREENTONE_DENSITY * w * h) return px;
+  let cur = px.data;
+  for (let pass = 0; pass < 2; pass++) {
+    const out = new Uint8ClampedArray(cur.length);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          let sum = 0;
+          let n = 0;
+          for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++)
+            for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
+              sum += cur[(yy * w + xx) * 4 + c]!;
+              n++;
+            }
+          out[o + c] = sum / n;
+        }
+        out[o + 3] = 255;
+      }
+    cur = out;
+  }
+  return { width: w, height: h, data: cur };
+}
+
+/**
+ * Lettres reconnues à leur construction (voir `drawn-text.ts`) : seules elles sont effacées, même quand le dessin voisin a leur couleur et
+ * même si la boîte du modèle est décalée ou trop large. Undefined si rien n'y ressemble : l'analyse par écart au fond prend le relais.
+ */
+function analyzeDrawn(surface: Surface, ext: PxRect, exclude: readonly PxRect[]): OnArtAnalysis | undefined {
+  const { width: SW, height: SH } = surface;
+  const pad = Math.round(0.25 * Math.max(ext.width, ext.height)) + 8;
+  const win = clampRect(growRect(ext, pad, pad), SW, SH);
+  const box = win && intersectRect(ext, win);
+  if (!win || !box) return undefined;
+  const raw = surface.getPixels(win);
+  const wide = descreen(raw);
+  const local = { x: box.x - win.x, y: box.y - win.y, width: box.width, height: box.height };
+  const sides = { left: win.x === 0, top: win.y === 0, right: win.x + win.width >= SW, bottom: win.y + win.height >= SH };
+  const others = exclude.map((r) => ({ x: r.x - win.x, y: r.y - win.y, width: r.width, height: r.height }));
+  const outlined = findOutlinedText(wide, local, sides, others, wide === raw ? undefined : dominantColors(raw, local, 2));
+  const solid = outlined ? undefined : findSolidText(wide, local, sides, others);
+  const glyphs = outlined?.glyph ?? solid?.glyph;
+  const outlineColor = outlined?.outlineColor ?? solid?.outlineColor;
+  if (!glyphs) return undefined;
+  const glow = measureGlow(wide, glyphs, glowReach(surface));
+  let x0 = win.width, y0 = win.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < win.height; y++)
+    for (let x = 0; x < win.width; x++)
+      if (glyphs[y * win.width + x]) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  const ink = { x: win.x + x0, y: win.y + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+  // Fenêtre resserrée sur les lettres trouvées : tout ce qui suit ne travaille que sur leur voisinage.
+  const region = clampRect(growRect(ink, Math.round(ink.width * 0.12) + 12 + glow.radius, Math.round(Math.min(ink.height * 0.25, 60)) + 12 + glow.radius), SW, SH);
+  if (!region) return undefined;
+  const px = surface.getPixels(region);
+  const { width: w, height: h } = px;
+  const glyph = new Uint8Array(w * h);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (glyphs[y * win.width + x]) glyph[(y + win.y - region.y) * w + x + win.x - region.x] = 1;
+  const erase = dilateDisk(glyph, w, h, Math.max(DRAWN_MARGIN, glow.radius));
+  // Une trame est un gris, pas du détail : elle se prolonge comme un aplat.
+  const { edgeDensity, detail } = surroundings(descreen(px), erase);
+  return {
+    rect: region,
+    pixels: px,
+    glyph,
+    erase,
+    fillColor: outlined?.fillColor ?? solid!.color,
+    ...(outlineColor ? { outlineColor } : {}),
+    angle: estimateTilt(glyph, w, h),
+    smooth: edgeDensity < SMOOTH_EDGE_DENSITY,
+    edgeDensity,
+    detail,
+    ink,
+    outlineWidth: outlined?.outlineWidth ?? solid?.outlineWidth ?? 0,
+    ...(glow.radius > 0 && glow.color ? { glow: { color: glow.color, radius: glow.radius } } : {}),
+    drawn: true,
+  };
+}
+
+/** Marge (px) effacée autour des lettres reconnues : anti-crénelage et artefacts de compression. */
+const DRAWN_MARGIN = 3.5;
+
+/**
+ * Analyse un texte sur le dessin : `ext` est sa boîte (modèle ou pixels), `exclude` celles des autres textes de la page. Undefined si aucun
+ * glyphe n'est trouvé.
+ */
+export function analyzeOnArt(surface: Surface, ext: PxRect, exclude: readonly PxRect[] = []): OnArtAnalysis | undefined {
+  return analyzeDrawn(surface, ext, exclude) ?? analyzeByContrast(surface, ext);
+}
+
+/** Repli : glyphes = pixels écartés du fond estimé, de la couleur d'une des deux encres dominantes. */
+function analyzeByContrast(surface: Surface, ext: PxRect): OnArtAnalysis | undefined {
   const { width: SW, height: SH } = surface;
   const padX = Math.round(ext.width * 0.12) + 6;
   const padY = Math.round(ext.height * 0.25) + 6;
@@ -373,6 +526,7 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
     const comp = floodComponent(joined, w, h, i, seen);
     let touches = false;
     let fills = 0;
+    let inside = 0;
     // Trait de cadre ou de case qui traverse la région d'un bord à l'autre : pas du texte.
     let cx0 = w, cy0 = h, cx1 = -1, cy1 = -1;
     for (const p of comp.pixels) {
@@ -387,11 +541,15 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
     const spanH = cx1 - cx0 + 1 >= 0.85 * w && cy1 - cy0 + 1 <= Math.max(8, 0.06 * h);
     if (spanV || spanH) continue;
     for (const p of comp.pixels) {
-      if (inWide[p] && cand0[p]) touches = true;
+      if (inWide[p]) {
+        inside++;
+        if (cand0[p]) touches = true;
+      }
       if (cand0[p] && colorDistance(rgbAt(px, p), fillGuess) <= 56) fills++;
     }
     // Un glyphe à contour contient aussi du remplissage clair : un trait sombre isolé (tête d'un personnage, bord de case) n'en est pas un.
-    if (!touches || comp.pixels.length > 2.4 * ext.width * ext.height || (colors.b !== undefined && fills < 4)) continue;
+    // Une composante dont la plus grande part sort de la boîte (élargie) est un morceau du dessin de la couleur de l'encre, pas une lettre.
+    if (!touches || inside < 0.5 * comp.pixels.length || comp.pixels.length > 2.4 * ext.width * ext.height || (colors.b !== undefined && fills < 4)) continue;
     for (const p of comp.pixels) if (cand0[p]) cand[p] = 1;
   }
   let count = 0;
@@ -541,32 +699,7 @@ export function analyzeOnArt(surface: Surface, ext: PxRect): OnArtAnalysis | und
   const halo = dilate3(cand, w, h, 7, faint);
   const erase = new Uint8Array(n);
   for (let i = 0; i < n; i++) erase[i] = core[i] || halo[i] ? 1 : 0;
-  // Densité de contours du dessin autour (hors glyphes dilatés) : fond uni ou dégradé doux si faible.
-  const edges = edgeMap(px);
-  const wide = dilate3(erase, w, h, 2);
-  let known = 0;
-  let edgeCount = 0;
-  for (let i = 0; i < n; i++) {
-    if (wide[i]) continue;
-    const x = i % w;
-    const y = (i - x) / w;
-    if (x < 1 || y < 1 || x > w - 2 || y > h - 2) continue;
-    known++;
-    if (edges[i]) edgeCount++;
-  }
-  const edgeDensity = known === 0 ? 1 : edgeCount / known;
-  const structure = structureMap(px, STRUCTURE_THRESHOLD);
-  let structCount = 0;
-  let structKnown = 0;
-  for (let i = 0; i < n; i++) {
-    if (wide[i]) continue;
-    const x = i % w;
-    const y = (i - x) / w;
-    if (x < 2 || y < 2 || x > w - 3 || y > h - 3) continue;
-    structKnown++;
-    if (structure[i]) structCount++;
-  }
-  const detail = structKnown === 0 ? 1 : structCount / structKnown;
+  const { edgeDensity, detail } = surroundings(px, erase);
   const ink = { x: region.x + x0, y: region.y + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
   return {
     rect: region,
@@ -611,6 +744,59 @@ export function onArtPatch(an: OnArtAnalysis): PaintPatch {
     out[i * 4 + 3] = Math.round(a * 255);
   }
   return { rect: an.rect, rgba: out };
+}
+
+/** Côté (px) des tuiles et largeur (px) des bandes comparées de part et d'autre du bord d'une pièce peinte. */
+const TONE_TILE = 20;
+const TONE_BAND = 6;
+
+/**
+ * Rupture de ton au bord d'une pièce peinte : par tuile le long du bord, écart entre la couleur moyenne juste dedans (peinte) et juste
+ * dehors (dessin d'origine), moins l'écart naturel du dessin entre deux bandes voisines (rayures, plis) ; on rend le 80e centile. Le grain
+ * et la trame se compensent dans les moyennes : seul un morceau du mauvais endroit (visage clair recopié sur une nuit) ressort.
+ */
+export function toneSeam(an: OnArtAnalysis, patch: PaintPatch): number {
+  const { width: w, height: h, data } = an.pixels;
+  const { rect, rgba } = patch;
+  const ox = an.rect.x - rect.x;
+  const oy = an.rect.y - rect.y;
+  const painted = new Uint8Array(w * h);
+  const outside = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const a = rgba[((y + oy) * rect.width + x + ox) * 4 + 3] ?? 0;
+      painted[y * w + x] = a >= 128 ? 1 : 0;
+      outside[y * w + x] = a === 0 ? 1 : 0;
+    }
+  const nearOut = dilate3(outside, w, h, TONE_BAND);
+  const nearIn = dilate3(painted, w, h, TONE_BAND);
+  const farIn = dilate3(painted, w, h, 2 * TONE_BAND);
+  const tw = Math.ceil(w / TONE_TILE);
+  const th = Math.ceil(h / TONE_TILE);
+  // Par tuile : somme des trois canaux et effectif de la bande peinte, de la bande voisine, puis de la bande d'après (dessin intact).
+  const sum = new Float64Array(tw * th * 12);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const band = painted[i] ? (nearOut[i] ? 0 : -1) : !outside[i] ? -1 : nearIn[i] ? 1 : farIn[i] ? 2 : -1;
+      if (band < 0) continue;
+      const t = (Math.floor(y / TONE_TILE) * tw + Math.floor(x / TONE_TILE)) * 12 + band * 4;
+      const o = ((y + oy) * rect.width + x + ox) * 4;
+      for (let c = 0; c < 3; c++) sum[t + c] = sum[t + c]! + (band === 0 ? rgba[o + c]! : data[i * 4 + c]!);
+      sum[t + 3] = sum[t + 3]! + 1;
+    }
+  const gap = (a: number, b: number): number | undefined =>
+    sum[a + 3]! < 30 || sum[b + 3]! < 30 ? undefined : Math.max(...[0, 1, 2].map((c) => Math.abs(sum[a + c]! / sum[a + 3]! - sum[b + c]! / sum[b + 3]!)));
+  const seams: number[] = [];
+  const natural: number[] = [];
+  for (let t = 0; t < sum.length; t += 12) {
+    const seam = gap(t, t + 4);
+    const own = gap(t + 4, t + 8);
+    if (seam !== undefined) seams.push(seam);
+    if (own !== undefined) natural.push(own);
+  }
+  const p80 = (v: number[]): number => v.sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(0.8 * v.length))] ?? 0;
+  return Math.max(0, p80(seams) - p80(natural));
 }
 
 /** Mesure de la qualité d'un nettoyage sur le dessin (pièce de peinture comparée à son voisinage non peint). */
@@ -676,9 +862,10 @@ export function inpaintResidual(an: OnArtAnalysis, patch: PaintPatch): InpaintRe
 
 /**
  * Emplacement d'une légende `width` x `height` autour de `ext` : le rectangle de plus faible densité de contours (le dessin y est
- * calme : ni visage ni trait fin), pas trop loin du texte, sans recouvrir `ext`. Undefined si rien ne tient dans la surface.
+ * calme : ni visage ni trait fin), pas trop loin du texte, sans recouvrir `ext` ni, si possible, les autres textes (`avoid`). Undefined
+ * si rien ne tient dans la surface.
  */
-export function pickCaptionRect(surface: Surface, ext: PxRect, width: number, height: number): { rect: PxRect; density: number } | undefined {
+export function pickCaptionRect(surface: Surface, ext: PxRect, width: number, height: number, avoid: readonly PxRect[] = []): { rect: PxRect; density: number } | undefined {
   const { width: SW, height: SH } = surface;
   if (width > SW || height > SH) return undefined;
   const win = clampRect(growRect(ext, width + 8, height + 8), SW, SH);
@@ -710,8 +897,9 @@ export function pickCaptionRect(surface: Surface, ext: PxRect, width: number, he
       if (x < ex + ext.width + 2 && x + width > ex - 2 && y < ey + ext.height + 2 && y + height > ey - 2) continue;
       const density = sum(x, y, width, height) / (width * height);
       const dist = Math.hypot(x + width / 2 - cx, y + height / 2 - cy);
-      const cost = density + 0.06 * (dist / diag);
-      if (!best || cost < best.cost) best = { rect: { x: win.x + x, y: win.y + y, width, height }, density, cost };
+      const rect = { x: win.x + x, y: win.y + y, width, height };
+      const cost = density + 0.06 * (dist / diag) + (avoid.some((r) => intersectRect(r, rect)) ? 1 : 0);
+      if (!best || cost < best.cost) best = { rect, density, cost };
     }
   }
   return best ? { rect: best.rect, density: best.density } : undefined;
@@ -803,14 +991,78 @@ export function unrotatedSize(ink: PxRect, angle: number): { width: number; heig
   return { width, height };
 }
 
+/** Distance maximale (px) autour du texte où l'on va chercher des morceaux de dessin à recopier. */
+const SOURCE_REACH = 110;
+
+/** Écart en deçà duquel un pixel de la boîte d'un autre texte est l'aplat sur lequel ce texte est posé. */
+const GROUND_TOL = 8;
+
+/** Pourtour (px) lu autour des lettres pour juger le fond uni ou en dégradé, écart toléré à ce dégradé et part minimale des pixels. */
+const EVEN_RING = 6;
+const EVEN_TOL = 16;
+const EVEN_SHARE = 0.96;
+
+/** Vrai si le fond juste autour des lettres est un seul aplat ou un seul dégradé (grain compris) : la diffusion le prolonge sans défaut. */
+function evenGround(an: OnArtAnalysis): boolean {
+  const { width: w, height: h, data } = an.pixels;
+  const near = dilate3(an.erase, w, h, 1);
+  const ring = dilate3(an.erase, w, h, 1 + EVEN_RING);
+  // Plan r(x, y) = a + b·x + c·y ajusté par moindres carrés (coordonnées centrées), canal par canal.
+  let n = 0, sx = 0, sy = 0;
+  for (let i = 0; i < ring.length; i++)
+    if (ring[i] && !near[i]) {
+      n++;
+      sx += i % w;
+      sy += Math.floor(i / w);
+    }
+  if (n < 12) return false;
+  const mx = sx / n, my = sy / n;
+  let xx = 0, xy = 0, yy = 0;
+  const v = new Float64Array(9);
+  for (let i = 0; i < ring.length; i++)
+    if (ring[i] && !near[i]) {
+      const x = (i % w) - mx, y = Math.floor(i / w) - my;
+      xx += x * x;
+      xy += x * y;
+      yy += y * y;
+      for (let c = 0; c < 3; c++) {
+        const p = data[i * 4 + c]!;
+        v[c * 3] = v[c * 3]! + p;
+        v[c * 3 + 1] = v[c * 3 + 1]! + p * x;
+        v[c * 3 + 2] = v[c * 3 + 2]! + p * y;
+      }
+    }
+  const det = xx * yy - xy * xy || 1;
+  const plane = [0, 1, 2].map((c) => ({ a: v[c * 3]! / n, b: (v[c * 3 + 1]! * yy - v[c * 3 + 2]! * xy) / det, c: (v[c * 3 + 2]! * xx - v[c * 3 + 1]! * xy) / det }));
+  let close = 0;
+  for (let i = 0; i < ring.length; i++)
+    if (ring[i] && !near[i]) {
+      const x = (i % w) - mx, y = Math.floor(i / w) - my;
+      if (plane.every((q, c) => Math.abs(data[i * 4 + c]! - (q.a + q.b * x + q.c * y)) <= EVEN_TOL)) close++;
+    }
+  return close >= EVEN_SHARE * n;
+}
+
+/**
+ * Effacement d'un texte reconnu à sa construction : diffusion sur un fond uni ou en dégradé, morceaux du dessin voisin sur un vrai dessin ;
+ * entre les deux (aplat bordé de dessin), les deux sont essayés et celui qui se raccorde le mieux est gardé.
+ */
+export function drawnPatch(surface: Surface, an: OnArtAnalysis, exclude: readonly PxRect[] = []): PaintPatch {
+  if (evenGround(an)) return onArtPatch(an);
+  const copied = sfxArtPatch(surface, an, exclude);
+  if (!an.smooth) return copied;
+  const spread = onArtPatch(an);
+  return toneSeam(an, spread) < toneSeam(an, copied) ? spread : copied;
+}
+
 /**
  * Effacement d'une onomatopée dessinée sur le dessin : le masque des glyphes (cœur et contour, halo compris, élargi de 2 px) est
  * reconstruit par exemplaires (`inpaintPatches`) à partir d'une fenêtre élargie autour du texte : le dessin voisin (vêtement, visage,
  * aplat, décor) est prolongé par de vrais morceaux de lui-même. `exclude` : zones de texte des autres régions, jamais prises comme source.
  */
 export function sfxArtPatch(surface: Surface, an: OnArtAnalysis, exclude: readonly PxRect[] = []): PaintPatch {
-  const pad = Math.round(0.35 * Math.max(an.ink.width, an.ink.height)) + 16;
-  const win = clampRect(growRect(an.rect, pad, pad), surface.width, surface.height) ?? an.rect;
+  const pad = Math.round(Math.min(SOURCE_REACH, 0.35 * Math.max(an.ink.width, an.ink.height))) + 24 + (an.glow?.radius ?? 0);
+  const win = unionRect(clampRect(growRect(an.ink, pad, pad), surface.width, surface.height) ?? an.rect, an.rect);
   const px = surface.getPixels(win);
   const w = px.width;
   const h = px.height;
@@ -829,7 +1081,15 @@ export function sfxArtPatch(surface: Surface, an: OnArtAnalysis, exclude: readon
   for (const r of exclude) {
     const c = intersectRect(r, win);
     if (!c) continue;
-    for (let y = c.y - win.y; y < c.y - win.y + c.height; y++) for (let x = c.x - win.x; x < c.x - win.x + c.width; x++) source[y * w + x] = 0;
+    // Boîte d'un autre texte : ses lettres ne sont jamais recopiées, mais l'aplat sur lequel elles sont posées reste une bonne source.
+    const box = { x: c.x - win.x, y: c.y - win.y, width: c.width, height: c.height };
+    const ground = dominantColors(px, box, 1)[0];
+    for (let y = box.y; y < box.y + box.height; y++)
+      for (let x = box.x; x < box.x + box.width; x++) {
+        const i = y * w + x;
+        const d = px.data;
+        if (!ground || Math.abs(d[i * 4]! - ground.r) > GROUND_TOL || Math.abs(d[i * 4 + 1]! - ground.g) > GROUND_TOL || Math.abs(d[i * 4 + 2]! - ground.b) > GROUND_TOL) source[i] = 0;
+      }
   }
   const rgb = inpaintPatches(px.data, w, h, hole, source, an.ink.x * 7 + an.ink.y);
   // Pixels hors du trou inchangés : seule la zone reconstruite est peinte (ses bords prolongent déjà le dessin voisin).

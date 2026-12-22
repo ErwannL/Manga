@@ -19,6 +19,8 @@ export interface TranslateMessage {
   readingMode?: ReadingMode;
   /** Mode éco : le serveur ne traduit pas (`translate: false`) ; le content script traduit sur l'appareil. */
   eco?: boolean;
+  /** Contexte commun aux images d'un chapitre (image entière ; une tranche porte le sien dans `tile`). */
+  chapterId?: string;
   /** Présent quand l'image est une tranche d'une bande verticale. */
   tile?: { index: number; count: number; chapterId: string };
 }

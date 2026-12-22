@@ -1,0 +1,84 @@
+{
+  "license": "CC0-1.0",
+  "pages": [
+    {
+      "name": "a01-vortex",
+      "width": 800,
+      "height": 1500,
+      "regions": [
+        {
+          "kind": "sfx",
+          "text": "ズバッ",
+          "lang": "ja",
+          "fr": "SLASH !",
+          "box": {
+            "x": 358,
+            "y": 137,
+            "width": 349,
+            "height": 324
+          }
+        },
+        {
+          "kind": "sfx",
+          "text": "キラ…",
+          "lang": "ja",
+          "fr": "SCINTILLE…",
+          "box": {
+            "x": 121,
+            "y": 486,
+            "width": 161,
+            "height": 78
+          }
+        },
+        {
+          "kind": "text",
+          "text": "ANOTHER ONE OF THOSE SO-CALLED HEROES, HUH?!",
+          "lang": "en",
+          "fr": "ENCORE UN DE CES PRÉTENDUS HÉROS, HEIN ?!",
+          "box": {
+            "x": 418,
+            "y": 736,
+            "width": 208,
+            "height": 224
+          }
+        },
+        {
+          "kind": "text",
+          "text": "HOW TIRESOME!",
+          "lang": "en",
+          "fr": "QUELLE PLAIE !",
+          "box": {
+            "x": 341,
+            "y": 1027,
+            "width": 208,
+            "height": 111
+          }
+        },
+        {
+          "kind": "sfx",
+          "text": "あー",
+          "lang": "ja",
+          "fr": "AAH…",
+          "box": {
+            "x": 664,
+            "y": 554,
+            "width": 95,
+            "height": 177
+          }
+        },
+        {
+          "kind": "sfx",
+          "text": "パキ",
+          "lang": "ja",
+          "fr": "CRAC !",
+          "box": {
+            "x": 546,
+            "y": 1164,
+            "width": 196,
+            "height": 305
+          }
+        }
+      ]
+    }
+  ]
+}

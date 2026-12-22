@@ -119,9 +119,12 @@ Avec Postgres : `DATABASE_URL=postgres://... npm run migrate -w @manga/api` appl
 | `ANTHROPIC_API_KEY` | absent | clé serveur de repli du pipeline ; la clé de l'utilisateur (en-tête `X-Anthropic-Key`) passe avant. Absente : pipeline factice hors production, 400 `ANTHROPIC_KEY_REQUIRED` en production si l'utilisateur n'envoie pas sa clé |
 | `ANTHROPIC_MODEL_RECOMMENDED` | `claude-sonnet-5-5` | modèle (vision + traduction) pour les langues cibles recommandées (fr, en) ; doit figurer dans la table de tarifs, sinon erreur au démarrage |
 | `ANTHROPIC_MODEL_BETA` | `claude-haiku-5-5` | modèle (vision + traduction) pour les langues bêta (toutes les autres), au coût minimal ; même validation |
-| `ANTHROPIC_EFFORT_BETA` | `low` | `output_config.effort` des appels du palier bêta (`low`, `medium`, `high`, `xhigh`, `max`) |
+| `ANTHROPIC_EFFORT_READING` | `low` | langues recommandées : `output_config.effort` de la lecture de la page (`low`, `medium`, `high`, `xhigh`, `max`) ; plus il est haut, plus l'attente est longue |
+| `ANTHROPIC_EFFORT_TRANSLATION` | `medium` | langues recommandées : `output_config.effort` de la traduction |
+| `ANTHROPIC_EFFORT_BETA` | `low` | `output_config.effort` des deux étapes pour le palier bêta |
 | `MAX_IMAGE_LONG_SIDE_PX` | `4096` | côté long maximal (px) d'une image à traduire, lu dans l'en-tête PNG/JPEG/WebP ; au-delà : 413 `IMAGE_TOO_LARGE` (aucune page consommée). L'extension réduit l'image à 1568 px avant l'envoi |
 | `PIPELINE_TIMEOUT_MS` | `90000` | délai maximal d'une traduction de page (au-delà : l'appel IA en cours est annulé, 504 `PIPELINE_TIMEOUT` et page remboursée) |
+| `PAGES_RATE_LIMIT_MAX` | `240` | traductions de page par minute et par IP (un chapitre part par paquets de tranches en parallèle) |
 | `SERIES_RATE_LIMIT_MAX` | `60` | requêtes par minute et par IP sur les routes `/series` |
 | `REVIEW_RATE_LIMIT_MAX` | `60` | écritures de revue par bulle (`PUT`/`DELETE /work-pages/:id/bubbles/:index/review`) par minute et par utilisateur (session ; IP à défaut) |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | absents | paiement Stripe (mode TEST) ; absents = routes `/billing/*` en 503 `PAYMENTS_DISABLED`. Une clé `sk_live_` est refusée au démarrage sans `STRIPE_ALLOW_LIVE=true` |
@@ -258,14 +261,16 @@ Chaque étape est une interface (`BubbleDetector`, `OcrEngine`, `Translator`, `C
   de la langue cible (`packages/shared/src/languages.ts`) : `recommended` (fr, en) → `ANTHROPIC_MODEL_RECOMMENDED`
   (défaut `claude-sonnet-5-5`), `beta` → `ANTHROPIC_MODEL_BETA` (défaut `claude-haiku-5-5`), pour la vision ET la traduction ;
   `parseModelRouting(env)` (zod) rejette un modèle absent de `MODEL_PRICES_USD` (sauf surcharge de tarif). Le journal des coûts
-  enregistre le modèle réellement appelé. Mode coût minimal du palier bêta uniquement (les requêtes Sonnet restent inchangées) :
-  `output_config: { effort: 'low' }` (`ANTHROPIC_EFFORT_BETA`) ; aucun `temperature` ni `budget_tokens` (Haiku 5.5 n'accepte que
-  thinking adaptatif et effort) ; `max_tokens` de la traduction = 200 + 150 × nombre de bulles (borné à 4096) ; celui de la vision
-  reste à 4096 (le nombre de bulles n'est pas connu avant l'appel, un JSON tronqué serait invalide) ; `cache_control: ephemeral`
-  sur le prompt système seulement s'il dépasse le minimum cacheable (4096 tokens estimés pour Haiku) : les prompts actuels (~600 à
-  900 tokens) sont en dessous, donc il n'est pas envoyé aujourd'hui (le fournisseur l'ignorerait). TODO : réduire l'image envoyée à la
-  vision au-delà d'un côté long max (ex. 1568 px) ; `sharp` n'est pas une dépendance du pipeline (seulement transitive via Astro),
-  donc non ajouté ici ; les coordonnées étant normalisées (0..1), le redimensionnement n'affecte pas le résultat.
+  enregistre le modèle réellement appelé.
+
+  **Requêtes au modèle** : chaque étape envoie un effort explicite (`output_config.effort`) : `low` pour lire la page et `medium`
+  pour traduire vers fr et en, `low` partout pour les langues bêta (`ANTHROPIC_EFFORT_*`). Sans ce réglage, `claude-sonnet-5-5`
+  raisonne en `high` avant d'écrire. Ce raisonnement est décompté de `max_tokens` : le plafond est donc large (12 000 tokens, sans
+  effet sur le prix), et une réponse coupée est redemandée une fois avec plus de place, jamais avec un périmètre réduit ; si elle est
+  encore coupée, les régions déjà écrites en entier sont gardées. Une région illisible n'invalide pas les autres. Les boîtes sont
+  demandées en pixels de l'image telle que le modèle la voit (`vision-size.ts`), puis ramenées à la page. Le prompt système porte un
+  `cache_control: ephemeral` : les pages suivantes d'un chapitre le relisent à 5 ou 10 % du prix. Aucun `temperature` ni
+  `budget_tokens` (refusés par les modèles 5.5).
 
 `processChapter(pages, { targetLang })` traite les pages dans l'ordre et transmet les pages déjà traduites comme contexte ;
 `SeriesMemory` est un hook optionnel (implémenté par `SeriesMemoryService` de `@manga/series-memory`, voir plus bas). Le sens de lecture suit la langue
@@ -365,7 +370,7 @@ Notez l'ID affiché, puis lancez l'API avec `EXTENSION_ORIGINS=chrome-extension:
 
 **Logo et icônes** : le dessin est décrit une seule fois, dans `apps/extension/src/logo.ts`. Après un changement, `node apps/extension/scripts/render-icons.mjs` (après `npm run build -w @manga/extension`) régénère les icônes de l'extension (16, 32, 48, 128 px), la favicon du site et les icônes de l'application mobile. La version 16 px a son propre tracé, simplifié.
 
-**Épisodes découpés en images empilées** (webtoons des sites officiels : tranches de ~690×1280 posées bord à bord, chargées au défilement) : `apps/extension/src/slices.ts` repère les images empilées (même largeur, écart ≤ 3 px), les regroupe par lots de 4 au plus parmi celles qui sont chargées et qui se suivent, ajoute 40 % de chaque voisine en contexte (une bulle à cheval est lue en entier), assemble le lot sur un canvas puis l'envoie comme une bande (tranches d'envoi jusqu'à 1568 px de haut). Seules les bulles centrées sur les tranches propres du lot sont affichées. Une seule superposition par lot, barre repliée en un bouton « 文 » dans le coin (il tourne pendant la traduction ; l'avancement est dans son info-bulle). Le dernier lot attend sa voisine du dessous 4 s au plus. Les tranches d'envoi d'une bande partent 3 à la fois (`translateStrip({ concurrency })`, 1 par défaut : une tranche ne voit en contexte que celles déjà terminées) et les lots à l'écran passent en premier, puis ceux juste en dessous. Une traduction est masquée tant que son image n'est pas affichée (image d'attente remise par le site, `src` changé, image cachée ou retirée) et revient avec elle.
+**Épisodes découpés en images empilées** (webtoons des sites officiels : tranches de ~690×1280 posées bord à bord, chargées au défilement) : `apps/extension/src/slices.ts` repère les images empilées (même largeur, écart ≤ 3 px), les regroupe par lots de 4 au plus parmi celles qui sont chargées et qui se suivent, ajoute 40 % de chaque voisine en contexte (une bulle à cheval est lue en entier), assemble le lot sur un canvas puis l'envoie comme une bande (tranches d'envoi jusqu'à 1568 px de haut). Seules les bulles centrées sur les tranches propres du lot sont affichées. Une seule superposition par lot, barre repliée en un bouton « 文 » dans le coin (il tourne pendant la traduction ; l'avancement est dans son info-bulle). Le dernier lot attend sa voisine du dessous 4 s au plus. Les tranches d'envoi d'une bande partent 4 à la fois (`translateStrip({ concurrency })`, 1 par défaut : une tranche ne voit en contexte que celles déjà terminées), 4 images ou lots en même temps, avec un `chapterId` commun à toutes les images d'une même adresse (noms, tutoiement et ton cohérents d'une image à l'autre). Un refus « trop de demandes » est réessayé après 5, 15 puis 40 s, une tranche en échec n'arrête pas les autres, et les lots à l'écran passent en premier, puis ceux juste en dessous. Une traduction est masquée tant que son image n'est pas affichée (image d'attente remise par le site, `src` changé, image cachée ou retirée) et revient avec elle.
 
 **Lecture de l'image** (`apps/extension/src/image-capture.ts`) : attente du chargement (images différées, 8 s au plus), puis `fetch` par le content script, puis canvas, puis service worker ; si le site refuse (CDN sans CORS, protection contre le lien direct), **lecture à l'écran** (`apps/extension/src/screen-capture.ts`) : la page défile, `chrome.tabs.captureVisibleTab` (permission `activeTab`, 2 captures/s au plus) lit chaque morceau visible, les superpositions Lumiraw (et le bandeau de lecture, le temps de chaque prise) sont masquées pendant la lecture, puis la position de défilement est rétablie. Avant d'en arriver là, « Traduire toute la page » demande, au clic, l'accès au seul domaine des images que la page ne peut pas relire (`image-access.ts`) : accepté, les images se lisent directement ; refusé, la lecture à l'écran prend le relais. Jamais d'en-tête `Referer` modifié : on ne contourne pas la protection d'un site. Diagnostic : messages `[Lumiraw]` en `console.debug`.
 

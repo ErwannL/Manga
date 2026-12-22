@@ -6,8 +6,8 @@ import { contourDarkness, frameLineMask, glyphFallback, glyphFallbackPatch, inkR
 import type { PaintPatch } from './interior.js';
 import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
 import type { TextLook } from './look.js';
-import { clampRect, growRect, sampleRing } from './mask.js';
-import { analyzeOnArt, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect, sfxArtPatch, unrotatedSize } from './onart.js';
+import { clampRect, growRect, intersectRect, sampleRing } from './mask.js';
+import { analyzeOnArt, drawnPatch, inpaintResidual, onArtPatch, panelBounds, pickCaptionRect, sfxArtPatch, toneSeam, unrotatedSize } from './onart.js';
 import { floodComponent } from './pixelops.js';
 import type { RenderOptions } from './render.js';
 import { insetShape, shapeBounds, shapeFromBubble } from './shape.js';
@@ -155,6 +155,9 @@ export const DAMAGED_ENERGY_RATIO = 0.4;
 export const DAMAGED_RING_ENERGY = 8;
 /** Surface peinte (px) à partir de laquelle une zone lissée sur un dessin chargé se voit (une petite zone sur du grain ne se voit pas). */
 export const DAMAGED_MIN_AREA = 20000;
+
+/** Rupture de ton (0..255, voir `toneSeam`) au bord d'une pièce au-delà de laquelle l'effacement est jugé raté. */
+export const DAMAGED_TONE = 45;
 
 /** Taille de police minimale lisible, proportionnelle à la largeur de la page. */
 const legibleMin = (surface: Surface): number => clamp(Math.round(surface.width * 0.012), 9, 14);
@@ -317,7 +320,7 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
         // Seulement pour une vraie bulle : trait sombre tout autour, trouvée à la boîte du modèle (pas une zone claire du dessin trouvée
         // par la recherche décalée). Sinon, comme avant : l'original reste et la traduction va en légende.
         const dy = located?.dy ?? 0;
-        if (contourDarkness(an) < TRANSLUCENT_MIN_CONTOUR || Math.abs(dy) > TRANSLUCENT_MAX_SHIFT * bboxPx.height) return captionPlan(surface, bubbleShape, an.ink, kind, look, glyphSize(an.ink));
+        if (contourDarkness(an) < TRANSLUCENT_MIN_CONTOUR || Math.abs(dy) > TRANSLUCENT_MAX_SHIFT * bboxPx.height) return captionPlan(surface, bubbleShape, an.ink, kind, look, glyphSize(an.ink), exclude);
         const veil = translucentPatch(an);
         patch = inkResidue(an, veil) <= TRANSLUCENT_MAX_RESIDUE ? veil : opaqueInteriorPatch(an);
       }
@@ -367,7 +370,7 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       };
     }
     // Ni intérieur ni glyphes isolables : le texte d'origine reste, la traduction va en légende.
-    return captionPlan(surface, bubbleShape, seed, kind, look, glyphSize(seed));
+    return captionPlan(surface, bubbleShape, seed, kind, look, glyphSize(seed), exclude);
   }
 
   // Texte posé sur le dessin (onomatopée, texte libre, bandeau sans cadre).
@@ -379,17 +382,19 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
     const latin = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]*$/u.test(spec.sourceText ?? '');
     const poster = Math.min(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_SIDE && Math.max(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_LONG;
     if (latin || (mode === 'skip' && !poster)) return emptyPlan(bubbleShape, kind, look, bboxPx);
-    return captionPlan(surface, bubbleShape, onArtSeed, kind, look, glyphSize(onArtSeed));
+    return captionPlan(surface, bubbleShape, onArtSeed, kind, look, glyphSize(onArtSeed), exclude);
   }
-  const an = policy === 'caption' ? undefined : analyzeOnArt(surface, onArtSeed);
+  const an = policy === 'caption' ? undefined : analyzeOnArt(surface, onArtSeed, exclude);
   // Onomatopée sur le dessin : toujours effacée (reconstruction par exemplaires) et redessinée en place, sauf cas impossible.
   const sfxOnArt = kind === 'sfx' && an !== undefined && !an.smooth && !sfxImpossible(an);
   const calm = an !== undefined && (an.smooth || policy === 'erase' || an.detail <= BUSY_DETAIL + (an.ink.height >= LARGE_SFX_PX ? LARGE_SFX_BUSY_BONUS : 0));
   // Garde-fou qualité : on mesure la pièce de nettoyage réellement produite ; un raccord visible avec le dessin (plaques, blocs sur un
   // personnage ou un vêtement) rend l'effacement pire que le texte d'origine : on garde l'original et on écrit une légende au calme.
-  const guarded = sfxOnArt ? sfxArtPatch(surface, an, exclude) : calm && policy !== 'erase' ? onArtPatch(an) : undefined;
+  const guarded = an?.drawn && (sfxOnArt || calm) ? drawnPatch(surface, an, exclude) : sfxOnArt ? sfxArtPatch(surface, an, exclude) : calm && policy !== 'erase' ? onArtPatch(an) : undefined;
   const residual = !sfxOnArt && guarded !== undefined && an !== undefined && !an.smooth ? inpaintResidual(an, guarded) : undefined;
-  const damaged = residual !== undefined && (residual.seamRatio > DAMAGED_SEAM_RATIO || (residual.energyRatio < DAMAGED_ENERGY_RATIO && residual.ringEnergy > DAMAGED_RING_ENERGY && residual.area >= DAMAGED_MIN_AREA));
+  const blotched = residual !== undefined && (residual.seamRatio > DAMAGED_SEAM_RATIO || (residual.energyRatio < DAMAGED_ENERGY_RATIO && residual.ringEnergy > DAMAGED_RING_ENERGY && residual.area >= DAMAGED_MIN_AREA));
+  // Onomatopée comprise : une rupture de ton au bord de la pièce (morceau du mauvais endroit) se voit même sous la traduction.
+  const damaged = blotched || (policy !== 'erase' && guarded !== undefined && an !== undefined && toneSeam(an, guarded) > DAMAGED_TONE);
   if (an && (calm || sfxOnArt) && !damaged) {
     const patch = guarded ?? onArtPatch(an);
     const maskRect = patchBounds(patch);
@@ -433,7 +438,7 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
       detail: an.detail,
     };
   }
-  const cap = captionPlan(surface, bubbleShape, an?.ink ?? onArtSeed, kind, look, glyphSize(an?.ink ?? onArtSeed));
+  const cap = captionPlan(surface, bubbleShape, an?.ink ?? onArtSeed, kind, look, glyphSize(an?.ink ?? onArtSeed), exclude);
   return an ? { ...cap, edgeDensity: an.edgeDensity, detail: an.detail } : cap;
 }
 
@@ -524,11 +529,11 @@ export function redrawRect(surface: Surface, ink: PxRect, angle: number, outline
 }
 
 /** Plan « légende » : le texte d'origine reste, la traduction est écrite là où le dessin est le plus calme. */
-function captionPlan(surface: Surface, shape: Shape, ext: PxRect, kind: LetterKind, look: TextLook, sourceGlyph: number): ShapedPlan {
+function captionPlan(surface: Surface, shape: Shape, ext: PxRect, kind: LetterKind, look: TextLook, sourceGlyph: number, avoid: readonly PxRect[] = []): ShapedPlan {
   const { width: W, height: H } = surface;
   const w = Math.round(clamp(Math.max(ext.width, W * 0.22), 120, Math.min(W * 0.8, 440)));
   const h = Math.round(clamp(ext.height * 0.6, 26, 110));
-  const picked = pickCaptionRect(surface, ext, Math.min(w, W), Math.min(h, H));
+  const picked = pickCaptionRect(surface, ext, Math.min(w, W), Math.min(h, H), avoid);
   const rect = picked?.rect ?? clampRect({ x: ext.x, y: ext.y + ext.height + 3, width: w, height: h }, W, H) ?? ext;
   return {
     shape,
@@ -570,8 +575,43 @@ function paintPlan(surface: Surface, plan: ShapedPlan): void {
   }
 }
 
-/** Plans de toutes les bulles (avant tout remplissage) ; chacune connaît les boîtes des autres. */
-function planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: RenderOptions): Array<ShapedPlan | undefined> {
+/**
+ * Plans déjà calculés, d'un rendu à l'autre de la MÊME page : quand les bulles arrivent par morceaux (tranches d'une bande), seules les
+ * nouvelles sont analysées. Le plan ne dépend pas de la traduction, seulement de l'image, de la bulle et de ses voisines.
+ */
+export class PlanCache {
+  private entries = new Map<string, { near: string; all: string; plan: ShapedPlan | undefined }>();
+
+  /** Plan encore valable pour cette bulle et ces voisines. Une légende cherche sa place au large : toutes les voisines comptent. */
+  get(key: string, near: string, all: string): { plan: ShapedPlan | undefined } | undefined {
+    const e = this.entries.get(key);
+    if (!e || e.near !== near || (e.plan?.mode === 'caption' && e.all !== all)) return undefined;
+    return e;
+  }
+
+  set(key: string, near: string, all: string, plan: ShapedPlan | undefined): void {
+    this.entries.set(key, { near, all, plan });
+  }
+
+  /** Oublie les bulles absentes du dernier rendu. */
+  keepOnly(keys: ReadonlySet<string>): void {
+    for (const k of [...this.entries.keys()]) if (!keys.has(k)) this.entries.delete(k);
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+}
+
+/** Portée (px, puis part du grand côté) au-delà de laquelle une voisine ne change ni l'effacement ni le lettrage d'une bulle. */
+const NEIGHBOUR_REACH = 190;
+const NEIGHBOUR_SHARE = 0.75;
+
+/**
+ * Plans de toutes les bulles (avant tout remplissage) ; chacune connaît les boîtes des autres. Rend la main après chaque bulle analysée :
+ * l'appelant peut laisser respirer la page (défilement, animation) ou abandonner.
+ */
+function* planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: RenderOptions, cache?: PlanCache): Generator<void, Array<ShapedPlan | undefined>> {
   const boxes = specs.map((s) => (s.partial ? undefined : relToPx(s.bbox, surface.width, surface.height)));
   // Texte serré des autres bulles, sans marge de bulle : ce qu'une bulle ne doit ni effacer ni lettrer chez sa voisine.
   const tight = specs.map((s) => {
@@ -579,7 +619,8 @@ function planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: 
     return t && t.width >= 3 && t.height >= 3 ? t : undefined;
   });
   const plans: Array<ShapedPlan | undefined> = [];
-  specs.forEach((s, i) => {
+  const used = new Set<string>();
+  for (const [i, s] of specs.entries()) {
     // Les bulles déjà localisées comptent par leur texte réel (la boîte du modèle peut être décalée), les autres par leur boîte.
     const others: PxRect[] = [];
     const exclude: PxRect[] = [];
@@ -595,16 +636,41 @@ function planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options: 
         if (t) exclude.push(growRect(t, 12, 10));
       }
     });
-    plans.push(planShapedBubble(surface, s, options, others, exclude));
-  });
+    const box = boxes[i];
+    const pad = box ? Math.max(NEIGHBOUR_REACH, Math.round(NEIGHBOUR_SHARE * Math.max(box.width, box.height))) : 0;
+    const reach = box && growRect(box, pad, pad);
+    const close = (r: PxRect): boolean => reach !== undefined && intersectRect(r, reach) !== undefined;
+    const key = JSON.stringify([s.bbox, s.polygon, s.textBox, s.kind, s.style, s.shape, s.voice, s.fill, s.sourceText, s.partial, options.sfxPolicy, options.signText]);
+    const near = JSON.stringify([others.filter(close), exclude.filter(close)]);
+    const all = JSON.stringify([others, exclude]);
+    used.add(key);
+    const known = cache?.get(key, near, all);
+    if (known) {
+      plans.push(known.plan);
+      continue;
+    }
+    const plan = planShapedBubble(surface, s, options, others, exclude);
+    cache?.set(key, near, all, plan);
+    plans.push(plan);
+    yield;
+  }
+  cache?.keepOnly(used);
   return plans;
+}
+
+/** Déroule un rendu par étapes d'une traite. */
+function finish<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
 }
 
 /** Efface le texte d'origine : glyphes dilatés reconstruits à l'intérieur de la bulle (ou sur le fond uni), jamais hors de l'intérieur. */
 export function cleanShapedBubbles(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedPlan[] {
   const specs = dropRedundantSpecs(allSpecs);
   // Tous les échantillons avant tout remplissage, pour que des bulles voisines ne se contaminent pas.
-  const plans = planAll(surface, specs, options);
+  const plans = finish(planAll(surface, specs, options));
   const done: ShapedPlan[] = [];
   for (const plan of plans) {
     if (!plan) continue;
@@ -763,8 +829,16 @@ export function letterShapedBubbles(
 
 /** Page localisée dans la forme des bulles : nettoyage de toutes les bulles puis lettrage. */
 export function renderShapedPage(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}): ShapedReport[] {
+  return finish(renderShapedPageSteps(surface, allSpecs, options));
+}
+
+/**
+ * `renderShapedPage` par étapes : rend la main après l'analyse de chaque bulle (de loin le plus long), puis peint et lettre toute la page
+ * d'un coup, à la dernière étape. Tant que le rendu n'est pas fini, rien n'est dessiné : on peut l'abandonner. `cache` : voir `PlanCache`.
+ */
+export function* renderShapedPageSteps(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}, cache?: PlanCache): Generator<void, ShapedReport[]> {
   const specs = dropRedundantSpecs(allSpecs);
-  const plans = planAll(surface, specs, options);
+  const plans = yield* planAll(surface, specs, options, cache);
   for (const plan of plans) if (plan) paintPlan(surface, plan);
   return letterShapedBubbles(surface, specs, options, plans);
 }

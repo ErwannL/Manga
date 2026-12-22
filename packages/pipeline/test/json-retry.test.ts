@@ -33,19 +33,50 @@ describe('vision : JSON invalide', () => {
     expect(client.calls).toHaveLength(1);
   });
 
-  it('un seul nouvel essai, plus strict et de périmètre réduit, puis succès ; les deux appels sont journalisés', async () => {
+  it('illisible : un seul nouvel essai avec un rappel, sur la même demande ; les deux appels sont journalisés', async () => {
     const costs: CostReport[] = [];
     const client = mockClient([
-      { text: '{"bubbles":[{"id":"b1"', input: 1000, output: 500 },
+      { text: 'Voici les textes : abc', input: 1000, output: 500 },
       { text: goodJson, input: 1000, output: 100 },
     ]);
     const adapter = new AnthropicVisionAdapter({ client, onCost: (c) => void costs.push(c) });
     expect(await adapter.detect(makePage(0))).toHaveLength(1);
     expect(client.calls).toHaveLength(2);
-    expect(client.calls[1]?.max_tokens).toBeLessThan(client.calls[0]?.max_tokens ?? 0);
+    expect(client.calls[1]?.max_tokens).toBe(client.calls[0]?.max_tokens);
     expect(JSON.stringify(client.calls[1]?.messages)).toContain('RAPPEL');
+    // Jamais de demande réduite : elle ferait oublier des répliques.
+    expect(JSON.stringify(client.calls[1]?.messages)).not.toMatch(/régions les plus nettes|périmètre réduit/);
     expect(JSON.stringify(client.calls[0]?.messages)).not.toContain('RAPPEL');
     expect(costs).toHaveLength(2);
+  });
+
+  const region = (id: string, y: number): string => JSON.stringify({ id, kind: 'free_text', text_box: [100, y, 400, y + 60], text: `ligne ${id}`, lang: 'en' });
+
+  it('réponse coupée en route : même demande avec plus de place, sans rappel', async () => {
+    const client = mockClient([
+      { text: `{"regions":[${region('r1', 100)},{"id":"r2","ki`, stop: 'max_tokens' },
+      { text: `{"regions":[${region('r1', 100)},${region('r2', 300)}]}` },
+    ]);
+    expect(await new AnthropicVisionAdapter({ client }).detect(makePage(0))).toHaveLength(2);
+    expect(client.calls[1]?.max_tokens).toBeGreaterThan(client.calls[0]?.max_tokens ?? 0);
+    expect(client.calls[1]?.messages).toEqual(client.calls[0]?.messages);
+  });
+
+  it('encore coupée : les régions déjà écrites en entier sont gardées (les plus nombreuses des deux essais)', async () => {
+    const client = mockClient([
+      { text: `{"regions":[${region('r1', 100)},${region('r2', 300)},{"id":"r3","text":"a}`, stop: 'max_tokens' },
+      { text: `{"regions":[${region('r1', 100)},{"id":"r2"`, stop: 'max_tokens' },
+    ]);
+    const adapter = new AnthropicVisionAdapter({ client });
+    expect((await adapter.detect(makePage(0))).map((b) => b.id)).toEqual(['r1', 'r2']);
+    expect(client.calls).toHaveLength(2);
+  });
+
+  it('refus du modèle : erreur tout de suite, sans payer un second appel identique', async () => {
+    const client = mockClient([{ text: '', stop: 'refusal' }, { text: goodJson }]);
+    const err = await new AnthropicVisionAdapter({ client }).detect(makePage(0)).catch((e: unknown) => e);
+    expect((err as PipelineOutputError).code).toBe('PIPELINE_BAD_OUTPUT');
+    expect(client.calls).toHaveLength(1);
   });
 
   it('toujours invalide : PIPELINE_BAD_OUTPUT, exactement 2 appels, 2 coûts, pas de boucle', async () => {

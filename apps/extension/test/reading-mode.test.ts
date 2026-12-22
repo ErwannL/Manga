@@ -58,4 +58,12 @@ describe('sens de lecture et tranches dans le cache local et la requête', () =>
     expect((await run({ readingMode: 'webtoon', tile })).cached).toBe(true);
     expect(sent).toHaveLength(1);
   });
+
+  it('une image entière transmet le contexte du chapitre, sans changer la clé de cache', async () => {
+    const { sent, run } = make();
+    expect((await run({ chapterId: 'page-1' })).cached).toBe(false);
+    expect(sent[0]).toMatchObject({ chapterId: 'page-1' });
+    expect(sent[0]).not.toHaveProperty('tileIndex');
+    expect((await run({ chapterId: 'page-2' })).cached).toBe(true);
+  });
 });

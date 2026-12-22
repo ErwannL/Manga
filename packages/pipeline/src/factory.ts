@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { AnthropicTranslator } from './adapters/anthropic-translator.js';
 import { AnthropicVisionAdapter } from './adapters/anthropic-vision.js';
-import { HAIKU_MIN_CACHEABLE_TOKENS, type MessagesClient, type Pricing } from './adapters/anthropic-common.js';
+import type { MessagesClient, Pricing } from './adapters/anthropic-common.js';
 import { DEFAULT_MODEL_ROUTING, selectModel, type ModelRouting } from './models.js';
 import { FakeBubbleDetector, FakeOcrEngine, FakeTranslator } from './adapters/fake.js';
 import { NoopCleaner, NoopLetterer } from './adapters/noop.js';
@@ -13,11 +13,11 @@ export interface PipelineConfig extends PipelineOptions {
   mode?: 'auto' | 'fake' | 'real';
   /** Clé Anthropic : côté serveur uniquement, jamais exposée au client. */
   anthropicApiKey?: string | undefined;
-  /** Langue cible de la page : détermine le modèle (et le mode coût minimal) via `modelRouting`. Absente = palier recommandé. */
+  /** Langue cible de la page : détermine le modèle et l'effort via `modelRouting`. Absente = palier recommandé. */
   targetLang?: string;
   /** Routage par palier de langue (voir `parseModelRouting`). Défaut : Sonnet (recommandées) / Haiku (bêta). */
   modelRouting?: ModelRouting;
-  /** Force un modèle pour tous les paliers (CLI `--model`, tests) ; ne désactive pas le mode coût minimal du palier bêta. */
+  /** Force un modèle pour tous les paliers (CLI `--model`, tests) ; l'effort reste celui du palier de la langue. */
   model?: string;
   /** URL de base de l'API (surcharge `ANTHROPIC_BASE_URL`, ex. https://api.anthropic.com). */
   baseUrl?: string;
@@ -68,16 +68,15 @@ export function createPipeline(config: PipelineConfig = {}): TranslationPipeline
   const shared = {
     client,
     model,
-    ...(selection.effort ? { lean: { effort: selection.effort, minCacheableTokens: HAIKU_MIN_CACHEABLE_TOKENS } } : {}),
     ...(config.pricing ? { pricing: config.pricing } : {}),
     ...(config.onCost ? { onCost: config.onCost } : {}),
   };
-  const vision = new AnthropicVisionAdapter(shared);
+  const vision = new AnthropicVisionAdapter({ ...shared, effort: selection.effort.reading });
   return new StagedPipeline(
     {
       detector: vision,
       ocr: vision,
-      translator: new AnthropicTranslator(shared),
+      translator: new AnthropicTranslator({ ...shared, effort: selection.effort.translation }),
       cleaner: new NoopCleaner(),
       letterer: new NoopLetterer(),
     },

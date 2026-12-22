@@ -49,6 +49,7 @@ const envSchema = z
     PIPELINE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(90_000),
     /** Garde-fou de coût : côté long maximal (px) d'une image acceptée ; au-delà, 413 IMAGE_TOO_LARGE. */
     MAX_IMAGE_LONG_SIDE_PX: z.coerce.number().int().min(256).max(65_535).default(4096),
+    PAGES_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(240),
     SERIES_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
     /** Écritures de revue par bulle (PUT/DELETE review) : requêtes par minute et par utilisateur. */
     REVIEW_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
@@ -150,6 +151,8 @@ export interface AppConfig {
   /** Modèles IA par palier de langue (recommandées / bêta) et effort du palier bêta. */
   models: ModelRouting;
   /** Requêtes par minute et par IP sur les routes /series. */
+  /** Traductions de page par minute et par IP : un chapitre part par paquets de tranches en parallèle. */
+  pagesRateLimitMax: number;
   seriesRateLimitMax: number;
   reviewRateLimitMax: number;
   extensionOrigins: string[];
@@ -203,6 +206,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     pipelineTimeoutMs: e.PIPELINE_TIMEOUT_MS,
     maxImageLongSidePx: e.MAX_IMAGE_LONG_SIDE_PX,
     models,
+    pagesRateLimitMax: e.PAGES_RATE_LIMIT_MAX,
     seriesRateLimitMax: e.SERIES_RATE_LIMIT_MAX,
     reviewRateLimitMax: e.REVIEW_RATE_LIMIT_MAX,
     extensionOrigins: e.EXTENSION_ORIGINS,

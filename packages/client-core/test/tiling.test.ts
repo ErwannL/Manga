@@ -453,6 +453,43 @@ describe('translateStrip : tranches envoyées dans l’ordre, contexte commun', 
     expect((out.error as Error).message).toBe('quota');
   });
 
+  const failure = (code: string): Error => Object.assign(new Error(code), { code });
+
+  it('échec propre à une tranche : le reste de la bande est traduit, l’erreur est signalée', async () => {
+    const s = await strip();
+    const out = await translateStrip(s, {
+      translateTile: ({ tileIndex }) =>
+        tileIndex === 0 ? Promise.reject(failure('PIPELINE_BAD_OUTPUT')) : Promise.resolve({ bubbles: [bubble(0.1, 0.4, 0.3, 0.1, 'ok')] }),
+    });
+    expect(out.tilesDone).toBe(s.tiles.length - 1);
+    expect(out.error).toMatchObject({ code: 'PIPELINE_BAD_OUTPUT' });
+  });
+
+  it('trop de demandes à la fois : la tranche attend de plus en plus longtemps, puis passe', async () => {
+    const s = await strip();
+    const waits: number[] = [];
+    let refusals = 2;
+    const out = await translateStrip(s, {
+      wait: (ms) => (waits.push(ms), Promise.resolve()),
+      translateTile: () => (refusals-- > 0 ? Promise.reject(failure('ANTHROPIC_RATE_LIMITED')) : Promise.resolve({ bubbles: [] })),
+    });
+    expect(waits).toEqual([5_000, 15_000]);
+    expect(out.tilesDone).toBe(s.tiles.length);
+    expect(out.error).toBeUndefined();
+  });
+
+  it('panne passagère : un seul nouvel essai ; quota ou clé refusée : aucun, et la bande s’arrête', async () => {
+    const s = await strip();
+    for (const [code, calls, done] of [['PIPELINE_FAILED', s.tiles.length + 1, s.tiles.length - 1], ['NETWORK', 2, 0], ['QUOTA_EXCEEDED', 1, 0]] as const) {
+      let count = 0;
+      const out = await translateStrip(s, {
+        wait: () => Promise.resolve(),
+        translateTile: ({ tileIndex }) => (count++, tileIndex === 0 ? Promise.reject(failure(code)) : Promise.resolve({ bubbles: [] })),
+      });
+      expect([code, count, out.tilesDone]).toEqual([code, calls, done]);
+    }
+  });
+
   it('progression et comptage des tranches venues du cache', async () => {
     const s = await strip();
     const seen: number[] = [];

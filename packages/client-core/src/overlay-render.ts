@@ -1,4 +1,4 @@
-import { renderShapedPage } from '@manga/lettering';
+import { PlanCache, renderShapedPageSteps } from '@manga/lettering';
 import type { LetterStyle, Pixels, PxRect, Rgb, Shape, ShapedBubbleSpec, ShapedReport, Surface, TextRotation, TextStyle } from '@manga/lettering';
 import { STRIP_ASPECT_THRESHOLD } from '@manga/shared';
 import type { Bubble } from '@manga/shared';
@@ -172,20 +172,42 @@ export function layerScale(natural: { width: number; height: number }): number {
   return Math.min(1, bySide, Math.sqrt(MAX_LAYER_AREA / area));
 }
 
+export interface LayerRenderer {
+  /**
+   * Rend la couche de l'overlay : pour chaque bulle, nettoyage de sa forme, puis lettrage de la traduction. Les bulles déjà analysées lors
+   * d'un rendu précédent ne le sont plus. Laisse respirer la page entre deux bulles ; `undefined` si `cancelled` devient vrai en route (le
+   * travail fait reste acquis pour le rendu suivant).
+   */
+  render(bubbles: readonly Bubble[], lang?: string, cancelled?: () => boolean): Promise<LayerRender | undefined>;
+  /** Même rendu, d'une traite. */
+  renderNow(bubbles: readonly Bubble[], lang?: string): LayerRender;
+}
+
+/** Durée (ms) au bout de laquelle un rendu rend la main au navigateur : une image d'animation. */
+const RENDER_SLICE_MS = 12;
+
+/** Rend la main au navigateur (défilement, animation, clic) puis reprend aussitôt, même dans un onglet en arrière-plan. */
+export function yieldToPage(): Promise<void> {
+  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  if (scheduler?.yield) return scheduler.yield();
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(undefined);
+  });
+}
+
 /**
- * Rend la couche de l'overlay à la résolution de la page (bornée à `MAX_LAYER_SIDE`) : pour chaque bulle,
- * nettoyage de sa forme à la couleur de fond échantillonnée, puis lettrage de la traduction dans sa forme.
+ * Rendu de la couche d'UNE page, à sa résolution (bornée à `MAX_LAYER_SIDE`). À garder tant que des bulles arrivent (tranches d'une bande) :
+ * l'image n'est copiée qu'une fois et chaque bulle n'est analysée qu'une fois.
  */
-export function renderLayer(
-  source: ImageBitmap | undefined,
-  natural: { width: number; height: number },
-  bubbles: readonly Bubble[],
-  lang?: string,
-): LayerRender {
+export function createLayerRenderer(source: ImageBitmap | undefined, natural: { width: number; height: number }): LayerRenderer {
   const scale = layerScale(natural);
   const width = Math.max(1, Math.round(natural.width * scale));
   const height = Math.max(1, Math.round(natural.height * scale));
-
   let sourceCtx: CanvasRenderingContext2D | undefined;
   if (source) {
     const copy = document.createElement('canvas');
@@ -194,12 +216,41 @@ export function renderLayer(
     sourceCtx = copy.getContext('2d', { willReadFrequently: true }) ?? undefined;
     sourceCtx?.drawImage(source, 0, 0, width, height);
   }
+  const cache = new PlanCache();
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new I18nError('err.canvas');
-  const reports = renderShapedPage(new LayerSurface(sourceCtx, ctx, width, height, lang), toSpecs(bubbles), langRenderOptions(lang));
-  return { canvas, reports };
+  const start = (bubbles: readonly Bubble[], lang: string | undefined): { canvas: HTMLCanvasElement; steps: Generator<void, ShapedReport[]> } => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new I18nError('err.canvas');
+    return { canvas, steps: renderShapedPageSteps(new LayerSurface(sourceCtx, ctx, width, height, lang), toSpecs(bubbles), langRenderOptions(lang), cache) };
+  };
+
+  return {
+    async render(bubbles, lang, cancelled) {
+      const { canvas, steps } = start(bubbles, lang);
+      let since = performance.now();
+      for (;;) {
+        const step = steps.next();
+        if (step.done) return { canvas, reports: step.value };
+        if (performance.now() - since < RENDER_SLICE_MS) continue;
+        await yieldToPage();
+        if (cancelled?.()) return undefined;
+        since = performance.now();
+      }
+    },
+    renderNow(bubbles, lang) {
+      const { canvas, steps } = start(bubbles, lang);
+      for (;;) {
+        const step = steps.next();
+        if (step.done) return { canvas, reports: step.value };
+      }
+    },
+  };
+}
+
+/** Rendu unique d'une couche, d'une traite (voir `createLayerRenderer`). */
+export function renderLayer(source: ImageBitmap | undefined, natural: { width: number; height: number }, bubbles: readonly Bubble[], lang?: string): LayerRender {
+  return createLayerRenderer(source, natural).renderNow(bubbles, lang);
 }

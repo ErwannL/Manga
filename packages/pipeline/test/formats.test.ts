@@ -9,7 +9,7 @@ import { pageReadingDirection, sortReadingOrder } from '../src/reading-order.js'
 import type { Bubble, BubbleDetector, OcrEngine, Translator } from '../src/types.js';
 import type { ReadingMode } from '@manga/shared';
 import { pngSize } from '../src/fixtures/png.js';
-import { makePage, mockClient } from './helpers.js';
+import { makePage, mockClient, systemText } from './helpers.js';
 
 interface Truth {
   name: string;
@@ -150,7 +150,7 @@ describe('texte vertical et tranches dans les prompts', () => {
     const client = mockClient([{ text: reply }]);
     const vision = new AnthropicVisionAdapter({ client });
     await vision.detect(makePage(0, { sourceLang: 'ja' }));
-    const system = client.calls[0]?.system as string;
+    const system = systemText(client.calls[0]);
     expect(system).toMatch(/VERTICAL \(tategaki\)/);
     expect(system).toMatch(/colonne de droite d'abord/);
     expect(system).toMatch(/en couleur/);
