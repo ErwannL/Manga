@@ -1,10 +1,11 @@
 import { base64ToBlob, captureImage, fromCanvas } from './image-capture.js';
 import type { CapturedImage } from './image-capture.js';
-import { isImageLoaded, waitForImage } from './image-load.js';
+import { isImageLoaded, sharedSources, waitForImage } from './image-load.js';
 import type { ContentMessage, OpenEditorMessage, TranslateMessage, TranslateReply } from './messages.js';
 import {
   TILE_HEIGHT_RATIO,
   checkEcoSupport,
+  I18nError,
   errorText,
   prepareImage,
   translateBubblesLocally,
@@ -17,7 +18,8 @@ import type { BatchPanel } from './batch-panel.js';
 import { createOverlay, imageTarget } from './overlay.js';
 import type { OverlayController, OverlayTarget } from './overlay.js';
 import { canvasRasterizer } from './raster.js';
-import { listEligibleImages, startSelection } from './selection.js';
+import { runReading } from './reading.js';
+import { MIN_BATCH_SIDE_PX, listEligibleImages, startSelection } from './selection.js';
 import { CONTEXT_RATIO, MIN_SLICE_HEIGHT_PX, MIN_SLICE_WIDTH_PX, chainBoxes, ownBubbles, planChunks, unitGeometry } from './slices.js';
 import type { Box, UnitGeometry } from './slices.js';
 import { getSettings, getTranslator } from './settings.js';
@@ -47,6 +49,27 @@ interface Job {
   before?: HTMLImageElement | undefined;
   after?: HTMLImageElement | undefined;
 }
+
+/** Suivi d'un travail de traduction (bandeau de lecture). */
+interface JobWatch {
+  /** Part déjà traduite (0..1), au fil des tranches. */
+  progress(ratio: number): void;
+  /** Échec : code de l'API s'il y en a un, message affichable, et `partial` si une partie de l'image est tout de même traduite. */
+  failed(code: string | undefined, text: string, partial?: boolean): void;
+}
+
+/** Erreurs qui toucheront toutes les images : inutile de continuer, le lecteur doit d'abord agir. */
+const FATAL_CODES: ReadonlySet<string> = new Set([
+  'NOT_LOGGED_IN',
+  'UNAUTHENTICATED',
+  'QUOTA_EXCEEDED',
+  'ANTHROPIC_KEY_REQUIRED',
+  'INVALID_ANTHROPIC_KEY',
+  'ANTHROPIC_KEY_REJECTED',
+  'ANTHROPIC_BILLING',
+]);
+/** Autant d'échecs sans une seule réussite : le service ne répond pas, on arrête d'essayer. */
+const MAX_FAILURES_IN_A_ROW = 4;
 
 /** Traductions simultanées (images ou lots de tranches). */
 const CONCURRENCY = 4;
@@ -92,6 +115,12 @@ if (!g[GUARD]) {
     return typeof img.checkVisibility !== 'function' || img.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   };
   let stopSelection: (() => void) | undefined;
+  /** Images d'attente du site : une même adresse posée sur plusieurs grandes images (retenue une fois repérée). */
+  const waitingSources = new Set<string>();
+  /** Chargée, et pas avec l'image d'attente du site. */
+  const isReal = (img: HTMLImageElement): boolean => isImageLoaded(img) && !waitingSources.has(img.currentSrc || img.src);
+  /** Images qui ne se chargeront pas : le bandeau de lecture ne les attend plus. */
+  const givenUp = new WeakSet<HTMLImageElement>();
 
   const isSingle = (job: Job): boolean => job.images.length === 1 && !job.before && !job.after;
 
@@ -121,21 +150,22 @@ if (!g[GUARD]) {
    * déjà traduit ou en cours ne l'est pas deux fois, même si la bande s'allonge).
    */
   const planJobs = (skip: (img: HTMLImageElement) => boolean = () => false): Job[] => {
+    for (const src of sharedSources(Array.from(document.images).filter((img) => sliceBox(img)))) waitingSources.add(src);
     const eligible = new Set(listEligibleImages());
     const jobs: Job[] = [];
     for (const chain of chains()) {
       if (chain.length < 2) {
         const img = chain[0];
-        if (img && eligible.has(img) && !skip(img)) jobs.push({ key: img, images: [img] });
+        if (img && eligible.has(img) && !waitingSources.has(img.currentSrc || img.src) && !skip(img)) jobs.push({ key: img, images: [img] });
         continue;
       }
       // Suites de tranches à traduire (toutes, ou celles pas encore couvertes).
       let runStart = -1;
       for (let i = 0; i <= chain.length; i++) {
-        const open = i < chain.length && isImageLoaded(chain[i]!) && !skip(chain[i]!);
+        const open = i < chain.length && isReal(chain[i]!) && !skip(chain[i]!);
         if (open && runStart < 0) runStart = i;
         if (!open && runStart >= 0) {
-          for (const { start, end } of planChunks(i - runStart)) {
+          for (const { start, end } of planChunks(i - runStart, undefined, session?.reading === true)) {
             const a = runStart + start;
             const b = runStart + end;
             jobs.push({ key: chain[a]!, images: chain.slice(a, b + 1), before: chain[a - 1], after: chain[b + 1] });
@@ -231,7 +261,7 @@ if (!g[GUARD]) {
   const toBlob = (image: CapturedImage): Blob => base64ToBlob(image.data, image.mimeType);
 
   /** Traduit une image ou un lot de tranches et renvoie le résultat pour la file « toute la page ». */
-  const translateJob = async (job: Job): Promise<BatchOutcome> => {
+  const translateJob = async (job: Job, watch?: JobWatch): Promise<BatchOutcome> => {
     for (const img of job.images) {
       covered.add(img);
       srcAt.delete(img);
@@ -332,6 +362,7 @@ if (!g[GUARD]) {
           onProgress: ({ done, bubbles }) => {
             overlay.setBubbles(shownBubbles(bubbles));
             if (done < total) overlay.setStatus(tr.t('content.translatingTile', { done, total }), 'busy');
+            watch?.progress(done / total);
           },
         });
         const shown = shownBubbles(out.bubbles);
@@ -347,6 +378,7 @@ if (!g[GUARD]) {
                 : 'translated';
         if (out.error !== undefined) {
           const why = errorText(out.error, tr);
+          watch?.failed(out.error instanceof ReplyError ? out.error.code : undefined, why, out.tilesDone > 0);
           overlay.setStatus(withNote(`${tr.t('content.stripError', { why, done: out.tilesDone, total: out.tileCount })}${tail}`), 'error');
         } else {
           const cached = out.tilesCached > 0 ? tr.t('content.stripCached', { n: out.tilesCached }) : '';
@@ -368,6 +400,7 @@ if (!g[GUARD]) {
       if (!reply) throw new Error(tr.t('content.noReply'));
       if (!reply.ok) {
         overlay.setStatus(reply.message, 'error');
+        watch?.failed(reply.code, reply.message);
         return reply.code === 'QUOTA_EXCEEDED' ? 'quota' : 'error';
       }
       const shown = shownBubbles(await localize(reply));
@@ -379,6 +412,7 @@ if (!g[GUARD]) {
       return reply.cached ? 'cached' : 'translated';
     } catch (e) {
       overlay.setStatus(errorText(e, tr), 'error');
+      watch?.failed(e instanceof ReplyError ? e.code : e instanceof I18nError ? e.key : undefined, errorText(e, tr));
       return e instanceof ReplyError && e.code === 'QUOTA_EXCEEDED' ? 'quota' : 'error';
     }
   };
@@ -389,43 +423,68 @@ if (!g[GUARD]) {
    */
   interface Session {
     stopped: boolean;
-    panel: BatchPanel;
+    /** Panneau du coin, créé à la première chose à dire : le bandeau de lecture le remplace tant qu'il est posé. */
+    panel(): BatchPanel;
+    /** Bandeau posé : le panneau se tait, et le chapitre est traduit dans l'ordre de lecture. */
+    reading: boolean;
+    /** Lecture commencée sur un chapitre complet : pas de panneau tant qu'aucune nouvelle image ne se charge. */
+    quiet: boolean;
+    /** Raison d'un arrêt définitif (clé, quota, API injoignable). */
+    halted: string | undefined;
+    /** Avancement (0..1) des travaux en cours. */
+    ratios: Map<Job, number>;
     /** Décompte du passage ; le total est recalculé (terminées + en cours + en attente). */
     counts: Omit<BatchProgress, 'total'>;
     /** Travaux prêts à partir ou qui attendent une voisine ; replanifiés à chaque passage du suivi. */
     pending: Job[];
     running: number;
-    /** Images des travaux en cours : jamais replanifiées. */
-    busy: Set<HTMLImageElement>;
     quota: boolean;
+    /** Travaux dont rien n'a été traduit, et : au moins un travail a-t-il donné quelque chose ? */
+    barren: number;
+    fruitful: boolean;
     /** Suivi au défilement actif (observateurs branchés). */
     watching: boolean;
     stopWatching(): void;
   }
   let session: Session | undefined;
+  /** Images dont le travail est terminé, quel que soit le résultat (bandeau de lecture). */
+  let settled = new WeakSet<HTMLImageElement>();
+  /** Images des travaux en cours, même d'un passage arrêté entre-temps : jamais replanifiées. */
+  const busy = new Set<HTMLImageElement>();
+  /** Images dont la lecture a échoué une fois faute d'être chargées. */
+  const missed = new WeakSet<HTMLImageElement>();
   const emptyCounts = (): Session['counts'] => ({ done: 0, translated: 0, cached: 0, failed: 0 });
 
   const report = async (s: Session): Promise<void> => {
     const tr = await getTranslator();
+    if (s.reading) return;
     const c: BatchProgress = { ...s.counts, total: s.counts.done + s.running + s.pending.length };
-    if (s.running > 0 || s.pending.length > 0) return s.panel.progress(c);
-    if (c.total === 0) return s.panel.finish(s.watching ? `${tr.t('batch.none')} ${tr.t('batch.watching')}` : tr.t('batch.none'));
+    if (s.running > 0 || s.pending.length > 0) {
+      s.quiet = false;
+      return s.panel().progress(c);
+    }
+    if (s.quiet) return;
+    if (c.total === 0) return s.panel().finish(s.watching ? `${tr.t('batch.none')} ${tr.t('batch.watching')}` : tr.t('batch.none'));
     const counts = tr.t('batch.counts', { translated: c.translated, cached: c.cached, failed: c.failed });
-    const head = s.quota
+    const head = s.halted !== undefined && !s.quota
+      ? s.halted
+      : s.quota
       ? tr.t('batch.quotaStopped', { done: c.done, total: c.total })
       : s.stopped
         ? tr.t('batch.stopped', { done: c.done, total: c.total })
         : tr.t('batch.done', { total: c.total });
     const watching = s.watching ? ` ${tr.t('batch.watching')}` : '';
-    s.panel.finish(`${head} ${counts}${watching}`);
+    s.panel().finish(`${head} ${counts}${watching}`);
   };
 
   /**
    * Ordre de passage : d'abord ce qui est à l'écran (de haut en bas), puis ce qui est juste en dessous (la suite de la
-   * lecture), enfin ce qui est au-dessus, du plus proche au plus lointain.
+   * lecture), enfin ce qui est au-dessus, du plus proche au plus lointain. Derrière le bandeau, l'écran ne compte pas :
+   * ordre de lecture, pour que le début soit prêt si le lecteur n'attend pas la fin.
    */
-  const urgency = (job: Job): number => {
+  const urgency = (job: Job, reading: boolean): number => {
     const top = job.images[0]!.getBoundingClientRect().top;
+    if (reading) return top;
     const bottom = job.images[job.images.length - 1]!.getBoundingClientRect().bottom;
     const height = window.innerHeight;
     if (bottom > 0 && top < height) return top;
@@ -435,24 +494,45 @@ if (!g[GUARD]) {
 
   /** Lance les travaux prêts, les plus urgents d'abord, au plus `CONCURRENCY` à la fois. */
   const pump = (s: Session): void => {
-    const ranked = s.pending.map((job) => ({ job, rank: urgency(job) })).sort((a, b) => a.rank - b.rank);
+    const ranked = s.pending.map((job) => ({ job, rank: urgency(job, s.reading) })).sort((a, b) => a.rank - b.rank);
     for (const { job } of ranked) {
       if (s.stopped || s.running >= CONCURRENCY) break;
       if (!isReady(job)) continue;
       s.pending.splice(s.pending.indexOf(job), 1);
       s.running++;
-      for (const img of job.images) s.busy.add(img);
-      void translateJob(job)
+      for (const img of job.images) busy.add(img);
+      let failure: { code: string | undefined; text: string; partial: boolean } | undefined;
+      s.ratios.set(job, 0);
+      void translateJob(job, {
+        progress: (ratio) => void s.ratios.set(job, ratio),
+        failed: (code, text, partial = false) => (failure = { code, text, partial }),
+      })
         .catch((): BatchOutcome => 'error')
         .then((outcome) => {
           s.running--;
-          for (const img of job.images) s.busy.delete(img);
+          s.ratios.delete(job);
+          for (const img of job.images) busy.delete(img);
+          // Image vidée par le site avant d'avoir été lue (page parcourue vite) : elle repassera, une fois.
+          if (s.reading && failure?.code === 'err.imageNotLoaded' && !job.images.some((img) => missed.has(img))) {
+            for (const img of job.images) {
+              missed.add(img);
+              covered.delete(img);
+              overlays.get(img)?.destroy();
+            }
+            return pump(s);
+          }
+          for (const img of job.images) settled.add(img);
           s.counts.done++;
           if (outcome === 'translated') s.counts.translated++;
           else if (outcome === 'cached') s.counts.cached++;
           else if (outcome === 'quota') s.quota = true;
           else s.counts.failed++;
-          if (s.quota) {
+          const fatal = failure?.code !== undefined && FATAL_CODES.has(failure.code);
+          if (!failure?.partial && outcome === 'error') s.barren++;
+          else s.fruitful = true;
+          const hopeless = !s.fruitful && s.barren >= MAX_FAILURES_IN_A_ROW;
+          if (failure && (fatal || (s.reading && hopeless))) s.halted = failure.text;
+          if (s.quota || s.halted !== undefined) {
             s.pending = [];
             s.stopWatching();
           }
@@ -464,10 +544,58 @@ if (!g[GUARD]) {
 
   /** Replanifie la page (images chargées, pas encore traduites ni en cours), lance ce qui est prêt, met le panneau à jour. */
   const scan = (s: Session): void => {
-    if (s.stopped || s.quota || !s.watching) return;
-    s.pending = planJobs((img) => covered.has(img) || s.busy.has(img)).filter((j) => j.images.every(isImageLoaded));
+    if (s.stopped || s.quota || s.halted !== undefined || !s.watching) return;
+    s.pending = planJobs((img) => covered.has(img) || busy.has(img)).filter((j) => j.images.every(isReal));
     pump(s);
     void report(s);
+  };
+
+  /** Image d'une page à lire, pas encore chargée : place réservée, sans être cassée ni abandonnée. */
+  const isAwaited = (img: HTMLImageElement): boolean => {
+    if (isReal(img) || givenUp.has(img)) return false;
+    if (img.complete && img.naturalWidth === 0 && img.currentSrc) return false; // erreur du site
+    const box = sliceBox(img);
+    return box !== undefined && box.height >= MIN_BATCH_SIDE_PX;
+  };
+
+  /** Images du chapitre : celles qui seront traduites, et celles dont on attend le chargement. */
+  const chapterImages = (): HTMLImageElement[] => {
+    const planned = new Set(planJobs().flatMap((job) => job.images));
+    return Array.from(document.images).filter((img) => planned.has(img) || isAwaited(img));
+  };
+
+  /** Pose le bandeau de lecture et mène le chapitre jusqu'au bout ; ensuite, le suivi au défilement continue sans bruit. */
+  const read = async (s: Session): Promise<void> => {
+    if (s.reading) return;
+    s.reading = true;
+    try {
+      const end = await runReading(
+        {
+          images: chapterImages,
+          isLoaded: isReal,
+          isTaken: (img) => covered.has(img),
+          isDone: (img) => settled.has(img) || givenUp.has(img),
+          giveUp: (img) => void givenUp.add(img),
+          partial: () => [...s.ratios].reduce((sum, [job, ratio]) => sum + ratio * job.images.length, 0),
+          capturing: () => [...busy].some((img) => !srcAt.has(img)),
+          hasRoom: () => s.running < CONCURRENCY && s.pending.length === 0,
+          idle: () => s.running === 0 && s.pending.length === 0,
+          scan: () => scan(s),
+          rendered: async () => {
+            await Promise.all(Array.from(document.images).map((img) => overlays.get(img)?.rendered()));
+          },
+          translated: () => s.counts.translated + s.counts.cached,
+          failed: () => s.counts.failed,
+          halted: () => s.halted,
+        },
+        await getTranslator(),
+      );
+      s.quiet = end === 'read' || end === 'halted';
+      if (s.quiet) s.counts = emptyCounts();
+    } finally {
+      s.reading = false;
+      void report(s);
+    }
   };
 
   const translateAll = async (): Promise<void> => {
@@ -476,13 +604,17 @@ if (!g[GUARD]) {
       // Nouveau clic pendant le suivi : on repasse sur toutes les images chargées (le cache local évite de payer deux
       // fois ce qui est identique), avec un nouveau décompte si plus rien n'était en cours.
       const s = session;
+      if (s.reading) return;
       if (s.running === 0 && s.pending.length === 0) s.counts = emptyCounts();
       covered = new WeakSet();
-      s.panel.show();
+      settled = new WeakSet();
+      if (chapterImages().length > 0) return void read(s);
+      s.quiet = false;
+      s.panel().show();
       scan(s);
       return;
     }
-    const panel = createBatchPanel(tr);
+    let panel: BatchPanel | undefined;
     let scanTimer = 0;
     let interval = 0;
     const scheduleScan = (): void => {
@@ -495,12 +627,35 @@ if (!g[GUARD]) {
     const observer = new MutationObserver(scheduleScan);
     const s: Session = {
       stopped: false,
-      panel,
+      panel: () => {
+        if (panel) return panel;
+        const created = createBatchPanel(tr);
+        panel = created;
+        created.onStop(() => {
+          s.stopped = true;
+          s.pending = [];
+          s.stopWatching();
+          void report(s);
+        });
+        if (s.watching) {
+          created.onStopWatching(() => {
+            s.stopWatching();
+            // Travaux encore en cours : le panneau finira sur le décompte ; sinon, message de fin du suivi.
+            if (s.running === 0 && s.pending.length === 0) void getTranslator().then((t) => created.finish(t.t('batch.watchStopped')));
+          });
+        }
+        return created;
+      },
+      reading: false,
+      quiet: false,
+      halted: undefined,
+      ratios: new Map(),
       counts: emptyCounts(),
       pending: [],
       running: 0,
-      busy: new Set(),
       quota: false,
+      barren: 0,
+      fruitful: false,
       watching: true,
       stopWatching: () => {
         s.watching = false;
@@ -510,28 +665,21 @@ if (!g[GUARD]) {
         window.removeEventListener('scroll', scheduleScan, true);
         window.clearInterval(interval);
         window.clearTimeout(scanTimer);
-        panel.onStopWatching(undefined);
+        panel?.onStopWatching(undefined);
         if (session === s) session = undefined;
       },
     };
     session = s;
-    panel.onStop(() => {
-      s.stopped = true;
-      s.pending = [];
-      s.stopWatching();
-      void report(s);
-    });
-    panel.onStopWatching(() => {
-      s.stopWatching();
-      // Travaux encore en cours : le panneau finira sur le décompte ; sinon, message de fin du suivi.
-      if (s.running === 0 && s.pending.length === 0) void getTranslator().then((t) => panel.finish(t.t('batch.watchStopped')));
-    });
+    covered = new WeakSet();
+    settled = new WeakSet();
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
     // `load` ne remonte pas : écouté en phase de capture pour toutes les images.
     document.addEventListener('load', scheduleScan, true);
     window.addEventListener('scroll', scheduleScan, { capture: true, passive: true });
     // Voisines attendues trop longtemps : un lot finit par partir sans elles.
     interval = window.setInterval(scheduleScan, 2000);
+    // Le bandeau se pose dès qu'il y a quelque chose à lire ; sinon, le panneau dit pourquoi il ne se passe rien.
+    if (chapterImages().length > 0) void read(s);
     scan(s);
   };
 

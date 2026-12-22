@@ -6,6 +6,7 @@ import type { AppTranslator } from '@manga/client-core';
 import type { OverlayLayout } from '@manga/client-core';
 import { createLayerRenderer } from '@manga/client-core';
 import type { LayerRender, LayerRenderer } from '@manga/client-core';
+import { followsPage, pageOrigin } from './page-scroll.js';
 
 export const OVERLAY_HOST_ATTR = 'data-manga-overlay';
 
@@ -28,6 +29,10 @@ const STYLE = `
 ${UNTRANSLATED_CSS}
 .frame.hidden .bubble, .frame.hidden .layer { display: none; }
 .toolbar { position: absolute; right: 4px; display: flex; gap: 4px; align-items: center; pointer-events: auto; }
+/* Couche ancrée à la page : la barre colle au haut de l'écran tant que l'image est visible, sans script au défilement. */
+.frame.anchored .toolbar {
+  position: sticky; top: 4px; right: auto; width: fit-content; max-width: calc(100% - 8px); margin: 0 4px 0 auto;
+}
 /* Barre repliée (par défaut) : un petit bouton dans le coin (qui tourne pendant la traduction), plus l'erreur s'il y en a
    une ; le message en cours et les commandes au clic, pour ne jamais masquer l'image. */
 .toolbar .handle {
@@ -103,11 +108,15 @@ export interface OverlayController {
   /** Langue cible (BCP-47) des traductions : polices, césure et direction (`dir="rtl"`) selon l'écriture. */
   setLanguage(lang: string | undefined): void;
   setStatus(text: string, kind?: StatusKind): void;
+  /** Résolu quand le lettrage demandé est dessiné (tout de suite s'il n'y en a pas). */
+  rendered(): Promise<void>;
   destroy(): void;
 }
 
 /**
- * Overlay positionné sur une image (ou un lot de tranches), isolé dans un Shadow DOM, recalculé au scroll/resize.
+ * Overlay positionné sur une image (ou un lot de tranches), isolé dans un Shadow DOM. Il est ancré à la page dès que
+ * l'image défile avec elle : le navigateur les déplace ensemble. En position fixe (image dans un conteneur défilant), il
+ * est recalculé après chaque défilement et suit donc avec une image de retard.
  * Sans `onEdit`, le bouton « Mode éditeur » n'est pas proposé (lot de tranches : pas d'image unique à éditer).
  */
 export function createOverlay(
@@ -273,26 +282,42 @@ export function createOverlay(
       return;
     }
     const f = layout.frame;
+    // Une lecture à l'écran en cours masque les couches (`visibility`) : un nouveau calcul ne doit pas les réafficher.
+    const visibility = host.style.visibility;
     host.style.cssText =
-      `all: initial; position: fixed; z-index: 2147483646; pointer-events: none; display: block; ` +
-      `left: ${f.left}px; top: ${f.top}px; width: ${f.width}px; height: ${f.height}px; overflow: hidden;`;
+      `all: initial; position: ${anchored ? 'absolute' : 'fixed'}; z-index: 2147483646; pointer-events: none; display: block; ` +
+      `left: ${f.left}px; top: ${f.top}px; width: ${f.width}px; height: ${f.height}px; overflow: hidden;` +
+      // `clip` ne crée pas de conteneur défilant : la barre peut coller à l'écran.
+      (anchored ? ' overflow: clip;' : '');
+    host.style.visibility = visibility;
     drawLayer(f.width, f.height);
     // La barre d'outils reste visible même si le haut de l'image est sorti de l'écran.
     const offset = target.toolbarOffset?.() ?? 0;
-    toolbar.style.top = `${Math.max(offset + 4, 4 - f.top)}px`;
+    frame.classList.toggle('anchored', anchored);
+    toolbar.style.marginTop = anchored ? `${offset + 4}px` : '';
+    toolbar.style.top = anchored ? '' : `${Math.max(offset + 4, 4 - f.top)}px`;
     bubbleLayer.replaceChildren(
       ...layout.blocks.map((b) => createBubbleElement(document, b, lang, (text) => tr.t('overlay.untranslated', { text }))),
     );
   };
 
   let lastKey = '';
+  // Un lot de tranches est d'un seul tenant : sa première image suffit à savoir comment il défile.
+  const canAnchor = (): boolean => target.elements[0] !== undefined && followsPage(target.elements[0]);
+  let anchored = canAnchor();
   const update = (): void => {
     raf = 0;
     if (destroyed) return;
     const r = target.rect();
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const layout = computeOverlayLayout({ left: r.left, top: r.top, width: r.width, height: r.height }, bubbles, viewport);
-    const key = `${target.present?.() ?? true}|${JSON.stringify(layout)}`;
+    // Ancrée, la couche est prête un écran à l'avance : elle entre dans la fenêtre en même temps que son image.
+    const ahead = anchored ? window.innerHeight : 0;
+    const viewport = { width: window.innerWidth, height: window.innerHeight + 2 * ahead };
+    const layout = computeOverlayLayout({ left: r.left, top: r.top + ahead, width: r.width, height: r.height }, bubbles, viewport);
+    const origin = anchored ? pageOrigin() : { x: 0, y: 0 };
+    // Arrondi : le rectangle et le défilement ont des décimales, leur différence ne doit pas varier d'une image à l'autre.
+    const px = (v: number): number => Math.round(v * 100) / 100;
+    layout.frame = { ...layout.frame, left: px(r.left - origin.x), top: px(r.top - origin.y) };
+    const key = `${anchored}|${target.present?.() ?? true}|${JSON.stringify(layout)}`;
     if (key === lastKey) return;
     lastKey = key;
     render(layout);
@@ -313,7 +338,10 @@ export function createOverlay(
   window.addEventListener('scroll', schedule, { capture: true, passive: true });
   window.addEventListener('resize', schedule, { passive: true });
   // Filet de sécurité : décalages de mise en page sans événement (images chargées en différé, etc.).
-  const interval = window.setInterval(schedule, 500);
+  const interval = window.setInterval(() => {
+    anchored = canAnchor();
+    schedule();
+  }, 500);
 
   function destroy(): void {
     if (destroyed) return;
@@ -356,6 +384,9 @@ export function createOverlay(
       handle.title = text ? `${text} · ${tr.t('overlay.menu.aria')}` : tr.t('overlay.menu.aria');
       toolbar.classList.toggle('busy', kind === 'busy');
       toolbar.classList.toggle('error', kind === 'error');
+    },
+    async rendered() {
+      while (!destroyed && bubbles.length > 0 && layerCanvas.dataset['state'] === undefined) await new Promise((r) => setTimeout(r, 60));
     },
     destroy,
   };

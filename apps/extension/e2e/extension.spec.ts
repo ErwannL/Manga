@@ -731,7 +731,7 @@ test.describe.serial('extension MV3', () => {
     await page.close();
   });
 
-  test('« Traduire toute la page » : progression n/total, petite image ignorée, 2e passage servi par le cache', async () => {
+  test('« Traduire toute la page » : bandeau de lecture, petite image ignorée, 2e passage servi par le cache', async () => {
     const popup0 = await openPopup();
     await popup0.locator('summary').click();
     await popup0.locator('#clear-cache').click();
@@ -750,21 +750,23 @@ test.describe.serial('extension MV3', () => {
       await closed;
       await page.bringToFront();
     };
-    const panel = page.locator('[data-manga-batch] .panel');
+    const veil = page.locator('[data-manga-veil]');
+    const statuses = page.locator('[data-manga-overlay] .status');
     const before = pipelineCalls;
 
     await runBatch();
+    await expect(veil.locator('.detail')).toContainText('sur 2');
     // Le lettrage de la grande page (1600×2400) occupe la page plusieurs secondes sur une machine lente.
-    await expect(panel).toContainText('Terminé : 2 image(s) traitée(s).', { timeout: 15_000 });
-    await expect(panel).toContainText('2 traduite(s), 0 depuis le cache local');
+    await expect(veil.locator('.title')).toHaveText('Bonne lecture !', { timeout: 30_000 });
+    await expect(veil).toHaveCount(0);
     await expect(page.locator('[data-manga-overlay]')).toHaveCount(2); // l'icône de 24 px est ignorée
     expect(pipelineCalls).toBe(before + 2);
-
-    await panel.getByRole('button', { name: 'Fermer' }).click();
-    await expect(page.locator('[data-manga-batch]')).toHaveCount(0);
+    await expect(page.locator('[data-manga-batch]')).toHaveCount(0); // rien dans le coin : la page est prête
 
     await runBatch(); // deuxième passage : tout vient du cache local, aucun appel (donc aucun quota)
-    await expect(panel).toContainText('0 traduite(s), 2 depuis le cache local', { timeout: 15_000 });
+    await expect(veil.locator('.title')).toHaveText('Bonne lecture !', { timeout: 30_000 });
+    await expect(veil).toHaveCount(0);
+    await expect(statuses).toHaveText([/cache local/, /cache local/]);
     expect(pipelineCalls).toBe(before + 2);
 
     const popup2 = await openPopup();
@@ -774,7 +776,7 @@ test.describe.serial('extension MV3', () => {
     await page.close();
   });
 
-  test('bande découpée en tranches (comme webtoons.com) : lots assemblés, bulles à cheval bien placées, suivi au défilement sans retraduire', async () => {
+  test('bande découpée en tranches (comme webtoons.com) : tout l’épisode sans défiler, lots assemblés, bulles à cheval bien placées, rien retraduit', async () => {
     const page = await context.newPage();
     const slicesUrl = new URL('slices.html', pageUrl).href;
     await page.goto(slicesUrl);
@@ -794,17 +796,19 @@ test.describe.serial('extension MV3', () => {
     await closed;
     await page.bringToFront();
 
-    // Lot 1 = les 4 tranches chargées. La 5e (pas encore chargée) est attendue quelques secondes pour servir de
-    // contexte, puis le lot part sans elle : 4 × 600 px CSS = 800×3000 px, 3 tranches d'envoi de 800×1568.
-    const panel = page.locator('[data-manga-batch] .panel');
-    await expect(panel).toContainText('Traduction de la page : 0/1');
-    await expect(panel).toContainText('Terminé : 1 image(s) traitée(s).', { timeout: 30_000 });
-    await expect(panel).toContainText('Les images qui se chargent en défilant seront traduites aussi.');
+    // Les 4 dernières tranches ne se chargent qu'à l'approche de l'écran : le bandeau parcourt l'épisode pour les avoir.
+    const veil = page.locator('[data-manga-veil]');
+    await expect(veil.locator('.title')).toHaveText('Bonne lecture !', { timeout: 40_000 });
+    await expect(veil).toHaveCount(0);
     const overlays = page.locator('[data-manga-overlay]');
-    await expect(overlays).toHaveCount(1);
-    expect(unitTileCalls).toBe(before + 3);
+    await expect(overlays).toHaveCount(2);
+    // Lots pleins de 4 tranches, chacun avec 40 % de sa voisine en contexte : 2400 + 240 px CSS = 800×3300 px, soit
+    // 3 tranches d'envoi par lot. Les bulles centrées sur le contexte sont laissées au lot voisin.
+    expect(unitTileCalls).toBe(before + 6);
+    const plan = planTiles({ width: 800, height: 3300 }, { heightRatio: UNIT_TILE.height / UNIT_TILE.width });
+    expect(plan.tiles).toHaveLength(3);
     const bubbles = page.locator('[data-manga-overlay] .bubble');
-    await expect(bubbles).toHaveText(['Tranche 1/3', 'Tranche 2/3', 'Tranche 3/3']);
+    await expect(bubbles).toHaveCount(6);
 
     // Une seule zone pour les 4 tranches, calée sur la page ; chaque bulle à sa place (milieu de chaque tranche d'envoi).
     const k = 640 / 800;
@@ -817,39 +821,30 @@ test.describe.serial('extension MV3', () => {
     const slice0 = (await page.locator('#slice-0').boundingBox())!;
     const host = (await overlays.first().boundingBox())!;
     expect(host.y).toBeCloseTo(slice0.y, 0);
-    expect(host.height).toBeCloseTo(4 * 600, 0);
-    const plan1 = planTiles({ width: 800, height: 3000 }, { heightRatio: UNIT_TILE.height / UNIT_TILE.width });
-    await expectBubbles(slice0.y, plan1.tiles.map((t) => t.y), 0);
+    expect(host.height).toBeCloseTo(4 * 600 + 0.4 * 600, 0);
+    await expectBubbles(slice0.y, plan.tiles.map((t) => t.y), 0);
 
     // Barre repliée : un petit bouton dans le coin ; pas de « Mode éditeur » pour un lot (pas d'image unique).
-    const handle = page.locator('[data-manga-overlay] button.handle');
+    const unit1 = overlays.first();
+    const handle = unit1.locator('button.handle');
     await expect(handle).toBeVisible();
-    await expect(page.locator('[data-manga-overlay] button', { hasText: 'Masquer' })).toBeHidden();
+    await expect(unit1.locator('button', { hasText: 'Masquer' })).toBeHidden();
     await handle.click();
-    await expect(page.locator('[data-manga-overlay] button', { hasText: 'Masquer' })).toBeVisible();
-    await expect(page.locator('[data-manga-overlay] button', { hasText: 'Mode éditeur' })).toBeHidden();
+    await expect(unit1.locator('button', { hasText: 'Masquer' })).toBeVisible();
+    await expect(unit1.locator('button', { hasText: 'Mode éditeur' })).toBeHidden();
     await handle.click();
 
-    // Défilement (comme un lecteur) : les tranches 5 à 8 se chargent, le lot 2 part tout seul, avec 40 % de la 4e en
-    // contexte au-dessus : 240 + 2400 px CSS = 800×3300 px, 3 tranches d'envoi.
-    for (let y = 0; y < 5200; y += 300) {
-      await page.evaluate((top) => window.scrollTo(0, top), y);
-      await page.waitForTimeout(40);
-    }
-    await expect(overlays).toHaveCount(2, { timeout: 30_000 });
-    await expect(bubbles).toHaveCount(6, { timeout: 30_000 });
-    await expect(panel).toContainText('Terminé : 2 image(s) traitée(s).', { timeout: 30_000 });
-    expect(unitTileCalls).toBe(before + 6);
+    // Le lecteur descend : le lot 2 est déjà là, avec le contexte pris sur la 4e tranche au-dessus.
+    await page.locator('#slice-4').scrollIntoViewIfNeeded();
+    await expect(overlays.nth(1)).toBeVisible();
     const slice4 = (await page.locator('#slice-4').boundingBox())!;
     const host2 = (await overlays.nth(1).boundingBox())!;
     expect(host2.y).toBeCloseTo(slice4.y - 0.4 * 600, 0);
     expect(host2.height).toBeCloseTo(0.4 * 600 + 4 * 600, 0);
-    const plan2 = planTiles({ width: 800, height: 3300 }, { heightRatio: UNIT_TILE.height / UNIT_TILE.width });
-    await expectBubbles(host2.y, plan2.tiles.map((t) => t.y), 3);
+    await expectBubbles(host2.y, plan.tiles.map((t) => t.y), 3);
 
     // Le site décharge une tranche du lot 1 (image d'attente) : la traduction du lot est masquée, sans morceaux d'image
     // qui flottent sur une zone vide ; elle revient avec l'image, sans nouvel appel.
-    const unit1 = overlays.first();
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(unit1).toBeVisible();
     await page.evaluate(() => (window as unknown as { unloadSlice(i: number): void }).unloadSlice(1));
@@ -867,8 +862,6 @@ test.describe.serial('extension MV3', () => {
     await expect(overlays).toHaveCount(2);
 
     // Sélection d'une tranche du lot 2 : tout le lot est retraduit (depuis le cache local), pas la tranche seule.
-    await page.locator('[data-manga-batch] .panel').getByRole('button', { name: 'Arrêter le suivi' }).click();
-    await expect(panel).toContainText('Suivi arrêté');
     await startSelectionFromPage(page, slicesUrl);
     await page.locator('#slice-6').click();
     await expect(page.locator('[data-manga-overlay] .status').last()).toContainText('3 depuis le cache local', { timeout: 30_000 });

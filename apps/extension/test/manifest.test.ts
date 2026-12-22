@@ -25,7 +25,7 @@ describe('manifest.json', () => {
   it('est un manifest MV3 valide (service worker, popup, icônes)', () => {
     expect(manifest.background.service_worker).toBe('background.js');
     expect(manifest.action.default_popup).toBe('popup.html');
-    expect(Object.keys(manifest.icons).sort()).toEqual(['128', '16', '48']);
+    expect(Object.keys(manifest.icons).sort()).toEqual(['128', '16', '32', '48']);
     expect(Number(manifest.minimum_chrome_version)).toBeGreaterThanOrEqual(102); // storage.session
   });
 

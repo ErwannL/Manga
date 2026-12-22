@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page de test : chapitre dont les images se chargent au défilement (images générées par le projet)</title>
+  <style>
+    html, body { margin: 0; background: #16181d; color: #e8e8e8; font: 16px system-ui, sans-serif; }
+    header { position: sticky; top: 0; z-index: 5; height: 56px; line-height: 56px; padding: 0 24px; background: #22252c; }
+    main { max-width: 640px; margin: 24px auto; }
+    /* Place réservée, espacées : des pages séparées (pas une bande découpée). */
+    img.page { display: block; width: 640px; height: 960px; margin: 0 0 12px; background: #2b2f38; }
+    /* box=1 : lecteur dans un conteneur défilant, la page elle-même ne bouge pas. */
+    body.box { height: 100vh; overflow: hidden; }
+    body.box main { max-width: none; height: calc(100vh - 56px); margin: 0; overflow-y: auto; }
+    body.box img.page { margin: 0 auto 12px; }
+    body.box footer { display: none; }
+    footer { height: 700px; padding: 24px; text-align: center; }
+  </style>
+</head>
+<body>
+  <header>Lecteur de test</header>
+  <main id="pages"></main>
+  <footer>Fin du chapitre</footer>
+  <script>
+    // Paramètres : n = nombre de pages ; unload=1 = le site vide les images loin de l'écran ; broken=i = page i en erreur ;
+    // box=1 = pages dans un conteneur défilant ; src = motif d'adresse des images ({i} = rang, à partir de 1).
+    const params = new URLSearchParams(location.search);
+    const n = Number(params.get('n') ?? 8);
+    document.body.classList.toggle('box', params.has('box'));
+    const pattern = params.get('src') ?? 'chapter-{i}.png';
+    // Image d'attente de taille normale, la même partout : ne doit jamais être traduite.
+    const WAITING = 'chapter-waiting.png';
+    window.keysSeen = [];
+    addEventListener('keydown', (e) => window.keysSeen.push(e.key));
+    const seen = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (isIntersecting) target.src = target.dataset.real;
+        else if (params.has('unload')) target.src = WAITING;
+      }
+    }, { rootMargin: '100px 0px' });
+    for (let i = 1; i <= n; i++) {
+      const img = document.createElement('img');
+      img.className = 'page';
+      img.id = `page-${i}`;
+      img.alt = `Page ${i}`;
+      img.dataset.real = String(i) === params.get('broken') ? 'absente.png' : pattern.replace('{i}', String(i));
+      img.src = WAITING;
+      document.getElementById('pages').append(img);
+      seen.observe(img);
+    }
+  </script>
+</body>
+</html>
