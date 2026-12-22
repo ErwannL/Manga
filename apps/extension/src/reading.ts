@@ -28,6 +28,8 @@ export interface ReadingHost {
   idle(): boolean;
   /** Prend en compte les images qui viennent de se charger. */
   scan(): void;
+  /** Premier passage terminé : ce qui n'est pas chargé ne viendra plus tout seul. */
+  scouted(): void;
   /** Lettrages demandés, dessinés à l'écran. */
   rendered(): Promise<void>;
   translated(): number;
@@ -180,6 +182,7 @@ export async function runReading(host: ReadingHost, tr: AppTranslator): Promise<
       await scout();
       chapter ??= host.images();
       scouted = 1;
+      host.scouted();
       await recall();
     } finally {
       guided = true;

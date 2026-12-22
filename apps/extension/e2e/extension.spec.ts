@@ -870,6 +870,27 @@ test.describe.serial('extension MV3', () => {
     await page.close();
   });
 
+  test('bande découpée en tranches sur une connexion lente : les tranches en retard rejoignent leur lot, pas de lot en morceaux', async () => {
+    const page = await context.newPage();
+    // Une tranche toutes les 400 ms, pendant que le lettrage du premier lot occupe la page plusieurs secondes.
+    const slicesUrl = new URL('slices.html?delai=400', pageUrl).href;
+    await page.goto(slicesUrl);
+    await page.waitForFunction(() => document.body.dataset['ready'] === 'true');
+    const tabId = await tabIdOf(slicesUrl);
+    const popup = await openPopup(`?tabId=${tabId}`);
+    const closed = popup.waitForEvent('close');
+    await popup.locator('#translate-all').click();
+    await closed;
+    await page.bringToFront();
+
+    const veil = page.locator('[data-manga-veil]');
+    await expect(veil.locator('.title')).toHaveText('Bonne lecture !', { timeout: 60_000 });
+    await expect(veil).toHaveCount(0);
+    await expect(page.locator('[data-manga-overlay]')).toHaveCount(2);
+    await expect(page.locator('[data-manga-overlay] .bubble')).toHaveCount(6);
+    await page.close();
+  });
+
   test('mémoire de série : modifier le glossaire invalide le cache local et déclenche un nouvel appel', async () => {
     const auth = await fetch(`${apiUrl}/auth/token`, {
       method: 'POST',

@@ -86,6 +86,8 @@ const chapterId = (): string => {
 };
 /** Attente (ms) d'une tranche voisine pas encore chargée avant de traduire le lot sans elle. */
 const NEIGHBOR_WAIT_MS = 4000;
+/** Passage régulier du suivi (ms), même si rien ne bouge sur la page : un lot finit par partir sans une voisine absente. */
+const SCAN_INTERVAL_MS = 2000;
 /** Hauteur de tranche maximale pour un lot assemblé : les tranches gardent la résolution de la page. */
 const UNIT_TILE_HEIGHT_RATIO_MAX = 2.4;
 /** Limites d'un canvas assemblé (côté et surface), sous celles des navigateurs. */
@@ -99,8 +101,8 @@ if (!g[GUARD]) {
   const overlays = new WeakMap<HTMLImageElement, OverlayController>();
   /** Images déjà traduites (ou en cours) : le suivi au défilement ne les retraduit pas. */
   let covered = new WeakSet<HTMLImageElement>();
-  /** Instant où les images propres d'un lot ont été vues chargées (attente des voisines). */
-  const loadedSince = new WeakMap<HTMLImageElement, number>();
+  /** Attente déjà comptée sur chaque tranche voisine pas encore chargée (ms), et dernier passage. */
+  const neighborWait = new WeakMap<HTMLImageElement, { ms: number; seenAt: number }>();
   /** Adresse (attributs src et srcset) de chaque image au moment où elle a été lue pour la traduction. */
   const srcAt = new WeakMap<HTMLImageElement, string>();
   const srcKey = (img: HTMLImageElement): string => `${img.getAttribute('src') ?? ''}\n${img.getAttribute('srcset') ?? ''}`;
@@ -180,14 +182,28 @@ if (!g[GUARD]) {
   /** Travail pour une image choisie (sélection, menu contextuel) : son lot si elle fait partie d'une bande. */
   const jobFor = (img: HTMLImageElement): Job => planJobs().find((j) => j.images.includes(img)) ?? { key: img, images: [img] };
 
-  /** Prêt à traduire : images propres chargées, et voisines chargées (ou attendues assez longtemps). */
-  const isReady = (job: Job): boolean => {
-    if (!job.images.every(isImageLoaded)) return false;
+  /**
+   * Voisine chargée, ou attendue assez longtemps. Seul le temps où la page répond est compté : figée plusieurs secondes par
+   * un gros dessin, elle n'a rien pu charger pendant ce temps.
+   */
+  const neighborOk = (img: HTMLImageElement | undefined): boolean => {
+    if (!img || isImageLoaded(img)) return true;
     const now = Date.now();
-    const since = loadedSince.get(job.key) ?? now;
-    loadedSince.set(job.key, since);
-    const neighborOk = (n: HTMLImageElement | undefined): boolean => !n || isImageLoaded(n) || now - since >= NEIGHBOR_WAIT_MS;
-    return neighborOk(job.before) && neighborOk(job.after);
+    const wait = neighborWait.get(img) ?? { ms: 0, seenAt: now };
+    wait.ms += Math.min(now - wait.seenAt, SCAN_INTERVAL_MS);
+    wait.seenAt = now;
+    neighborWait.set(img, wait);
+    return wait.ms >= NEIGHBOR_WAIT_MS;
+  };
+
+  /** Prêt à traduire : images propres chargées, et voisines chargées (ou attendues assez longtemps). */
+  const isReady = (job: Job, scouting: boolean): boolean => {
+    if (!job.images.every(isImageLoaded)) return false;
+    // Premier passage du bandeau : la tranche du dessous va se charger et rejoindre ce lot, ne pas le lancer en morceaux.
+    if (scouting && job.after && !covered.has(job.after) && isAwaited(job.after)) return false;
+    // Les deux voisines sont vues à chaque passage : leurs attentes se comptent en même temps.
+    const before = neighborOk(job.before);
+    return neighborOk(job.after) && before;
   };
 
   /** Contexte réellement utilisé par un lot (voisines lisibles), décidé à la capture. */
@@ -427,6 +443,8 @@ if (!g[GUARD]) {
     panel(): BatchPanel;
     /** Bandeau posé : le panneau se tait, et le chapitre est traduit dans l'ordre de lecture. */
     reading: boolean;
+    /** Le bandeau fait encore son premier passage, du haut en bas : les images pas chargées vont l'être. */
+    scouting: boolean;
     /** Lecture commencée sur un chapitre complet : pas de panneau tant qu'aucune nouvelle image ne se charge. */
     quiet: boolean;
     /** Raison d'un arrêt définitif (clé, quota, API injoignable). */
@@ -497,7 +515,7 @@ if (!g[GUARD]) {
     const ranked = s.pending.map((job) => ({ job, rank: urgency(job, s.reading) })).sort((a, b) => a.rank - b.rank);
     for (const { job } of ranked) {
       if (s.stopped || s.running >= CONCURRENCY) break;
-      if (!isReady(job)) continue;
+      if (!isReady(job, s.scouting)) continue;
       s.pending.splice(s.pending.indexOf(job), 1);
       s.running++;
       for (const img of job.images) busy.add(img);
@@ -519,7 +537,7 @@ if (!g[GUARD]) {
               covered.delete(img);
               overlays.get(img)?.destroy();
             }
-            return pump(s);
+            return replan(s);
           }
           for (const img of job.images) settled.add(img);
           s.counts.done++;
@@ -536,17 +554,26 @@ if (!g[GUARD]) {
             s.pending = [];
             s.stopWatching();
           }
-          pump(s);
+          replan(s);
           void report(s);
         });
     }
   };
 
-  /** Replanifie la page (images chargées, pas encore traduites ni en cours), lance ce qui est prêt, met le panneau à jour. */
-  const scan = (s: Session): void => {
+  /**
+   * Replanifie la page (images chargées, pas encore traduites ni en cours) et lance ce qui est prêt. Toujours avant de
+   * lancer : une tranche chargée depuis le dernier passage rejoint ainsi son lot, au lieu d'être traduite à part.
+   */
+  const replan = (s: Session): void => {
     if (s.stopped || s.quota || s.halted !== undefined || !s.watching) return;
     s.pending = planJobs((img) => covered.has(img) || busy.has(img)).filter((j) => j.images.every(isReal));
     pump(s);
+  };
+
+  /** Prend en compte les images qui viennent de se charger, et met le panneau à jour. */
+  const scan = (s: Session): void => {
+    if (s.stopped || s.quota || s.halted !== undefined || !s.watching) return;
+    replan(s);
     void report(s);
   };
 
@@ -568,6 +595,7 @@ if (!g[GUARD]) {
   const read = async (s: Session): Promise<void> => {
     if (s.reading) return;
     s.reading = true;
+    s.scouting = true;
     try {
       const end = await runReading(
         {
@@ -581,6 +609,10 @@ if (!g[GUARD]) {
           hasRoom: () => s.running < CONCURRENCY && s.pending.length === 0,
           idle: () => s.running === 0 && s.pending.length === 0,
           scan: () => scan(s),
+          scouted: () => {
+            s.scouting = false;
+            scan(s);
+          },
           rendered: async () => {
             await Promise.all(Array.from(document.images).map((img) => overlays.get(img)?.rendered()));
           },
@@ -594,6 +626,7 @@ if (!g[GUARD]) {
       if (s.quiet) s.counts = emptyCounts();
     } finally {
       s.reading = false;
+      s.scouting = false;
       void report(s);
     }
   };
@@ -647,6 +680,7 @@ if (!g[GUARD]) {
         return created;
       },
       reading: false,
+      scouting: false,
       quiet: false,
       halted: undefined,
       ratios: new Map(),
@@ -677,7 +711,7 @@ if (!g[GUARD]) {
     document.addEventListener('load', scheduleScan, true);
     window.addEventListener('scroll', scheduleScan, { capture: true, passive: true });
     // Voisines attendues trop longtemps : un lot finit par partir sans elles.
-    interval = window.setInterval(scheduleScan, 2000);
+    interval = window.setInterval(scheduleScan, SCAN_INTERVAL_MS);
     // Le bandeau se pose dès qu'il y a quelque chose à lire ; sinon, le panneau dit pourquoi il ne se passe rien.
     if (chapterImages().length > 0) void read(s);
     scan(s);
