@@ -6,6 +6,8 @@ import { clampRect, colorDistance, growRect, intersectRect, unionRect } from './
 import { refineGlyphs } from './glyph-refine.js';
 import { inpaintPatches } from './patchmatch.js';
 import { dilate3, dilateDisk, distanceToZero, erodeDisk, fillHoles, floodComponent, inpaintByCluster, inpaintHarmonic, modeColor, softMask, toFloatRgb } from './pixelops.js';
+import { labelRuns } from './runs.js';
+import type { Runs } from './runs.js';
 import type { MaskShape } from './shape.js';
 import type { Pixels, PxRect, Rgb, Surface } from './types.js';
 
@@ -51,6 +53,8 @@ export interface InteriorInput {
   clipLeak?: boolean;
   /** Seul un contour fermé est utile (recherche décalée) : la recherche « contour ouvert », coûteuse, est sautée. */
   closedOnly?: boolean;
+  /** Couleur de fond trouvée : `false` arrête l'analyse avant l'affinage des glyphes (résultat `undefined`). */
+  accept?: (fill: Rgb) => boolean;
 }
 
 const inEllipse = (box: PxRect, x: number, y: number, scale: number): boolean => {
@@ -91,9 +95,55 @@ function candidateColors(px: Pixels, inRegion: Uint8Array, max: number): Rgb[] {
   return out;
 }
 
+/** 1 sur les pixels à plus de `tol` de la couleur `c` (plus grand écart par canal). */
+function farFrom(px: Pixels, c: Rgb, tol: number): Uint8Array {
+  const { data } = px;
+  const out = new Uint8Array(px.width * px.height);
+  for (let i = 0, o = 0; i < out.length; i++, o += 4)
+    if (Math.abs((data[o] ?? 0) - c.r) > tol || Math.abs((data[o + 1] ?? 0) - c.g) > tol || Math.abs((data[o + 2] ?? 0) - c.b) > tol) out[i] = 1;
+  return out;
+}
+
+/** Partie d'un masque de largeur `w`, dans son propre tableau. */
+function cropMask(mask: Uint8Array, w: number, x0: number, y0: number, cw: number, ch: number): Uint8Array {
+  const out = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) out.set(mask.subarray((y + y0) * w + x0, (y + y0) * w + x0 + cw), y * cw);
+  return out;
+}
+
+/** Même chose pour des pixels RGBA. */
+function cropPixels(data: ArrayLike<number>, w: number, x0: number, y0: number, cw: number, ch: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(cw * ch * 4);
+  for (let y = 0, o = 0; y < ch; y++) {
+    const from = ((y + y0) * w + x0) * 4;
+    for (let k = 0; k < cw * 4; k++, o++) out[o] = data[from + k]!;
+  }
+  return out;
+}
+
+/** Composante du fond autour du texte : ses plages (de `start` à `end`, exclu), son nombre de pixels, son cadre. */
+interface Part {
+  runs: number[];
+  start: (run: number) => number;
+  end: (run: number) => number;
+  size: number;
+  /** Pixels dans la zone de recherche. */
+  overlap: number;
+  /** Touche un bord de la fenêtre qui n'est pas un bord de l'image. */
+  leak: boolean;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+interface Parts {
+  runs: Runs;
+  parts: Part[];
+}
+
 interface Attempt {
   interior: Uint8Array;
-  grown: Uint8Array;
   score: number;
   area: number;
   fill: Rgb;
@@ -122,12 +172,10 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   const sr = intersectRect(growRect(input.seed, margin, margin), win);
   if (!sr) return undefined;
   const inSeed = new Uint8Array(n);
-  let seedCount = 0;
-  for (let y = sr.y - win.y; y < sr.y - win.y + sr.height; y++)
-    for (let x = sr.x - win.x; x < sr.x - win.x + sr.width; x++) {
-      inSeed[y * w + x] = 1;
-      seedCount++;
-    }
+  const [seedX0, seedY0] = [sr.x - win.x, sr.y - win.y];
+  const [seedX1, seedY1] = [seedX0 + sr.width, seedY0 + sr.height];
+  for (let y = seedY0; y < seedY1; y++) inSeed.fill(1, y * w + seedX0, y * w + seedX1);
+  const seedCount = sr.width * sr.height;
   if (seedCount < 9) return undefined;
 
   const cands = candidateColors(px, inSeed, 3);
@@ -135,7 +183,6 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   if (cands.length === 0) return undefined;
 
   const bboxW = { x: input.bbox.x - win.x, y: input.bbox.y - win.y, width: input.bbox.width, height: input.bbox.height };
-  const dist = (i: number, c: Rgb): number => colorDistance({ r: px.data[i * 4] ?? 0, g: px.data[i * 4 + 1] ?? 0, b: px.data[i * 4 + 2] ?? 0 }, c);
   const edgeOk = (x0: number, y0: number, x1: number, y1: number): boolean =>
     !((x0 <= 0 && win.x > 0) || (y0 <= 0 && win.y > 0) || (x1 >= w - 1 && win.x + w < SW) || (y1 >= h - 1 && win.y + h < SH));
 
@@ -162,18 +209,74 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
     return m;
   };
   const insideBox = (p: number, scale: number): boolean => boxMask(scale)[p] === 1;
+  // La même forme par lignes (elle est convexe) : première colonne, et colonne qui suit la dernière.
+  const boxSpans = new Map<number, Int32Array>();
+  const boxSpan = (scale: number): Int32Array => {
+    let spans = boxSpans.get(scale);
+    if (spans) return spans;
+    const mask = boxMask(scale);
+    spans = new Int32Array(2 * h);
+    for (let y = 0; y < h; y++) {
+      let a = y * w;
+      let b = a + w;
+      while (a < b && !mask[a]) a++;
+      while (b > a && !mask[b - 1]) b--;
+      spans[2 * y] = a - y * w;
+      spans[2 * y + 1] = b - y * w;
+    }
+    boxSpans.set(scale, spans);
+    return spans;
+  };
   // Un trait qui traverse la bulle (cadre de case vu par transparence) la coupe en deux parts de fond : une part franche, entièrement
   // dans l'ellipse de la boîte du modèle et assez grande, est une partie de la bulle (la ligne de texte du dessous), pas du décor.
-  const splitPart = (pixels: number[]): boolean => {
-    if (input.barrier !== 'ellipse' || pixels.length < 0.03 * ((Math.PI / 4) * input.bbox.width * input.bbox.height)) return false;
+  const splitPart = (part: Part, runs: Runs): boolean => {
+    if (input.barrier !== 'ellipse' || part.size < 0.03 * ((Math.PI / 4) * input.bbox.width * input.bbox.height)) return false;
+    const spans = boxSpan(1.0);
     let inside = 0;
-    for (const p of pixels) if (insideBox(p, 1.0)) inside++;
-    return inside >= 0.9 * pixels.length;
+    for (const r of part.runs) inside += Math.max(0, Math.min(part.end(r), spans[2 * runs.y[r]! + 1]!) - Math.max(part.start(r), spans[2 * runs.y[r]!]!));
+    return inside >= 0.9 * part.size;
+  };
+  /**
+   * Composantes d'un fond qui touchent la zone de recherche, la plus recouvrante d'abord (à égalité, la première rencontrée). Recherche
+   * décalée : chacune est rognée à la forme de la boîte élargie.
+   */
+  const partsOf = (mask: Uint8Array): Parts => {
+    const runs = labelRuns(mask, w, h);
+    const clip = input.clipLeak ? boxSpan(CLIP_LEAK_SCALE) : undefined;
+    const start = (r: number): number => (clip ? Math.max(runs.x0[r]!, clip[2 * runs.y[r]!]!) : runs.x0[r]!);
+    const end = (r: number): number => (clip ? Math.min(runs.x1[r]!, clip[2 * runs.y[r]! + 1]!) : runs.x1[r]!);
+    const byLabel = new Map<number, Part>();
+    for (let r = 0; r < runs.count; r++) {
+      const y = runs.y[r]!;
+      if (y < seedY0 || y >= seedY1 || runs.x0[r]! >= seedX1 || runs.x1[r]! <= seedX0 || byLabel.has(runs.label[r]!)) continue;
+      byLabel.set(runs.label[r]!, { runs: [], start, end, size: 0, overlap: 0, leak: false, x0: w, y0: h, x1: -1, y1: -1 });
+    }
+    for (let r = 0; r < runs.count; r++) {
+      const part = byLabel.get(runs.label[r]!);
+      if (!part) continue;
+      const a = start(r);
+      const b = end(r);
+      if (a >= b) continue;
+      const y = runs.y[r]!;
+      part.runs.push(r);
+      part.size += b - a;
+      if (y >= seedY0 && y < seedY1) part.overlap += Math.max(0, Math.min(b, seedX1) - Math.max(a, seedX0));
+      if (a < part.x0) part.x0 = a;
+      if (b - 1 > part.x1) part.x1 = b - 1;
+      if (y < part.y0) part.y0 = y;
+      if (y > part.y1) part.y1 = y;
+    }
+    const parts = [...byLabel.values()].filter((p) => p.size > 0).sort((a, b) => b.overlap - a.overlap);
+    for (const p of parts) p.leak = !edgeOk(p.x0, p.y0, p.x1, p.y1);
+    return { runs, parts };
   };
   const tryCandidate = (c: Rgb, bounded: boolean): Attempt | undefined => {
-    const passable = new Uint8Array(n);
+    const passable = farFrom(px, c, tol);
     for (let i = 0; i < n; i++) {
-      if (dist(i, c) > tol) continue;
+      if (passable[i]) {
+        passable[i] = 0;
+        continue;
+      }
       if (bounded) {
         const x = (i % w) + 0.5;
         const y = Math.floor(i / w) + 0.5;
@@ -183,73 +286,59 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
       }
       passable[i] = 1;
     }
+    // Une érosion de moins d'un pixel ne retire rien : k = 0 et k = 1 partent des mêmes composantes.
+    let whole: Parts | undefined;
     const attemptK = (k: number): Attempt | undefined => {
-      const eroded = k === 0 ? passable : erodeDisk(passable, w, h, k - 0.01, true);
-      // Composantes de fond qui recouvrent la zone de recherche : la plus recouvrante ne doit pas déborder ; les autres, si elles ne
-      // débordent pas non plus, lui sont réunies (une ombre du dessin, un détail sous une bulle translucide coupent le fond en morceaux).
-      const seen = new Uint8Array(n);
-      const comps: Array<{ pixels: number[]; overlap: number; leak: boolean }> = [];
-      for (let i = 0; i < n; i++) {
-        if (!inSeed[i] || !eroded[i] || seen[i]) continue;
-        const flooded = floodComponent(eroded, w, h, i, seen);
-        const comp = input.clipLeak
-          ? { ...flooded, pixels: flooded.pixels.filter((p) => insideBox(p, CLIP_LEAK_SCALE)) }
-          : flooded;
-        if (comp.pixels.length === 0) continue;
-        let x0 = w;
-        let y0 = h;
-        let x1 = -1;
-        let y1 = -1;
-        let overlap = 0;
-        for (const p of comp.pixels) {
-          const x = p % w;
-          const y = (p - x) / w;
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          if (y > y1) y1 = y;
-          if (inSeed[p]) overlap++;
+      const found = k <= 1 ? (whole ??= partsOf(passable)) : partsOf(erodeDisk(passable, w, h, k - 0.01, true));
+      const { runs, parts } = found;
+      const best = parts[0];
+      if (!best || best.leak) return undefined;
+      const kept = parts.filter((c) => !c.leak && (c === best || c.overlap >= Math.max(20, 0.02 * seedCount) || splitPart(c, runs)));
+      // La suite ne regarde que le cadre de ces composantes (dilatation et un pixel de bord compris), bien plus petit que la fenêtre.
+      const cx0 = Math.max(0, Math.min(...kept.map((c) => c.x0)) - k - 1);
+      const cy0 = Math.max(0, Math.min(...kept.map((c) => c.y0)) - k - 1);
+      const cw = Math.min(w, Math.max(...kept.map((c) => c.x1)) + k + 2) - cx0;
+      const ch = Math.min(h, Math.max(...kept.map((c) => c.y1)) + k + 2) - cy0;
+      const cn = cw * ch;
+      const core = new Uint8Array(cn);
+      for (const part of kept)
+        for (const r of part.runs) {
+          const row = (runs.y[r]! - cy0) * cw - cx0;
+          if (part.start(r) < part.end(r)) core.fill(1, row + part.start(r), row + part.end(r));
         }
-        comps.push({ pixels: comp.pixels, overlap, leak: !edgeOk(x0, y0, x1, y1) });
-      }
-      if (comps.length === 0) return undefined;
-      comps.sort((a, b) => b.overlap - a.overlap);
-      const best = comps[0]!;
-      if (best.leak) return undefined;
-      const core = new Uint8Array(n);
-      for (const comp of comps) {
-        if (comp.leak) continue;
-        if (comp !== best && comp.overlap < Math.max(20, 0.02 * seedCount) && !splitPart(comp.pixels)) continue;
-        for (const p of comp.pixels) core[p] = 1;
-      }
       // Rendu à sa taille : dilatation géodésique dans le fond.
-      const grown = k === 0 ? core : dilate3(core, w, h, k, passable);
-      const filled = fillHoles(grown, w, h);
+      const grown = k === 0 ? core : dilate3(core, cw, ch, k, cropMask(passable, w, cx0, cy0, cw, ch));
+      const filled = fillHoles(grown, cw, ch);
       // Intérieur démesuré (deux bulles sans trait entre elles, fuite par une brèche large) : borné à la forme de la boîte du modèle.
       let total = 0;
-      for (let i = 0; i < n; i++) total += filled[i] ?? 0;
+      for (let i = 0; i < cn; i++) total += filled[i]!;
       const boxArea = input.barrier === 'ellipse' ? (Math.PI / 4) * input.bbox.width * input.bbox.height : input.bbox.width * input.bbox.height;
-      if (total > 1.35 * boxArea) {
-        const big = boxMask(1.25);
-        for (let i = 0; i < n; i++) if (filled[i] && !big[i]) filled[i] = 0;
-      }
+      const big = total > 1.35 * boxArea ? boxMask(1.25) : undefined;
       let holes = 0;
       let area = 0;
       let solid = 0;
-      for (let i = 0; i < n; i++) {
-        if (!filled[i]) continue;
-        area++;
-        if (grown[i]) solid++;
-        if (!grown[i] && inSeed[i]) holes++;
-      }
+      for (let y = 0, i = 0; y < ch; y++)
+        for (let x = 0, p = (y + cy0) * w + cx0; x < cw; x++, i++, p++) {
+          if (!filled[i]) continue;
+          if (big && !big[p]) {
+            filled[i] = 0;
+            continue;
+          }
+          area++;
+          if (grown[i]) solid++;
+          else if (inSeed[p]) holes++;
+        }
       // Le fond de la bulle en est la majeure partie : un anneau fin (le trait du contour, glyphes collés compris) qui enferme la bulle
       // n'est pas « le fond ».
       if (solid < 0.35 * area) return undefined;
       // Les glyphes sont une minorité de l'intérieur : sinon c'est un anneau de fond autour d'autre chose (une bulle, un personnage).
       if (holes < 6 || holes > 0.5 * area) return undefined;
       if (area > 2.6 * input.bbox.width * input.bbox.height || area < 0.25 * seedCount) return undefined;
-      const fill = modeColor(px.data, n, (i) => grown[i] === 1) ?? c;
-      return { interior: filled, grown, score: holes, area, fill, closure: bounded ? 'bounded' : 'closed' };
+      const interior = new Uint8Array(n);
+      for (let y = 0; y < ch; y++) interior.set(filled.subarray(y * cw, (y + 1) * cw), (y + cy0) * w + cx0);
+      const crop = cropPixels(px.data, w, cx0, cy0, cw, ch);
+      const fill = modeColor(crop, cn, (i) => grown[i] === 1) ?? c;
+      return { interior, score: holes, area, fill, closure: bounded ? 'bounded' : 'closed' };
     };
     if (bounded) return attemptK(0) ?? attemptK(1);
     // Fuite par une brèche étroite du trait : l'intérieur à k = 0 est bien plus grand que celui à k = 2 (qui ferme les brèches de 4 px).
@@ -277,7 +366,7 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
     else tol = input.tol ?? FILL_TOLERANCE;
   }
   if (!chosen && !input.closedOnly) chosen = search(true);
-  if (!chosen) return undefined;
+  if (!chosen || input.accept?.(chosen.fill) === false) return undefined;
 
   // Fuite par un col étroit (contour interrompu, queue) : on coupe les cols plus étroits que ~2 r et on garde le corps de la bulle.
   sealNecks(chosen.interior, inSeed, w, h, Math.max(4, Math.round(Math.min(input.bbox.width, input.bbox.height) * 0.05)));
@@ -287,8 +376,8 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   adoptNearbyInk(px, w, h, chosen.interior, chosen.fill, tol, (i, scale) => insideBox(i, scale), chosen.closure === 'bounded' ? 1.2 : 0.93);
 
   // Glyphes : pixels de l'intérieur qui s'écartent du fond, puis affinage (ponctuation, glyphes collés au contour, halo).
-  const glyph0 = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (chosen.interior[i] && dist(i, chosen.fill) > tol) glyph0[i] = 1;
+  const glyph0 = farFrom(px, chosen.fill, tol);
+  for (let i = 0; i < n; i++) if (!chosen.interior[i]) glyph0[i] = 0;
   const seedW = { x: input.seed.x - win.x, y: input.seed.y - win.y, width: input.seed.width, height: input.seed.height };
   const refined = refineGlyphs({ pixels: px, interior: chosen.interior, glyph: glyph0, fill: chosen.fill, seed: seedW });
   const glyph = refined.glyph;
@@ -330,7 +419,7 @@ export function sealNecks(interior: Uint8Array, inSeed: Uint8Array, w: number, h
   const seen = new Uint8Array(n);
   let seedCount = 0;
   for (let i = 0; i < n; i++) if (inSeed[i] && interior[i]) seedCount++;
-  let best: number[] | undefined;
+  let best: Int32Array | undefined;
   let bestOverlap = 0;
   for (let i = 0; i < n; i++) {
     if (!eroded[i] || seen[i]) continue;
@@ -466,13 +555,12 @@ export function frameLineMask(w: number, h: number, dark: Uint8Array): Uint8Arra
  */
 export function adoptNearbyInk(px: Pixels, w: number, h: number, interior: Uint8Array, fill: Rgb, tol: number, within?: (i: number, scale: number) => boolean, centerScale = 1.2): void {
   const n = w * h;
-  const near = (i: number): boolean => colorDistance({ r: px.data[i * 4] ?? 0, g: px.data[i * 4 + 1] ?? 0, b: px.data[i * 4 + 2] ?? 0 }, fill) <= tol;
   const ink = new Uint8Array(n);
-  const nonFill = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (!near(i)) nonFill[i] = 1;
+  const nonFill = farFrom(px, fill, tol);
+  const near = (i: number): boolean => nonFill[i] === 0;
   const lines = frameLineMask(w, h, nonFill);
   // Les traits de cadre sont ôtés de l'encre : un glyphe qui les touche redevient un amas isolé de la taille d'un caractère.
-  for (let i = 0; i < n; i++) if (!near(i) && !lines[i]) ink[i] = 1;
+  for (let i = 0; i < n; i++) if (nonFill[i] && !lines[i]) ink[i] = 1;
   const joined = dilate3(ink, w, h, 1);
   const seen = new Uint8Array(n);
   interface C { pixels: number[]; x0: number; y0: number; x1: number; y1: number; inside: number; depth: number }
@@ -580,7 +668,7 @@ function withThinStrokes(data: ArrayLike<number>, soft: Uint8Array, known: Uint8
   const luma = new Float32Array(n);
   for (let i = 0; i < n; i++) luma[i] = 0.299 * (data[i * 4] ?? 0) + 0.587 * (data[i * 4 + 1] ?? 0) + 0.114 * (data[i * 4 + 2] ?? 0);
   const ring = dilate3(soft, w, h, 4);
-  const unknown = Uint8Array.from(soft);
+  const unknown = new Uint8Array(soft);
   const R = 4;
   const win: number[] = [];
   for (let y = 0; y < h; y++)
@@ -983,10 +1071,11 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
   const others = options.others ?? [];
   const exclude = options.exclude ?? [];
   const step = Math.max(12, Math.round(input.bbox.height * 0.2));
+  const fillFits = (fill: Rgb): boolean => !input.hint || colorDistance(fill, input.hint) <= 45;
   /** Écart de logarithme au nombre de caractères attendu, ou undefined si l'analyse n'est pas plausible (pas du texte de cette bulle). */
   const plausible = (an: InteriorAnalysis, countChars = true): number | undefined => {
     // Le fond a la couleur annoncée par le modèle (une zone de peau ou de décor claire n'est pas une bulle blanche).
-    if (input.hint && colorDistance(an.fill, input.hint) > 45) return undefined;
+    if (!fillFits(an.fill)) return undefined;
     // Entourée d'un trait sombre : une zone claire du dessin (peau, mur) n'a pas de contour.
     if (colorDistance(an.fill, input.hint ?? an.fill) > 22 && contourDarkness(an) < 0.5) return undefined;
     // L'amas de glyphes a une taille qui compte face à la bulle.
@@ -1017,7 +1106,7 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
   const floor = first ? 1.15 * glyphCount(first) * density(first) : 0;
   for (const k of [1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) {
     const dy = k * step;
-    const shifted: InteriorInput = { ...input, clipLeak: true, closedOnly: true, bbox: shiftRect(input.bbox, dy), seed: shiftRect(input.seed, dy) };
+    const shifted: InteriorInput = { ...input, clipLeak: true, closedOnly: true, accept: fillFits, bbox: shiftRect(input.bbox, dy), seed: shiftRect(input.seed, dy) };
     if (shifted.bbox.y < 0 || shifted.bbox.y + shifted.bbox.height > surface.height) continue;
     // Rien à trouver dans une fenêtre sans encre (aplat) : on évite l'analyse complète.
     if (!hasInk(surface, shifted.bbox)) continue;

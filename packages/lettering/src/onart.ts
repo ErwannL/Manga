@@ -291,22 +291,31 @@ function descreen(px: Pixels): Pixels {
   if (count < SCREENTONE_DENSITY * w * h) return px;
   let cur = px.data;
   for (let pass = 0; pass < 2; pass++) {
+    // Moyenne 3x3 en deux temps (colonnes, puis lignes) : sommes entières, donc exactement la même moyenne.
     const out = new Uint8ClampedArray(cur.length);
-    for (let y = 0; y < h; y++)
+    const sums = new Uint16Array(w * 3);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - 1);
+      const y1 = Math.min(h - 1, y + 1);
+      sums.fill(0);
+      for (let yy = y0; yy <= y1; yy++)
+        for (let x = 0, o = yy * w * 4, q = 0; x < w; x++, o += 4, q += 3) {
+          sums[q] = sums[q]! + cur[o]!;
+          sums[q + 1] = sums[q + 1]! + cur[o + 1]!;
+          sums[q + 2] = sums[q + 2]! + cur[o + 2]!;
+        }
       for (let x = 0; x < w; x++) {
         const o = (y * w + x) * 4;
+        const left = x > 0 ? 3 : 0;
+        const right = x < w - 1 ? 3 : 0;
+        const count = (y1 - y0 + 1) * (1 + left / 3 + right / 3);
         for (let c = 0; c < 3; c++) {
-          let sum = 0;
-          let n = 0;
-          for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++)
-            for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
-              sum += cur[(yy * w + xx) * 4 + c]!;
-              n++;
-            }
-          out[o + c] = sum / n;
+          const q = x * 3 + c;
+          out[o + c] = (sums[q]! + (left ? sums[q - 3]! : 0) + (right ? sums[q + 3]! : 0)) / count;
         }
         out[o + 3] = 255;
       }
+    }
     cur = out;
   }
   return { width: w, height: h, data: cur };

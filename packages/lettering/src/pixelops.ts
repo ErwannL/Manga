@@ -2,76 +2,109 @@
 // et reconstruction harmonique. Aucune dépendance au DOM : tout travaille sur des tableaux typés.
 import type { Rgb } from './types.js';
 
-const INF = 1e20;
-
 /** Distance euclidienne de chaque pixel à 1 au pixel à 0 le plus proche (0 sur les pixels à 0). Le bord de la fenêtre compte comme un 0. */
 export function distanceToZero(inside: Uint8Array, w: number, h: number): Float32Array {
-  const pw = w + 2;
-  const ph = h + 2;
-  const f = new Float64Array(pw * ph);
-  for (let y = 0; y < ph; y++)
-    for (let x = 0; x < pw; x++) {
-      const border = x === 0 || y === 0 || x === pw - 1 || y === ph - 1;
-      f[y * pw + x] = border || !inside[(y - 1) * w + (x - 1)] ? 0 : INF;
-    }
-  const n = Math.max(pw, ph);
-  const v = new Int32Array(n);
-  const z = new Float64Array(n + 1);
-  const line = new Float64Array(n);
-  // Passe 1D sur une ligne (début `base`, pas `stride`), en place.
-  const pass = (len: number, base: number, stride: number): void => {
-    for (let i = 0; i < len; i++) line[i] = f[base + i * stride]!;
-    let k = 0;
-    v[0] = 0;
-    z[0] = -INF;
-    z[1] = INF;
-    for (let q = 1; q < len; q++) {
-      const lq = line[q]! + q * q;
-      let p = v[k]!;
-      let s = (lq - (line[p]! + p * p)) / (2 * q - 2 * p);
-      while (s <= z[k]!) {
-        k--;
-        p = v[k]!;
-        s = (lq - (line[p]! + p * p)) / (2 * q - 2 * p);
-      }
-      k++;
-      v[k] = q;
-      z[k] = s;
-      z[k + 1] = INF;
-    }
-    k = 0;
-    for (let q = 0; q < len; q++) {
-      while (z[k + 1]! < q) k++;
-      const p = v[k]!;
-      f[base + q * stride] = (q - p) * (q - p) + line[p]!;
-    }
-  };
-  for (let x = 0; x < pw; x++) pass(ph, x, pw);
-  for (let y = 0; y < ph; y++) pass(pw, y * pw, 1);
   const out = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = Math.sqrt(f[(y + 1) * pw + (x + 1)]!);
+  // 1. Distance au 0 le plus proche dans la même colonne (bords compris) : deux balayages, ligne par ligne.
+  const col = new Int32Array(w * h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (inside[i]) col[i] = y === 0 ? 1 : col[i - w]! + 1;
+  for (let y = h - 1; y >= 0; y--)
+    for (let x = 0, i = y * w; x < w; x++, i++) {
+      const below = y === h - 1 ? 1 : col[i + w]! + 1;
+      if (below < col[i]!) col[i] = below;
+    }
+  // 2. Par ligne, enveloppe inférieure des paraboles de ces distances (Meijster et al.), en entiers ; colonnes 0 et w + 1 : bords.
+  const len = w + 2;
+  const g = new Int32Array(len);
+  const site = new Int32Array(len);
+  const from = new Int32Array(len);
+  for (let y = 0; y < h; y++) {
+    const base = y * w - 1;
+    for (let x = 1; x <= w; x++) {
+      const d = col[base + x]!;
+      g[x] = d * d;
+    }
+    let q = 0;
+    site[0] = 0;
+    from[0] = 0;
+    for (let u = 1; u < len; u++) {
+      const gu = g[u]!;
+      while (q >= 0) {
+        const t = from[q]!;
+        const a = t - site[q]!;
+        const b = t - u;
+        if (a * a + g[site[q]!]! <= b * b + gu) break;
+        q--;
+      }
+      if (q < 0) {
+        q = 0;
+        site[0] = u;
+        from[0] = 0;
+        continue;
+      }
+      const i = site[q]!;
+      const start = 1 + Math.floor((u * u - i * i + gu - g[i]!) / (2 * (u - i)));
+      if (start < len) {
+        q++;
+        site[q] = u;
+        from[q] = start;
+      }
+    }
+    for (let u = len - 1; u >= 1; u--) {
+      if (u <= w) {
+        const a = u - site[q]!;
+        out[base + u] = Math.sqrt(a * a + g[site[q]!]!);
+      }
+      if (u === from[q]) q--;
+    }
+  }
+  return out;
+}
+
+/** Plus grand carré entier de distance qui reste à au plus `r` (même arrondi que `distanceToZero`). */
+function squaredReach(r: number): number {
+  let m = Math.floor(r * r) + 1;
+  while (m > 0 && Math.fround(Math.sqrt(m)) > r) m--;
+  return m;
+}
+
+/** Pixels dont le carré de la distance à un pixel de `seed` est au plus `limit` : quatre balayages, coût indépendant du rayon. */
+function spreadDisk(seed: Uint8Array, w: number, h: number, limit: number): Uint8Array {
+  // Très petits disques : exactement le carré 3x3 (jusqu'à √3) ou 5x5 (jusqu'à √8).
+  if (limit === 2 || limit === 3) return dilateBox(seed, w, h, 1);
+  if (limit === 8) return dilateBox(seed, w, h, 2);
+  const r = Math.floor(Math.sqrt(limit));
+  const reach = Int32Array.from({ length: r + 1 }, (_, g) => Math.floor(Math.sqrt(limit - g * g)));
+  // Distance au pixel de `seed` le plus proche dans la colonne, plafonnée à r + 1.
+  const col = new Uint16Array(w * h);
+  for (let y = 0, i = 0; y < h; y++)
+    for (let x = 0; x < w; x++, i++) if (!seed[i]) col[i] = y === 0 ? r + 1 : Math.min(r + 1, col[i - w]! + 1);
+  for (let i = w * (h - 1) - 1; i >= 0; i--) {
+    const below = col[i + w]! + 1;
+    if (below < col[i]!) col[i] = below;
+  }
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const base = y * w;
+    let until = -1;
+    for (let x = 0; x < w; x++) {
+      const g = col[base + x]!;
+      if (g <= r) until = Math.max(until, x + reach[g]!);
+      if (x <= until) out[base + x] = 1;
+    }
+    let since = w;
+    for (let x = w - 1; x >= 0; x--) {
+      const g = col[base + x]!;
+      if (g <= r) since = Math.min(since, x - reach[g]!);
+      if (x >= since) out[base + x] = 1;
+    }
+  }
   return out;
 }
 
 /** Pixels à au plus `r` px d'un pixel de `seed` (disque). */
 export function dilateDisk(seed: Uint8Array, w: number, h: number, r: number): Uint8Array {
-  const out = new Uint8Array(w * h);
-  if (r <= 0) {
-    out.set(seed);
-    return out;
-  }
-  const inv = new Uint8Array(w * h);
-  for (let i = 0; i < inv.length; i++) inv[i] = seed[i] ? 0 : 1;
-  // Pas de bord virtuel ici : un 0 est un pixel de `seed` ; on utilise `distanceToZero` sur l'inverse, le bord y est un 0 parasite.
-  // On l'évite en travaillant sur une fenêtre élargie.
-  const pw = w + 2 * Math.ceil(r) + 2;
-  const ph = h + 2 * Math.ceil(r) + 2;
-  const off = Math.ceil(r) + 1;
-  const big = new Uint8Array(pw * ph).fill(1);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) big[(y + off) * pw + x + off] = inv[y * w + x]!;
-  const d = distanceToZero(big, pw, ph);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = seed[y * w + x] || d[(y + off) * pw + x + off]! <= r ? 1 : 0;
-  return out;
+  return r <= 0 ? new Uint8Array(seed) : spreadDisk(seed, w, h, squaredReach(r));
 }
 
 /**
@@ -79,25 +112,19 @@ export function dilateDisk(seed: Uint8Array, w: number, h: number, r: number): U
  * `edgeIsInside` (le fond se prolonge au-delà de la fenêtre : un fond qui touche le bord doit continuer à le toucher).
  */
 export function erodeDisk(mask: Uint8Array, w: number, h: number, r: number, edgeIsInside = false): Uint8Array {
-  const out = new Uint8Array(w * h);
-  if (!edgeIsInside) {
-    const d = distanceToZero(mask, w, h);
-    for (let i = 0; i < out.length; i++) out[i] = mask[i] && d[i]! > r ? 1 : 0;
-    return out;
-  }
-  const pad = Math.ceil(r) + 2;
-  const pw = w + 2 * pad;
-  const ph = h + 2 * pad;
-  const big = new Uint8Array(pw * ph).fill(1);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) big[(y + pad) * pw + x + pad] = mask[y * w + x]!;
-  const d = distanceToZero(big, pw, ph);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = mask[y * w + x] && d[(y + pad) * pw + x + pad]! > r ? 1 : 0;
+  const limit = squaredReach(r);
+  const absent = new Uint8Array(w * h);
+  for (let i = 0; i < absent.length; i++) absent[i] = mask[i] ? 0 : 1;
+  const out = limit > 0 ? spreadDisk(absent, w, h, limit) : absent;
+  const band = edgeIsInside ? 0 : Math.floor(Math.sqrt(limit));
+  for (let y = 0, i = 0; y < h; y++)
+    for (let x = 0; x < w; x++, i++) out[i] = out[i] || x < band || y < band || x >= w - band || y >= h - band ? 0 : 1;
   return out;
 }
 
 /** Dilatation par un carré de côté 2r+1 (= r dilatations 3x3) : deux passes à une dimension, coût indépendant de `r`. */
 function dilateBox(seed: Uint8Array, w: number, h: number, r: number): Uint8Array {
-  if (r <= 0) return Uint8Array.from(seed);
+  if (r <= 0) return new Uint8Array(seed);
   const row = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) {
     // `until` : dernière colonne couverte par un pixel déjà vu ; `next` : colonnes couvertes par un pixel à venir.
@@ -123,35 +150,40 @@ function dilateBox(seed: Uint8Array, w: number, h: number, r: number): Uint8Arra
 /** Dilatation 3x3 (8 voisins) répétée `times` fois, éventuellement bornée à `within`. */
 export function dilate3(seed: Uint8Array, w: number, h: number, times = 1, within?: Uint8Array): Uint8Array {
   if (!within) return dilateBox(seed, w, h, times);
-  let cur: Uint8Array = seed;
-  for (let t = 0; t < times; t++) {
-    const next = new Uint8Array(w * h);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        if (cur[i]) {
-          next[i] = 1;
-          continue;
-        }
-        if (within && !within[i]) continue;
-        let hit = 0;
-        for (let dy = -1; dy <= 1 && !hit; dy++) {
-          const yy = y + dy;
-          if (yy < 0 || yy >= h) continue;
-          for (let dx = -1; dx <= 1; dx++) {
-            const xx = x + dx;
-            if (xx < 0 || xx >= w) continue;
-            if (cur[yy * w + xx]) {
-              hit = 1;
-              break;
-            }
+  const out = new Uint8Array(seed.length);
+  for (let i = 0; i < out.length; i++) if (seed[i]) out[i] = 1;
+  // Premier tour : pixels permis voisins de la graine ; ensuite, seuls les voisins des pixels qui viennent d'être ajoutés comptent.
+  const touches = (i: number): boolean => {
+    const x = i % w;
+    const x0 = x > 0 ? -1 : 0;
+    const x1 = x < w - 1 ? 1 : 0;
+    for (let row = i - w; row <= i + w; row += w) {
+      if (row < 0 || row >= seed.length) continue;
+      for (let dx = x0; dx <= x1; dx++) if (seed[row + dx]) return true;
+    }
+    return false;
+  };
+  let added: number[] = [];
+  if (times > 0) for (let i = 0; i < out.length; i++) if (!out[i] && within[i] && touches(i)) added.push(i);
+  for (const i of added) out[i] = 1;
+  for (let t = 1; t < times && added.length > 0; t++) {
+    const next: number[] = [];
+    for (const i of added) {
+      const x = i % w;
+      const x0 = x > 0 ? -1 : 0;
+      const x1 = x < w - 1 ? 1 : 0;
+      for (let row = i - w; row <= i + w; row += w) {
+        if (row < 0 || row >= out.length) continue;
+        for (let j = row + x0; j <= row + x1; j++)
+          if (!out[j] && within[j]) {
+            out[j] = 1;
+            next.push(j);
           }
-        }
-        next[i] = hit;
       }
-    cur = next;
+    }
+    added = next;
   }
-  return cur === seed ? Uint8Array.from(seed) : cur;
+  return out;
 }
 
 /** Érosion 3x3 répétée (le bord de la fenêtre compte comme absent). */
@@ -169,50 +201,70 @@ export function erode3(mask: Uint8Array, w: number, h: number, times = 1): Uint8
       }
     cur = next;
   }
-  return cur === mask ? Uint8Array.from(mask) : cur;
+  return cur === mask ? new Uint8Array(mask) : cur;
 }
 
 export interface Component {
   /** Indices des pixels de la composante. */
-  pixels: number[];
+  pixels: Int32Array;
   touchesBorder: boolean;
+}
+
+/** Piles de travail des remplissages, gardées d'un appel à l'autre : une analyse en fait des centaines. */
+let stackBuffer = new Int32Array(0);
+let pixelBuffer = new Int32Array(0);
+function reserveBuffers(n: number): void {
+  if (stackBuffer.length >= n) return;
+  stackBuffer = new Int32Array(n);
+  pixelBuffer = new Int32Array(n);
 }
 
 /** Composante connexe (4 voisins) de `mask` contenant `start`, marquée dans `seen`. */
 export function floodComponent(mask: Uint8Array, w: number, h: number, start: number, seen: Uint8Array): Component {
-  const pixels: number[] = [];
-  const stack = [start];
+  reserveBuffers(w * h);
+  const stack = stackBuffer;
+  const pixels = pixelBuffer;
+  let top = 0;
+  let count = 0;
+  stack[top++] = start;
   seen[start] = 1;
   let touchesBorder = false;
-  while (stack.length > 0) {
-    const i = stack.pop()!;
-    pixels.push(i);
-    const x = i % w;
-    const y = (i - x) / w;
+  while (top > 0) {
+    const i = stack[--top]!;
+    pixels[count++] = i;
+    const y = Math.floor(i / w);
+    const x = i - y * w;
     if (x === 0 || y === 0 || x === w - 1 || y === h - 1) touchesBorder = true;
-    const visit = (j: number): void => {
-      if (mask[j] && !seen[j]) {
-        seen[j] = 1;
-        stack.push(j);
-      }
-    };
-    if (x > 0) visit(i - 1);
-    if (x < w - 1) visit(i + 1);
-    if (y > 0) visit(i - w);
-    if (y < h - 1) visit(i + w);
+    if (x > 0 && mask[i - 1] && !seen[i - 1]) {
+      seen[i - 1] = 1;
+      stack[top++] = i - 1;
+    }
+    if (x < w - 1 && mask[i + 1] && !seen[i + 1]) {
+      seen[i + 1] = 1;
+      stack[top++] = i + 1;
+    }
+    if (y > 0 && mask[i - w] && !seen[i - w]) {
+      seen[i - w] = 1;
+      stack[top++] = i - w;
+    }
+    if (y < h - 1 && mask[i + w] && !seen[i + w]) {
+      seen[i + w] = 1;
+      stack[top++] = i + w;
+    }
   }
-  return { pixels, touchesBorder };
+  return { pixels: pixels.slice(0, count), touchesBorder };
 }
 
-/** Remplit les trous : pixels non atteignables depuis le bord de la fenêtre sans traverser `mask`. */
-export function fillHoles(mask: Uint8Array, w: number, h: number): Uint8Array {
+/** Pixels atteignables (4 voisins) depuis le bord de la fenêtre sans traverser `mask`. */
+export function floodOutside(mask: Uint8Array, w: number, h: number): Uint8Array {
+  reserveBuffers(w * h);
+  const stack = stackBuffer;
   const outside = new Uint8Array(w * h);
-  const stack: number[] = [];
+  let top = 0;
   const push = (i: number): void => {
-    if (!mask[i] && !outside[i]) {
-      outside[i] = 1;
-      stack.push(i);
-    }
+    if (mask[i] || outside[i]) return;
+    outside[i] = 1;
+    stack[top++] = i;
   };
   for (let x = 0; x < w; x++) {
     push(x);
@@ -222,23 +274,42 @@ export function fillHoles(mask: Uint8Array, w: number, h: number): Uint8Array {
     push(y * w);
     push(y * w + w - 1);
   }
-  while (stack.length > 0) {
-    const i = stack.pop()!;
-    const x = i % w;
-    const y = (i - x) / w;
-    if (x > 0) push(i - 1);
-    if (x < w - 1) push(i + 1);
-    if (y > 0) push(i - w);
-    if (y < h - 1) push(i + w);
+  while (top > 0) {
+    const i = stack[--top]!;
+    const y = Math.floor(i / w);
+    const x = i - y * w;
+    if (x > 0 && !mask[i - 1] && !outside[i - 1]) {
+      outside[i - 1] = 1;
+      stack[top++] = i - 1;
+    }
+    if (x < w - 1 && !mask[i + 1] && !outside[i + 1]) {
+      outside[i + 1] = 1;
+      stack[top++] = i + 1;
+    }
+    if (y > 0 && !mask[i - w] && !outside[i - w]) {
+      outside[i - w] = 1;
+      stack[top++] = i - w;
+    }
+    if (y < h - 1 && !mask[i + w] && !outside[i + w]) {
+      outside[i + w] = 1;
+      stack[top++] = i + w;
+    }
   }
-  const out = new Uint8Array(w * h);
-  for (let i = 0; i < out.length; i++) out[i] = outside[i] ? 0 : 1;
+  return outside;
+}
+
+/** Remplit les trous : pixels non atteignables depuis le bord de la fenêtre sans traverser `mask`. */
+export function fillHoles(mask: Uint8Array, w: number, h: number): Uint8Array {
+  const out = floodOutside(mask, w, h);
+  for (let i = 0; i < out.length; i++) out[i] = out[i] ? 0 : 1;
   return out;
 }
 
 /** Couleur dominante (mode, seaux de 8 niveaux par canal, moyenne du seau gagnant) des pixels de `data` pour lesquels `use(i)` est vrai. */
 export function modeColor(data: ArrayLike<number>, count: number, use: (i: number) => boolean): Rgb | undefined {
-  const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
+  // Par seau : effectif puis sommes des canaux. `order` : seaux dans l'ordre d'apparition (à effectif égal, le premier vu l'emporte).
+  const buckets = new Uint32Array(4 << 15);
+  const order: number[] = [];
   for (let i = 0; i < count; i++) {
     if (!use(i)) continue;
     const o = i * 4;
@@ -246,18 +317,18 @@ export function modeColor(data: ArrayLike<number>, count: number, use: (i: numbe
     const r = data[o] ?? 0;
     const g = data[o + 1] ?? 0;
     const b = data[o + 2] ?? 0;
-    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
-    const bucket = buckets.get(key);
-    if (bucket) {
-      bucket.n++;
-      bucket.r += r;
-      bucket.g += g;
-      bucket.b += b;
-    } else buckets.set(key, { n: 1, r, g, b });
+    const k = (((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)) * 4;
+    if (buckets[k] === 0) order.push(k);
+    buckets[k]!++;
+    buckets[k + 1]! += r;
+    buckets[k + 2]! += g;
+    buckets[k + 3]! += b;
   }
-  let best: { n: number; r: number; g: number; b: number } | undefined;
-  for (const b of buckets.values()) if (!best || b.n > best.n) best = b;
-  return best ? { r: Math.round(best.r / best.n), g: Math.round(best.g / best.n), b: Math.round(best.b / best.n) } : undefined;
+  let best = -1;
+  for (const k of order) if (best < 0 || buckets[k]! > buckets[best]!) best = k;
+  if (best < 0) return undefined;
+  const n = buckets[best]!;
+  return { r: Math.round(buckets[best + 1]! / n), g: Math.round(buckets[best + 2]! / n), b: Math.round(buckets[best + 3]! / n) };
 }
 
 /**
@@ -291,7 +362,7 @@ export function inpaintHarmonic(rgb: Float32Array, w: number, h: number, unknown
     neighbours(i, (j) => { if (have[j]) adj = true; });
     if (adj) frontier.push(i);
   }
-  const assigned = Uint8Array.from(have);
+  const assigned = new Uint8Array(have);
   const queued = new Uint8Array(w * h);
   for (const i of frontier) queued[i] = 1;
   while (frontier.length > 0) {
