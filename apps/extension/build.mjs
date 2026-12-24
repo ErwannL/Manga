@@ -28,6 +28,9 @@ const common = {
 await build({ ...common, entryPoints: [`${root}src/background.ts`], outfile: `${dist}/background.js`, format: 'esm' });
 // Le content script est injecté comme script classique : IIFE obligatoire.
 await build({ ...common, entryPoints: [`${root}src/content.ts`], outfile: `${dist}/content.js`, format: 'iife' });
+// Moteur d'analyse des bulles : cadre d'extension posé dans la page, et le worker qu'il lance.
+await build({ ...common, entryPoints: [`${root}src/engine/engine.ts`], outfile: `${dist}/engine.js`, format: 'iife' });
+await build({ ...common, entryPoints: [`${root}src/engine/engine-worker.ts`], outfile: `${dist}/engine-worker.js`, format: 'iife' });
 await build({ ...common, entryPoints: [`${root}src/editor/editor.ts`], outfile: `${dist}/editor.js`, format: 'iife' });
 await build({ ...common, entryPoints: [`${root}src/popup/popup.ts`], outfile: `${dist}/popup.js`, format: 'iife' });
 
@@ -48,6 +51,7 @@ cpSync(`${root}src/popup/popup.css`, `${dist}/popup.css`);
 // Fontes OFL et leurs licences, aussi livrées en clair dans le paquet (redistribution conforme à l'OFL).
 cpSync(`${root}assets/fonts`, `${dist}/fonts`, { recursive: true });
 copyHtml(`${root}src/editor/editor.html`, `${dist}/editor.html`);
+copyHtml(`${root}src/engine/engine.html`, `${dist}/engine.html`);
 cpSync(`${root}src/editor/editor.css`, `${dist}/editor.css`);
 
 // Icônes et logo : rendus depuis src/logo.ts par scripts/render-icons.mjs, versionnés dans assets/icons.

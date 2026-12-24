@@ -1,3 +1,4 @@
+import { PlanCache } from '@manga/lettering';
 import type { ShapedReport } from '@manga/lettering';
 import { LayerSurface } from '@manga/client-core';
 import { renderEditedPage } from './page-render.js';
@@ -12,6 +13,7 @@ import { I18nError } from '@manga/client-core';
 export class PageRenderer {
   private readonly source: CanvasRenderingContext2D;
   private readonly target: CanvasRenderingContext2D;
+  private readonly plans = new PlanCache();
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -35,6 +37,6 @@ export class PageRenderer {
     const { canvas, target } = this;
     target.clearRect(0, 0, canvas.width, canvas.height);
     target.drawImage(this.image, 0, 0, canvas.width, canvas.height);
-    return renderEditedPage(new LayerSurface(this.source, target, canvas.width, canvas.height, this.lang), doc, this.lang);
+    return renderEditedPage(new LayerSurface(this.source, target, canvas.width, canvas.height, this.lang), doc, this.lang, this.plans);
   }
 }

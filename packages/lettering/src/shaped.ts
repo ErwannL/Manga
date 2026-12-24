@@ -733,11 +733,20 @@ export function letterShapedBubbles(
   options: RenderOptions = {},
   plans?: ReadonlyArray<ShapedPlan | undefined>,
 ): ShapedReport[] {
-  const specs = plans ? allSpecs : dropRedundantSpecs(allSpecs);
+  return finish(letterSteps(surface, plans ? allSpecs : dropRedundantSpecs(allSpecs), options, plans));
+}
+
+/** Lettrage, une bulle par étape. */
+function* letterSteps(
+  surface: Surface,
+  specs: readonly ShapedBubbleSpec[],
+  options: RenderOptions,
+  plans?: ReadonlyArray<ShapedPlan | undefined>,
+): Generator<void, ShapedReport[]> {
   const reports: ShapedReport[] = [];
-  specs.forEach((spec, i) => {
-    const plan = plans?.[i] ?? planShapedBubble(surface, spec, options);
-    if (!plan || plan.mode === 'skip' || spec.text.trim() === '') return;
+  for (const [i, spec] of specs.entries()) {
+    const plan = plans ? plans[i] : planShapedBubble(surface, spec, options);
+    if (!plan || plan.mode === 'skip' || spec.text.trim() === '') continue;
     const caption = plan.mode === 'caption';
     const redraw = plan.mode === 'erase';
     // Texte redessiné en place : police BD grasse ; onomatopée : police d'affichage en capitales, comme une onomatopée dessinée.
@@ -823,7 +832,8 @@ export function letterShapedBubbles(
     const rotation = redraw && plan.redraw && plan.redraw.angle !== 0 ? { angle: plan.redraw.angle, cx: (bounds.left + bounds.right) / 2, cy: (bounds.top + bounds.bottom) / 2 } : undefined;
     for (const line of fit.lines) surface.drawText(line.text, line.centerX, line.top, fit.fontSize, fg, rotation);
     reports.push({ ...plan, look, index: i, fit, textStyle, text });
-  });
+    yield;
+  }
   return reports;
 }
 
@@ -837,8 +847,35 @@ export function renderShapedPage(surface: Surface, allSpecs: readonly ShapedBubb
  * d'un coup, à la dernière étape. Tant que le rendu n'est pas fini, rien n'est dessiné : on peut l'abandonner. `cache` : voir `PlanCache`.
  */
 export function* renderShapedPageSteps(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}, cache?: PlanCache): Generator<void, ShapedReport[]> {
-  const specs = dropRedundantSpecs(allSpecs);
-  const plans = yield* planAll(surface, specs, options, cache);
-  for (const plan of plans) if (plan) paintPlan(surface, plan);
-  return letterShapedBubbles(surface, specs, options, plans);
+  const plans = yield* planShapedPageSteps(surface, allSpecs, options, cache);
+  return finish(drawShapedPageSteps(surface, allSpecs, options, plans));
+}
+
+/**
+ * Première moitié d'un rendu : l'analyse de chaque bulle, une par étape. C'est de loin la plus longue, et elle ne fait que lire des pixels
+ * (`getPixels`) : elle peut tourner hors de la page, sans canvas ni polices. Le résultat (données simples et tableaux typés) se donne à
+ * `drawShapedPageSteps` avec les mêmes bulles et les mêmes options.
+ */
+export function planShapedPageSteps(
+  surface: Surface,
+  allSpecs: readonly ShapedBubbleSpec[],
+  options: RenderOptions = {},
+  cache?: PlanCache,
+): Generator<void, Array<ShapedPlan | undefined>> {
+  return planAll(surface, dropRedundantSpecs(allSpecs), options, cache);
+}
+
+/** Seconde moitié : efface le texte d'origine puis écrit les traductions, une bulle par étape. Ne relit pas les pixels de la page. */
+export function* drawShapedPageSteps(
+  surface: Surface,
+  allSpecs: readonly ShapedBubbleSpec[],
+  options: RenderOptions,
+  plans: ReadonlyArray<ShapedPlan | undefined>,
+): Generator<void, ShapedReport[]> {
+  for (const plan of plans) {
+    if (!plan) continue;
+    paintPlan(surface, plan);
+    yield;
+  }
+  return yield* letterSteps(surface, dropRedundantSpecs(allSpecs), options, plans);
 }

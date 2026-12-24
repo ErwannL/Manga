@@ -8,6 +8,7 @@
   "permissions": ["activeTab", "contextMenus", "storage", "scripting"],
   "host_permissions": ["http://localhost/*"],
   "optional_host_permissions": ["https://*/*", "http://127.0.0.1/*"],
+  "web_accessible_resources": [{ "resources": ["engine.html"], "matches": ["http://*/*", "https://*/*"], "use_dynamic_url": true }],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
     "default_title": "__MSG_extActionTitle__",
