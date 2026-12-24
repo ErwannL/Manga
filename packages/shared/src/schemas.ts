@@ -252,7 +252,7 @@ export type SeriesWarningDto = z.infer<typeof seriesWarningSchema>;
  * Elle est aussi mêlée à l'empreinte calculée avec une série : incrémenter le suffixe invalide donc tous les
  * caches clients, avec ou sans série (changement de pipeline, de prompt, de modèle ou de format).
  */
-export const NO_SERIES_MEMORY_VERSION = 'no-series-memory:v2';
+export const NO_SERIES_MEMORY_VERSION = 'no-series-memory:v3';
 
 export const memoryVersionResponseSchema = z.object({
   /** Empreinte SHA-256 (hex) de la mémoire de la série : change dès qu'un personnage, un terme ou une expression change. */
