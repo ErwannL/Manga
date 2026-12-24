@@ -24,6 +24,17 @@ export function toKnownLang(tag: string): Lang | undefined {
   return KNOWN.has(tag) ? (tag as Lang) : undefined;
 }
 
+/**
+ * Langue probable d'après l'écriture, quand le modèle ne la dit pas ou en donne une hors liste. Idéogrammes seuls : japonais ou chinois, on ne
+ * peut pas trancher ; ponctuation seule : rien. `undefined` dans ces deux cas.
+ */
+export function langFromScript(text: string): SourceLang | undefined {
+  if (/\p{Script=Hangul}/u.test(text)) return 'ko';
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return 'ja';
+  if (/\p{Script=Han}/u.test(text)) return undefined;
+  return /\p{Script=Latin}/u.test(text) ? 'en' : undefined;
+}
+
 /** Vrai si l'étiquette détectée est la langue cible (même sous-étiquette principale) : rien à traduire. */
 export function isTargetLangTag(tag: string | undefined, target: string): boolean {
   return tag !== undefined && tag !== 'und' && tag === normalizeLangTag(target);

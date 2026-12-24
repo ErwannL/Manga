@@ -1,5 +1,5 @@
-import { renderShapedPage } from '@manga/lettering';
-import type { ShapedBubbleSpec, ShapedReport, Surface } from '@manga/lettering';
+import { renderShapedPageSteps } from '@manga/lettering';
+import type { PlanCache, ShapedBubbleSpec, ShapedReport, Surface } from '@manga/lettering';
 import { langRenderOptions } from '@manga/client-core';
 import type { EditDoc } from './state.js';
 
@@ -23,10 +23,15 @@ export function specsFromDoc(doc: EditDoc): ShapedBubbleSpec[] {
 
 /**
  * Rendu de la page localisée sur une surface : nettoyage dans la forme de chaque bulle (couleur de fond
- * échantillonnée) puis lettrage ajusté à la forme. Fonction commune à l'aperçu et à l'export PNG.
+ * échantillonnée) puis lettrage ajusté à la forme. Fonction commune à l'aperçu et à l'export PNG. `cache` : analyses gardées d'un rendu à
+ * l'autre de la même image, pour qu'une correction de texte ne fasse pas réanalyser toute la page.
  */
-export function renderEditedPage(surface: Surface, doc: EditDoc, lang?: string): ShapedReport[] {
-  return renderShapedPage(surface, specsFromDoc(doc), langRenderOptions(lang));
+export function renderEditedPage(surface: Surface, doc: EditDoc, lang?: string, cache?: PlanCache): ShapedReport[] {
+  const steps = renderShapedPageSteps(surface, specsFromDoc(doc), langRenderOptions(lang), cache);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
 }
 
 /** Identifiants des bulles dont le texte ne tient pas dans la forme (même à la taille minimale, ou à la taille imposée). */

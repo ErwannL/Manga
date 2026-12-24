@@ -1,10 +1,12 @@
-import { PlanCache, renderShapedPageSteps } from '@manga/lettering';
-import type { LetterStyle, Pixels, PxRect, Rgb, Shape, ShapedBubbleSpec, ShapedReport, Surface, TextRotation, TextStyle } from '@manga/lettering';
+import { PlanCache, drawShapedPageSteps, planShapedPageSteps } from '@manga/lettering';
+import type { LetterStyle, Pixels, PxRect, RenderOptions, Rgb, Shape, ShapedBubbleSpec, ShapedPlan, ShapedReport, Surface, TextRotation, TextStyle } from '@manga/lettering';
 import { STRIP_ASPECT_THRESHOLD } from '@manga/shared';
 import type { Bubble } from '@manga/shared';
 import { fontStackFor } from './font-stacks.js';
 import { langRenderOptions } from './lang-render.js';
 import { I18nError } from './i18n/index.js';
+import { connectPlans } from './plan-protocol.js';
+import type { PlanEngine, PlanSession } from './plan-protocol.js';
 
 /** Côté maximal de la couche de rendu (pixels) d'une page ordinaire : borne la mémoire pour les très grandes pages. */
 export const MAX_LAYER_SIDE = 2400;
@@ -175,12 +177,14 @@ export function layerScale(natural: { width: number; height: number }): number {
 export interface LayerRenderer {
   /**
    * Rend la couche de l'overlay : pour chaque bulle, nettoyage de sa forme, puis lettrage de la traduction. Les bulles déjà analysées lors
-   * d'un rendu précédent ne le sont plus. Laisse respirer la page entre deux bulles ; `undefined` si `cancelled` devient vrai en route (le
-   * travail fait reste acquis pour le rendu suivant).
+   * d'un rendu précédent ne le sont plus. L'analyse se fait dans le worker de `engine` ; à défaut dans la page, en la laissant respirer
+   * entre deux bulles. `undefined` si `cancelled` devient vrai en route (le travail fait reste acquis pour le rendu suivant).
    */
   render(bubbles: readonly Bubble[], lang?: string, cancelled?: () => boolean): Promise<LayerRender | undefined>;
-  /** Même rendu, d'une traite. */
+  /** Même rendu, d'une traite et dans la page. */
   renderNow(bubbles: readonly Bubble[], lang?: string): LayerRender;
+  /** Libère le worker (après le rendu en cours). */
+  dispose(): void;
 }
 
 /** Durée (ms) au bout de laquelle un rendu rend la main au navigateur : une image d'animation. */
@@ -204,50 +208,103 @@ export function yieldToPage(): Promise<void> {
  * Rendu de la couche d'UNE page, à sa résolution (bornée à `MAX_LAYER_SIDE`). À garder tant que des bulles arrivent (tranches d'une bande) :
  * l'image n'est copiée qu'une fois et chaque bulle n'est analysée qu'une fois.
  */
-export function createLayerRenderer(source: ImageBitmap | undefined, natural: { width: number; height: number }): LayerRenderer {
+export function createLayerRenderer(source: ImageBitmap | undefined, natural: { width: number; height: number }, engine?: PlanEngine): LayerRenderer {
   const scale = layerScale(natural);
   const width = Math.max(1, Math.round(natural.width * scale));
   const height = Math.max(1, Math.round(natural.height * scale));
-  let sourceCtx: CanvasRenderingContext2D | undefined;
-  if (source) {
+
+  const copySource = (): CanvasRenderingContext2D | undefined => {
+    if (!source) return undefined;
     const copy = document.createElement('canvas');
     copy.width = width;
     copy.height = height;
-    sourceCtx = copy.getContext('2d', { willReadFrequently: true }) ?? undefined;
-    sourceCtx?.drawImage(source, 0, 0, width, height);
-  }
-  const cache = new PlanCache();
+    const ctx = copy.getContext('2d', { willReadFrequently: true }) ?? undefined;
+    ctx?.drawImage(source, 0, 0, width, height);
+    return ctx;
+  };
+  /** Copie de l'image pour l'analyse dans la page : créée au premier besoin, jamais si le worker répond. */
+  let local: { ctx: CanvasRenderingContext2D | undefined; cache: PlanCache } | undefined;
+  const localPlans = (specs: readonly ShapedBubbleSpec[], options: RenderOptions, ctx: CanvasRenderingContext2D, lang: string | undefined): Generator<void, Array<ShapedPlan | undefined>> => {
+    local ??= { ctx: copySource(), cache: new PlanCache() };
+    return planShapedPageSteps(new LayerSurface(local.ctx, ctx, width, height, lang), specs, options, local.cache);
+  };
 
-  const start = (bubbles: readonly Bubble[], lang: string | undefined): { canvas: HTMLCanvasElement; steps: Generator<void, ShapedReport[]> } => {
+  /** Canal vers le worker, ouvert au premier rendu ; `undefined` s'il n'y en a pas ou s'il a cessé de répondre. */
+  let session: Promise<PlanSession | undefined> | undefined;
+  const openSession = async (): Promise<PlanSession | undefined> => {
+    const link = source && (await engine?.());
+    if (!link) return undefined;
+    const ctx = copySource();
+    if (!ctx) {
+      link.release();
+      return undefined;
+    }
+    return connectPlans(link, { width, height, read: (y, rows) => ctx.getImageData(0, y, width, rows).data, pause: yieldToPage });
+  };
+  const closeSession = (): void => {
+    session?.then((opened) => opened?.close()).catch(() => undefined);
+    session = Promise.resolve(undefined);
+  };
+  /** Plans calculés par le worker ; `unavailable` : à faire dans la page. */
+  const remotePlans = async (specs: readonly ShapedBubbleSpec[], options: RenderOptions, cancelled?: () => boolean): Promise<Array<ShapedPlan | undefined> | undefined | 'unavailable'> => {
+    try {
+      const opened = await (session ??= openSession());
+      return opened ? await opened.plan(specs, options, cancelled) : 'unavailable';
+    } catch {
+      closeSession();
+      return 'unavailable';
+    }
+  };
+
+  const newLayer = (): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } => {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new I18nError('err.canvas');
-    return { canvas, steps: renderShapedPageSteps(new LayerSurface(sourceCtx, ctx, width, height, lang), toSpecs(bubbles), langRenderOptions(lang), cache) };
+    return { canvas, ctx };
+  };
+
+  /** Déroule des étapes en rendant la main au navigateur ; `undefined` si abandonné. */
+  const unroll = async <T>(steps: Generator<void, T>, cancelled?: () => boolean): Promise<{ value: T } | undefined> => {
+    let since = performance.now();
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return { value: step.value };
+      if (performance.now() - since < RENDER_SLICE_MS) continue;
+      await yieldToPage();
+      if (cancelled?.()) return undefined;
+      since = performance.now();
+    }
   };
 
   return {
     async render(bubbles, lang, cancelled) {
-      const { canvas, steps } = start(bubbles, lang);
-      let since = performance.now();
-      for (;;) {
-        const step = steps.next();
-        if (step.done) return { canvas, reports: step.value };
-        if (performance.now() - since < RENDER_SLICE_MS) continue;
-        await yieldToPage();
-        if (cancelled?.()) return undefined;
-        since = performance.now();
-      }
+      const specs = toSpecs(bubbles);
+      const options = langRenderOptions(lang);
+      const { canvas, ctx } = newLayer();
+      let plans = await remotePlans(specs, options, cancelled);
+      if (plans === 'unavailable') plans = (await unroll(localPlans(specs, options, ctx, lang), cancelled))?.value;
+      if (!plans || cancelled?.()) return undefined;
+      const reports = await unroll(drawShapedPageSteps(new LayerSurface(undefined, ctx, width, height, lang), specs, options, plans), cancelled);
+      return reports && { canvas, reports: reports.value };
     },
     renderNow(bubbles, lang) {
-      const { canvas, steps } = start(bubbles, lang);
-      for (;;) {
-        const step = steps.next();
-        if (step.done) return { canvas, reports: step.value };
-      }
+      const specs = toSpecs(bubbles);
+      const options = langRenderOptions(lang);
+      const { canvas, ctx } = newLayer();
+      const plans = finish(localPlans(specs, options, ctx, lang));
+      return { canvas, reports: finish(drawShapedPageSteps(new LayerSurface(undefined, ctx, width, height, lang), specs, options, plans)) };
     },
+    dispose: closeSession,
   };
+}
+
+function finish<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
 }
 
 /** Rendu unique d'une couche, d'une traite (voir `createLayerRenderer`). */

@@ -78,7 +78,7 @@ const FLAT_RING = 5;
  * exemplaires : les lettres qui chevauchent un vrai dessin.
  */
 function fillFlatParts(rgb: Float32Array, w: number, h: number, hole: Uint8Array): Uint8Array {
-  const rest = Uint8Array.from(hole);
+  const rest = new Uint8Array(hole);
   const seen = new Uint8Array(w * h);
   const mark = new Int32Array(w * h);
   let id = 0;
@@ -88,7 +88,7 @@ function fillFlatParts(rgb: Float32Array, w: number, h: number, hole: Uint8Array
     id++;
     // Pourtour : pixels connus à moins de `FLAT_RING` px, de proche en proche.
     const ring: number[] = [];
-    let front = pixels;
+    let front: ArrayLike<number> & Iterable<number> = pixels;
     for (const p of pixels) mark[p] = id;
     for (let step = 0; step < FLAT_RING; step++) {
       const next: number[] = [];
@@ -136,6 +136,14 @@ interface EdgeLine {
   c: number;
 }
 
+/** Colonnes [début, fin] où `a * x` peut tomber entre `lo` et `hi` (marge de 2 px : l'appelant refait le test exact). */
+function rowSpan(a: number, lo: number, hi: number, w: number): [number, number] {
+  if (Math.abs(a) < 1e-6) return lo - 1 <= 0 && hi + 1 >= 0 ? [0, w - 1] : [0, -1];
+  const p = lo / a;
+  const q = hi / a;
+  return [Math.max(0, Math.floor(Math.min(p, q)) - 2), Math.min(w - 1, Math.ceil(Math.max(p, q)) + 2)];
+}
+
 /**
  * Gouttière : quand des lettres chevauchent le bord droit d'une case, la partie du trou située du côté de l'aplat (noir, blanc) est
  * remplie de sa couleur, exactement jusqu'au bord prolongé en ligne droite. Le reste du trou est le dessin de la case. `hole` est modifié.
@@ -145,26 +153,31 @@ function fillGutter(rgb: Float32Array, w: number, h: number, hole: Uint8Array, r
   let beyond: Uint8Array | undefined;
   const n = w * h;
   const near = dilate3(hole, w, h, 2);
-  const bins = new Map<number, { n: number; r: number; g: number; b: number }>();
+  // Couleurs dominantes : une case par tranche de 16 niveaux et par canal (12 bits), dans l'ordre d'apparition.
+  const slots = new Int32Array(4096).fill(-1);
+  const bins: Array<{ n: number; r: number; g: number; b: number }> = [];
   let known = 0;
   for (let i = 0; i < n; i++) {
     if (near[i]) continue;
     known++;
     const r = rgb[i * 3]!, g = rgb[i * 3 + 1]!, b = rgb[i * 3 + 2]!;
     const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
-    const e = bins.get(key);
+    const e = bins[slots[key]!];
     if (e) {
       e.n++;
       e.r += r;
       e.g += g;
       e.b += b;
-    } else bins.set(key, { n: 1, r, g, b });
+    } else slots[key] = bins.push({ n: 1, r, g, b }) - 1;
   }
   const ring = dilate3(hole, w, h, EDGE_BAND);
-  for (const e of [...bins.values()].sort((a, b) => b.n - a.n).slice(0, 2)) {
+  for (const e of [...bins].sort((a, b) => b.n - a.n).slice(0, 2)) {
     if (e.n < 0.08 * known) break;
     const c = [e.r / e.n, e.g / e.n, e.b / e.n];
-    const like = (i: number): boolean => Math.abs(rgb[i * 3]! - c[0]!) <= FLAT_TOL && Math.abs(rgb[i * 3 + 1]! - c[1]!) <= FLAT_TOL && Math.abs(rgb[i * 3 + 2]! - c[2]!) <= FLAT_TOL;
+    const flatMask = new Uint8Array(n);
+    for (let i = 0, o = 0; i < n; i++, o += 3)
+      if (Math.abs(rgb[o]! - c[0]!) <= FLAT_TOL && Math.abs(rgb[o + 1]! - c[1]!) <= FLAT_TOL && Math.abs(rgb[o + 2]! - c[2]!) <= FLAT_TOL) flatMask[i] = 1;
+    const like = (i: number): boolean => flatMask[i] === 1;
     // Points du bord de l'aplat, parmi les pixels connus.
     let pts: Array<[number, number]> = [];
     for (let y = 1; y < h - 1; y++)
@@ -204,8 +217,11 @@ function fillGutter(rgb: Float32Array, w: number, h: number, hole: Uint8Array, r
       pts = pts.filter((p) => Math.abs(nx * p[0] + ny * p[1] - k) > 2.5);
       // De quel côté est l'aplat ? Vérifié sur les pixels connus voisins du trou et de la ligne.
       const side = [0, 0, 0, 0];
-      for (let y = 0; y < h; y++)
-        for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        // Seuls les pixels de la bande autour de la droite comptent : la ligne est réduite (avec une marge) à ce qui peut y tomber.
+        const [bx0, bx1] = rowSpan(nx, k - ny * y - EDGE_BAND, k - ny * y + EDGE_BAND, w);
+        const [ax0, ax1] = rowSpan(ny, from + nx * y, to + nx * y, w);
+        for (let x = Math.max(bx0, ax0), end = Math.min(bx1, ax1); x <= end; x++) {
           const i = y * w + x;
           const d = nx * x + ny * y - k;
           const along = ny * x - nx * y;
@@ -214,36 +230,35 @@ function fillGutter(rgb: Float32Array, w: number, h: number, hole: Uint8Array, r
           side[o]!++;
           if (like(i)) side[o + 1]!++;
         }
+      }
       const plus = side[1]! / Math.max(1, side[0]!);
       const minus = side[3]! / Math.max(1, side[2]!);
       if (plus >= GUTTER_SIDE && minus <= ART_SIDE) lines.push(best.line);
       else if (minus >= GUTTER_SIDE && plus <= ART_SIDE) lines.push({ nx: -nx, ny: -ny, c: -k });
     }
     if (lines.length === 0) continue;
-    const gutter = (x: number, y: number): boolean => lines.some((l) => l.nx * x + l.ny * y - l.c > -0.5);
+    const gutter = new Uint8Array(n);
+    for (const { nx, ny, c: k } of lines)
+      for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (nx * x + ny * y - k > -0.5) gutter[i] = 1;
     // La case est l'intersection des demi-plans : autour du trou, tout ce qui tombe dehors doit bien être l'aplat.
     let out = 0;
     let flat = 0;
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        if (!ring[i] || near[i] || !gutter(x, y)) continue;
-        out++;
-        if (like(i)) flat++;
-      }
+    for (let i = 0; i < n; i++) {
+      if (!ring[i] || near[i] || !gutter[i]) continue;
+      out++;
+      if (like(i)) flat++;
+    }
     if (out < 20 || flat < GUTTER_SIDE * out) continue;
     beyond ??= new Uint8Array(n);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        if (!gutter(x, y)) continue;
-        beyond[i] = 1;
-        if (!hole[i]) continue;
-        hole[i] = 0;
-        rgb[i * 3] = c[0]!;
-        rgb[i * 3 + 1] = c[1]!;
-        rgb[i * 3 + 2] = c[2]!;
-      }
+    for (let i = 0; i < n; i++) {
+      if (!gutter[i]) continue;
+      beyond[i] = 1;
+      if (!hole[i]) continue;
+      hole[i] = 0;
+      rgb[i * 3] = c[0]!;
+      rgb[i * 3 + 1] = c[1]!;
+      rgb[i * 3 + 2] = c[2]!;
+    }
   }
   return beyond;
 }
@@ -271,7 +286,7 @@ export function inpaintPatches(data: ArrayLike<number>, w: number, h: number, ho
   const beyond = todo.some((v) => v === 1) ? fillGutter(rgb0, w, h, todo, rand) : undefined;
   // Bord de case connu : le dessin est prolongé un peu au-delà du bord, à partir du seul dessin, puis la gouttière est remise par-dessus.
   // Sans cela, l'aplat noir voisin « bave » dans la case.
-  const kept = beyond && Float32Array.from(rgb0);
+  const kept = beyond && new Float32Array(rgb0);
   if (beyond) {
     const near = dilate3(todo, w, h, 2 * R);
     for (let i = 0; i < n; i++) if (beyond[i] && near[i]) todo[i] = 1;

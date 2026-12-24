@@ -5,7 +5,7 @@
 //  - zone où l'on peut peindre (`reach`) : tout ce qui est enfermé par le contour, hors contour (bande translucide comprise) ;
 //  - halo : pixels écartés du fond LOCAL (fermeture/ouverture en niveaux de gris : suit un fond translucide où le dessin transparaît) le
 //    long de la droite encre → fond, décroissants en s'éloignant des glyphes, jusqu'à 5 px.
-import { dilate3, dilateDisk, distanceToZero, erodeDisk, floodComponent } from './pixelops.js';
+import { dilate3, dilateDisk, distanceToZero, erodeDisk, floodComponent, floodOutside } from './pixelops.js';
 import type { Pixels, PxRect, Rgb } from './types.js';
 
 export interface GlyphRefinement {
@@ -23,39 +23,51 @@ const lumOf = (c: Rgb): number => 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
 
 /** Extrémum glissant carré de rayon `r`, séparable (max ou min). */
 export function grayMorph(src: Float32Array, w: number, h: number, r: number, kind: 'max' | 'min'): Float32Array {
-  const isMax = kind === 'max';
-  const neutral = isMax ? -1e9 : 1e9;
+  // Le minimum est le maximum de l'opposé : une seule boucle à tenir rapide.
+  const sign = kind === 'max' ? 1 : -1;
   const k = 2 * r + 1;
   const len = Math.max(w, h);
   const padLen = len + 2 * r + k;
   const buf = new Float32Array(padLen);
   const fwd = new Float32Array(padLen);
   const bwd = new Float32Array(padLen);
-  // Fenêtre glissante de van Herk / Gil-Werman : O(1) par pixel, indépendant du rayon.
-  const line = (count: number, get: (i: number) => number, put: (i: number, v: number) => void): void => {
-    const total = count + 2 * r;
-    const blocks = Math.ceil(total / k) * k;
-    for (let i = 0; i < blocks; i++) buf[i] = i >= r && i < r + count ? get(i - r) : neutral;
-    for (let i = 0; i < blocks; i++) {
-      const v = buf[i]!;
-      fwd[i] = i % k === 0 ? v : isMax ? Math.max(fwd[i - 1]!, v) : Math.min(fwd[i - 1]!, v);
+  // Fenêtre glissante de van Herk / Gil-Werman : O(1) par pixel, indépendant du rayon. Lit et écrit `count` valeurs espacées de `stride`.
+  const line = (from: Float32Array, to: Float32Array, base: number, stride: number, count: number, inSign: number, outSign: number): void => {
+    const total = Math.ceil((count + 2 * r) / k) * k;
+    buf.fill(-1e9, 0, total);
+    for (let i = 0, p = base; i < count; i++, p += stride) buf[i + r] = inSign * from[p]!;
+    for (let start = 0; start < total; start += k) {
+      const last = start + k - 1;
+      let m = buf[start]!;
+      fwd[start] = m;
+      for (let i = start + 1; i <= last; i++) {
+        const v = buf[i]!;
+        if (v > m) m = v;
+        fwd[i] = m;
+      }
+      m = buf[last]!;
+      bwd[last] = m;
+      for (let i = last - 1; i >= start; i--) {
+        const v = buf[i]!;
+        if (v > m) m = v;
+        bwd[i] = m;
+      }
     }
-    for (let i = blocks - 1; i >= 0; i--) {
-      const v = buf[i]!;
-      bwd[i] = i % k === k - 1 || i === blocks - 1 ? v : isMax ? Math.max(bwd[i + 1]!, v) : Math.min(bwd[i + 1]!, v);
-    }
-    for (let i = 0; i < count; i++) {
-      const lo = bwd[i]!; // fenêtre [i, i + 2r] dans le tampon décalé de r
-      const hi = fwd[i + 2 * r]!;
-      put(i, isMax ? Math.max(lo, hi) : Math.min(lo, hi));
+    // Fenêtre [i, i + 2r] dans le tampon décalé de r.
+    for (let i = 0, p = base; i < count; i++, p += stride) {
+      const a = bwd[i]!;
+      const b = fwd[i + 2 * r]!;
+      to[p] = outSign * (a > b ? a : b);
     }
   };
-  const tmp = new Float32Array(w * h);
   const out = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) line(w, (i) => src[y * w + i]!, (i, v) => (tmp[y * w + i] = v));
-  for (let x = 0; x < w; x++) line(h, (i) => tmp[i * w + x]!, (i, v) => (out[i * w + x] = v));
+  for (let y = 0; y < h; y++) line(src, out, y * w, 1, w, sign, 1);
+  for (let x = 0; x < w; x++) line(out, out, x, w, h, 1, sign);
   return out;
 }
+
+/** Distance maximale (px) du halo aux glyphes. */
+const HALO_STEPS = 7;
 
 interface Comp {
   pixels: number[];
@@ -161,31 +173,7 @@ export function refineGlyphs(input: RefineInput): GlyphRefinement {
   let enear: Uint8Array | undefined;
   if (blobCount > 0) {
     const blobDil = dilate3(blob, w, h, 1);
-    const exterior = new Uint8Array(n);
-    const stack: number[] = [];
-    const push = (i: number): void => {
-      if (!blobDil[i] && !exterior[i]) {
-        exterior[i] = 1;
-        stack.push(i);
-      }
-    };
-    for (let x = 0; x < w; x++) {
-      push(x);
-      push((h - 1) * w + x);
-    }
-    for (let y = 0; y < h; y++) {
-      push(y * w);
-      push(y * w + w - 1);
-    }
-    while (stack.length > 0) {
-      const i = stack.pop()!;
-      const x = i % w;
-      const y = (i - x) / w;
-      if (x > 0) push(i - 1);
-      if (x < w - 1) push(i + 1);
-      if (y > 0) push(i - w);
-      if (y < h - 1) push(i + w);
-    }
+    const exterior = floodOutside(blobDil, w, h);
     const E = new Uint8Array(n);
     let eCount = 0;
     let iCount = 0;
@@ -261,7 +249,7 @@ export function refineGlyphs(input: RefineInput): GlyphRefinement {
   }
 
   // Glyphes : intérieur strict + composantes d'encre proches du texte, enfermées par le contour + parties collées au contour.
-  const core = Uint8Array.from(g0);
+  const core = new Uint8Array(g0);
   const accepted = new Uint8Array(n);
   for (const c of comps) {
     if (!inTn(c.cx, c.cy) || c.pixels.length > 0.35 * n) continue;
@@ -300,8 +288,26 @@ export function refineGlyphs(input: RefineInput): GlyphRefinement {
 
   // Halo : écart au fond local (fermeture pour une encre sombre, ouverture pour une encre claire) le long de la droite encre -> fond.
   const r = 10;
-  const B = s === 1 ? grayMorph(grayMorph(Y, w, h, r, 'max'), w, h, r, 'min') : grayMorph(grayMorph(Y, w, h, r, 'min'), w, h, r, 'max');
-  const tOf = (i: number): number => (s * (B[i]! - Y[i]!)) / C;
+  // Calculé seulement autour des glyphes : le halo ne s'en éloigne que de `HALO_STEPS` px, et le fond local ne dépend que des 2 r px voisins.
+  let hx0 = w, hy0 = h, hx1 = -1, hy1 = -1;
+  for (let y = 0, i = 0; y < h; y++)
+    for (let x = 0; x < w; x++, i++) {
+      if (!core[i]) continue;
+      if (x < hx0) hx0 = x;
+      if (x > hx1) hx1 = x;
+      if (y < hy0) hy0 = y;
+      hy1 = y;
+    }
+  const pad = HALO_STEPS + 2 * r;
+  hx0 = Math.max(0, hx0 - pad);
+  hy0 = Math.max(0, hy0 - pad);
+  const bw = Math.min(w, hx1 + pad + 1) - hx0;
+  const bh = Math.min(h, hy1 + pad + 1) - hy0;
+  const near = new Float32Array(bw * bh);
+  for (let y = 0; y < bh; y++) near.set(Y.subarray((y + hy0) * w + hx0, (y + hy0) * w + hx0 + bw), y * bw);
+  const [open, close] = s === 1 ? (['max', 'min'] as const) : (['min', 'max'] as const);
+  const B = grayMorph(grayMorph(near, bw, bh, r, open), bw, bh, r, close);
+  const tOf = (x: number, y: number): number => (s * (B[(y - hy0) * bw + x - hx0]! - Y[y * w + x]!)) / C;
   const thr = Math.max(0.012, 3 / C);
   const halo = new Uint8Array(n);
   const val = new Float32Array(n);
@@ -310,7 +316,7 @@ export function refineGlyphs(input: RefineInput): GlyphRefinement {
   for (let i = 0; i < n; i++) if (core[i] && !guard[i]) val[i] = 1;
   let front: number[] = [];
   for (let i = 0; i < n; i++) if (core[i] && !guard[i]) front.push(i);
-  for (let step = 0; step < 7 && front.length > 0; step++) {
+  for (let step = 0; step < HALO_STEPS && front.length > 0; step++) {
     const next: number[] = [];
     for (const i of front) {
       const x = i % w;
@@ -323,7 +329,7 @@ export function refineGlyphs(input: RefineInput): GlyphRefinement {
           if (xx < 0 || xx >= w) continue;
           const j = yy * w + xx;
           if (core[j] || halo[j] || guard[j] || !reach[j]) continue;
-          const t = tOf(j);
+          const t = tOf(xx, yy);
           if (t < thr || t > val[i]! + 0.04) continue;
           halo[j] = 1;
           val[j] = t;

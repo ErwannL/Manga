@@ -10,4 +10,5 @@ export * from './lang-render.js';
 export * from './overlay-bubble.js';
 export * from './overlay-layout.js';
 export * from './overlay-render.js';
+export * from './plan-protocol.js';
 export * from './tiling.js';

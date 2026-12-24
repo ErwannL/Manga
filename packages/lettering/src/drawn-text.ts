@@ -86,7 +86,7 @@ const median = (v: number[]): number => {
 };
 
 interface Core {
-  pixels: number[];
+  pixels: Int32Array;
   color: Rgb;
   rim: number;
   box: { x0: number; y0: number; x1: number; y1: number };
@@ -107,7 +107,7 @@ const inOther = (x: number, y: number, box: PxRect, others: readonly PxRect[]): 
 };
 
 /** Part du bord de la zone `pixels` derrière laquelle, à moins de `reach` px, le liseré atteint sa couleur pure. */
-function pureRim(px: Pixels, pixels: readonly number[], barrier: Uint8Array, outline: Rgb, reach: number): number {
+function pureRim(px: Pixels, pixels: Int32Array, barrier: Uint8Array, outline: Rgb, reach: number): number {
   const { width: w, height: h } = px;
   let pure = 0;
   let total = 0;
@@ -132,7 +132,7 @@ function pureRim(px: Pixels, pixels: readonly number[], barrier: Uint8Array, out
 }
 
 /** Creux d'une zone : pixels de sa boîte qu'on n'atteint pas depuis le dehors sans la traverser. */
-function hollows(pixels: readonly number[], w: number, box: { x0: number; y0: number; x1: number; y1: number }): (i: number) => boolean {
+function hollows(pixels: Int32Array, w: number, box: { x0: number; y0: number; x1: number; y1: number }): (i: number) => boolean {
   const bw = box.x1 - box.x0 + 3;
   const bh = box.y1 - box.y0 + 3;
   // 1 = zone, 2 = dehors ; la marge d'un pixel autour de la boîte relie tout le dehors.
@@ -387,7 +387,7 @@ const STRAY_SHARE = 0.12;
  */
 function dropCrumbs(glyph: Uint8Array, core: Uint8Array, w: number, h: number, box: PxRect, imageSides: OpenSides): { x0: number; y0: number; x1: number; y1: number } | undefined {
   const seen = new Uint8Array(glyph.length);
-  const comps: Array<{ pixels: number[]; x0: number; y0: number; x1: number; y1: number; inside: boolean }> = [];
+  const comps: Array<{ pixels: Int32Array; x0: number; y0: number; x1: number; y1: number; inside: boolean }> = [];
   let largest = 0;
   for (let i = 0; i < glyph.length; i++) {
     if (!glyph[i] || seen[i]) continue;
@@ -492,7 +492,7 @@ function bestOutlined(px: Pixels, box: PxRect, colors: readonly Rgb[], imageSide
       // Liseré : pixels de sa couleur à moins d'une épaisseur et demie d'un cœur, prolongés de proche en proche dans les pointes où le cœur
       // disparaît (traits fins de la même couleur, jamais un aplat).
       const toCore = distanceToZero(notCore, w, h);
-      const glyph = Uint8Array.from(core);
+      const glyph = new Uint8Array(core);
       const reach = 1.5 * rim + 2;
       const tail = 4 * rim + 4;
       const front: number[] = [];
@@ -691,7 +691,7 @@ function findRim(px: Pixels, glyph: Uint8Array, fill: Rgb, maxRim: number): { gl
   if (!color) return undefined;
   while (width < limit && share(width + 1, color) >= RIM_FAR) width++;
   if (width >= limit) return undefined;
-  const out = Uint8Array.from(glyph);
+  const out = new Uint8Array(glyph);
   for (let i = 0; i < n; i++) if (notGlyph[i] && dist[i]! <= width + 1.5 && (dist[i]! <= 2.5 || colorDistance(at(px, i), color) <= OUTLINE_TOL)) out[i] = 1;
   return { glyph: out, outlineColor: color, outlineWidth: width };
 }

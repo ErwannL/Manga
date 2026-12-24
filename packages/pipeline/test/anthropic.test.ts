@@ -91,6 +91,26 @@ describe('AnthropicVisionAdapter', () => {
     expect((await adapter.recognize(page, bubbles)).map((r) => r.text)).toEqual(['x', 'y']);
   });
 
+  it('le modèle oublie d’écrire la langue (une région, ou toute la page) ou l’identifiant : aucune réplique n’est perdue', async () => {
+    const region = (y: number, text: string, more: object = {}): object => ({ kind: 'bubble', box: [100, y, 400, y + 80], text_box: [120, y + 10, 380, y + 70], text, ...more });
+    const read = async (regions: object[], page = makePage(0)): Promise<Array<[string, string, string | undefined]>> => {
+      const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text: JSON.stringify({ regions }) }]) });
+      const bubbles = await adapter.detect(page);
+      expect(new Set(bubbles.map((b) => b.id)).size).toBe(regions.length);
+      return (await adapter.recognize(page, bubbles)).map((r) => [r.text, r.sourceLang, r.detectedLang]);
+    };
+    // Vu sur le vrai modèle : 7 à 13 régions sur 79 sans « lang », parfois toutes celles d'une tranche.
+    expect(await read([region(10, 'WAIT!', { id: 'r1', lang: 'en' }), region(200, 'NO ENTRY', { id: 'r2' }), region(400, '…')])).toEqual([
+      ['WAIT!', 'en', 'en'],
+      ['NO ENTRY', 'en', 'und'],
+      ['…', 'en', 'und'],
+    ]);
+    expect((await read([region(10, '진짜?', { id: 'r1' }), region(200, '???', { id: 'r2' })])).map((r) => r[1])).toEqual(['ko', 'ko']);
+    expect((await read([region(10, 'まさか', { id: 'r1' }), region(200, '本当', { id: 'r2' }), region(400, 12 as unknown as string, { id: 'r3' })])).map((r) => r[1])).toEqual(['ja', 'ja', 'ja']);
+    // L'indice de la page l'emporte sur l'écriture.
+    expect((await read([region(10, '不可能', { id: 'r1' })], makePage(0, { sourceLang: 'zh' })))[0]?.[1]).toBe('zh');
+  });
+
   it('accepte une réponse entourée de clôtures ```json', async () => {
     const adapter = new AnthropicVisionAdapter({ client: mockClient([{ text: `\`\`\`json\n${visionJson}\n\`\`\`` }]) });
     expect(await adapter.detect(makePage(0))).toHaveLength(2);

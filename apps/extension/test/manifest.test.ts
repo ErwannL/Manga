@@ -15,6 +15,7 @@ const manifestSchema = z.object({
   background: z.object({ service_worker: z.string(), type: z.literal('module').optional() }),
   action: z.object({ default_popup: z.string() }).passthrough(),
   icons: z.record(z.string(), z.string()),
+  web_accessible_resources: z.array(z.object({ resources: z.array(z.string()), matches: z.array(z.string()), use_dynamic_url: z.boolean() }).strict()),
 });
 
 const raw: unknown = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
@@ -43,6 +44,10 @@ describe('manifest.json', () => {
 
   it('demande des permissions minimales', () => {
     expect([...manifest.permissions].sort()).toEqual(['activeTab', 'contextMenus', 'scripting', 'storage']);
+  });
+
+  it('n’expose aux sites que le cadre du moteur, à une adresse qui change à chaque session', () => {
+    expect(manifest.web_accessible_resources).toEqual([{ resources: ['engine.html'], matches: ['http://*/*', 'https://*/*'], use_dynamic_url: true }]);
   });
 
   it('limite les hôtes à l\'API (localhost) ; les autres hôtes sont optionnels et https', () => {

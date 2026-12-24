@@ -7,6 +7,7 @@ import type { OverlayLayout } from '@manga/client-core';
 import { createLayerRenderer } from '@manga/client-core';
 import type { LayerRender, LayerRenderer } from '@manga/client-core';
 import { followsPage, pageOrigin } from './page-scroll.js';
+import { planEngine, warmPlanEngine } from './plan-engine.js';
 
 export const OVERLAY_HOST_ATTR = 'data-manga-overlay';
 
@@ -235,6 +236,7 @@ export function createOverlay(
   /** Copie de l'image et analyses gardées en mémoire : rendues quand plus aucune bulle n'arrive. */
   const releaseRenderer = (): void => {
     window.clearTimeout(releaseTimer);
+    renderer?.dispose();
     renderer = undefined;
   };
 
@@ -254,12 +256,12 @@ export function createOverlay(
     await ensureFonts();
     if (bubbles.some((b) => b.voice === 'whisper')) await ensureLightFont();
     if (destroyed || token !== renderToken) return;
+    window.clearTimeout(releaseTimer);
     try {
-      renderer ??= createLayerRenderer(source, source ? { width: source.width, height: source.height } : target.natural());
+      renderer ??= createLayerRenderer(source, source ? { width: source.width, height: source.height } : target.natural(), planEngine);
       const next = await renderer.render(bubbles, lang, () => destroyed || token !== renderToken);
       if (!next || destroyed || token !== renderToken) return;
       layer = next;
-      window.clearTimeout(releaseTimer);
       releaseTimer = window.setTimeout(releaseRenderer, RENDERER_IDLE_MS);
       frame.classList.remove('no-canvas');
       layerCanvas.dataset['fit'] = JSON.stringify(
@@ -363,6 +365,7 @@ export function createOverlay(
   }
 
   schedule();
+  warmPlanEngine();
   return {
     setSource(bitmap) {
       source?.close();

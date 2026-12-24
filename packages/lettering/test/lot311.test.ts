@@ -169,6 +169,21 @@ describe('politique des panneaux (voice « sign »)', () => {
     const spec = { ...label('Nutrition facts', box), sourceText: 'Nutrition Facts' };
     expect(renderShapedPage(s, [spec], { signText: 'caption' })).toHaveLength(0);
   });
+
+  it('lettre, avis ou message à lire : traduit comme un texte libre, même déjà latin ; un titre en grandes lettres reste intact', () => {
+    const letter = (box: PxRect): ShapedBubbleSpec => ({
+      ...label('À qui trouvera ceci : brûlez cette page.', box),
+      sourceText: 'To whoever finds this: burn this page.',
+    });
+    const paper = new MemorySurface(800, 400, { r: 243, g: 230, b: 196 });
+    const box: PxRect = { x: 100, y: 100, width: 300, height: 48 };
+    for (let line = 0; line < 2; line++) for (let i = 0; i < 19; i++) paper.fillRect({ x: box.x + i * 16, y: box.y + line * 26, width: 9, height: 18 }, { r: 70, g: 50, b: 24 });
+    const at = (b: PxRect): ShapedBubbleSpec => ({ ...letter(b), bbox: rel(b, 800, 400), textBox: rel(b, 800, 400) });
+    const [report] = renderShapedPage(paper, [at(box)]);
+    expect(report?.mode).toBe('erase');
+    expect(paper.texts.map((t) => t.text).join(' ')).toContain('brûlez');
+    expect(renderShapedPage(new MemorySurface(800, 400), [at({ x: 40, y: 40, width: 700, height: 300 })])).toHaveLength(0);
+  });
 });
 
 describe('typographie française', () => {

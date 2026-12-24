@@ -87,7 +87,7 @@ export function inpaintTextured(data: ArrayLike<number>, w: number, h: number, u
   const raw = toFloatRgb(data, n);
   const { mean, has } = localMean(raw, usable, w, h, LOW_RADIUS);
   // Fond lisse : la moyenne locale remplace les pixels connus (le grain n'est pas propagé par la diffusion).
-  const base = Float32Array.from(raw);
+  const base = new Float32Array(raw);
   const known = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     if (unknown[i]) continue;
@@ -118,7 +118,7 @@ export function inpaintTextured(data: ArrayLike<number>, w: number, h: number, u
   // Grain borné à ±2,5 écarts-types : une tache isolée (poussière, trait fin) ne se recopie pas en série dans la zone remplie.
   const lim = 2.5 * grain;
   for (let i = 0; i < resid.length; i++) resid[i] = Math.max(-lim, Math.min(lim, resid[i]!));
-  const out = Float32Array.from(raw);
+  const out = new Float32Array(raw);
   for (let i = 0; i < n; i++) if (unknown[i]) for (let k = 0; k < 3; k++) out[i * 3 + k] = base[i * 3 + k]!;
   if (grain < SMOOTH_GRAIN) return { rgb: out, grain, tiles: 0 };
 

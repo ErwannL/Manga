@@ -376,8 +376,9 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
   // Texte posé sur le dessin (onomatopée, texte libre, bandeau sans cadre).
   const policy = options.sfxPolicy ?? 'auto';
   const onArtSeed = textPx && textPx.width >= 3 && textPx.height >= 3 ? textPx : bboxPx;
-  // Panneau (étiquette d'objet, affiche, couverture) : ni dialogue ni récitatif, jamais repeint. Texte déjà latin : rien à faire.
-  if (voice === 'sign' && kind !== 'narration') {
+  // Panneau (étiquette d'objet, affiche, couverture) : ni dialogue ni récitatif, jamais repeint. Texte déjà latin : rien à faire. Une lettre,
+  // un avis ou un écran que le lecteur doit lire n'est pas un panneau : traité comme un texte libre.
+  if (voice === 'sign' && kind !== 'narration' && !isPassage(spec.sourceText, glyphSize(onArtSeed) / W)) {
     const mode = options.signText ?? 'skip';
     const latin = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]*$/u.test(spec.sourceText ?? '');
     const poster = Math.min(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_SIDE && Math.max(onArtSeed.width, onArtSeed.height) >= POSTER_MIN_LONG;
@@ -443,6 +444,19 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
 }
 
 
+/** Texte suivi : au moins ce nombre de mots, ou d'idéogrammes (écrits sans espaces). */
+const PASSAGE_WORDS = 4;
+const PASSAGE_IDEOGRAMS = 12;
+/** Caractères plus grands que cette part de la largeur de la page : un titre ou une affiche, à regarder plutôt qu'à lire. */
+const PASSAGE_MAX_GLYPH = 0.04;
+
+/** Vrai pour un texte écrit dans le décor mais fait pour être lu : lettre, avis, message à l'écran. `glyph` : taille des caractères / largeur de la page. */
+function isPassage(text: string | undefined, glyph: number): boolean {
+  if (!text || glyph > PASSAGE_MAX_GLYPH) return false;
+  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return words >= PASSAGE_WORDS || (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length ?? 0) >= PASSAGE_IDEOGRAMS;
+}
+
 const normText = (t: string | undefined): string => (t ?? '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 
 /** Part (0..1) de l'aire de la plus petite des deux boîtes recouverte par l'autre. */
@@ -462,7 +476,8 @@ const PUNCT_OVERLAP = 0.3;
 
 /**
  * Régions à ne ni nettoyer ni lettrer (marquées `partial`) : (1) un fragment (texte court, ou texte contenu dans celui de l'autre) dont
- * la boîte est presque entièrement dans celle d'une région plus grande est un doublon de détection (il serait lettré par-dessus l'autre) ;
+ * la boîte est presque entièrement dans celle d'une région plus grande est un doublon de détection (il serait lettré par-dessus l'autre), sauf
+ * si leurs textes sont à deux endroits différents : c'est alors une petite bulle (« Non. ») posée au coin d'une grande ;
  * (2) une « traduction » identique au texte d'origine (logo, marque, mot déjà latin) : le dessin n'est pas touché.
  */
 export function dropRedundantSpecs(specs: readonly ShapedBubbleSpec[]): ShapedBubbleSpec[] {
@@ -478,6 +493,7 @@ export function dropRedundantSpecs(specs: readonly ShapedBubbleSpec[]): ShapedBu
     specs.forEach((b, j) => {
       if (i === j || b.partial || drop.has(j) || b.bbox.w * b.bbox.h <= areaA) return;
       if (containment(a.bbox, b.bbox) < (srcA === '' ? PUNCT_OVERLAP : REDUNDANT_OVERLAP)) return;
+      if (a.textBox && b.textBox && containment(a.textBox, b.textBox) === 0) return;
       const srcB = normText(b.sourceText);
       if ([...srcA].length <= FRAGMENT_CHARS || (srcA !== '' && srcB.includes(srcA))) drop.add(i);
     });
@@ -733,11 +749,20 @@ export function letterShapedBubbles(
   options: RenderOptions = {},
   plans?: ReadonlyArray<ShapedPlan | undefined>,
 ): ShapedReport[] {
-  const specs = plans ? allSpecs : dropRedundantSpecs(allSpecs);
+  return finish(letterSteps(surface, plans ? allSpecs : dropRedundantSpecs(allSpecs), options, plans));
+}
+
+/** Lettrage, une bulle par étape. */
+function* letterSteps(
+  surface: Surface,
+  specs: readonly ShapedBubbleSpec[],
+  options: RenderOptions,
+  plans?: ReadonlyArray<ShapedPlan | undefined>,
+): Generator<void, ShapedReport[]> {
   const reports: ShapedReport[] = [];
-  specs.forEach((spec, i) => {
-    const plan = plans?.[i] ?? planShapedBubble(surface, spec, options);
-    if (!plan || plan.mode === 'skip' || spec.text.trim() === '') return;
+  for (const [i, spec] of specs.entries()) {
+    const plan = plans ? plans[i] : planShapedBubble(surface, spec, options);
+    if (!plan || plan.mode === 'skip' || spec.text.trim() === '') continue;
     const caption = plan.mode === 'caption';
     const redraw = plan.mode === 'erase';
     // Texte redessiné en place : police BD grasse ; onomatopée : police d'affichage en capitales, comme une onomatopée dessinée.
@@ -823,7 +848,8 @@ export function letterShapedBubbles(
     const rotation = redraw && plan.redraw && plan.redraw.angle !== 0 ? { angle: plan.redraw.angle, cx: (bounds.left + bounds.right) / 2, cy: (bounds.top + bounds.bottom) / 2 } : undefined;
     for (const line of fit.lines) surface.drawText(line.text, line.centerX, line.top, fit.fontSize, fg, rotation);
     reports.push({ ...plan, look, index: i, fit, textStyle, text });
-  });
+    yield;
+  }
   return reports;
 }
 
@@ -837,8 +863,35 @@ export function renderShapedPage(surface: Surface, allSpecs: readonly ShapedBubb
  * d'un coup, à la dernière étape. Tant que le rendu n'est pas fini, rien n'est dessiné : on peut l'abandonner. `cache` : voir `PlanCache`.
  */
 export function* renderShapedPageSteps(surface: Surface, allSpecs: readonly ShapedBubbleSpec[], options: RenderOptions = {}, cache?: PlanCache): Generator<void, ShapedReport[]> {
-  const specs = dropRedundantSpecs(allSpecs);
-  const plans = yield* planAll(surface, specs, options, cache);
-  for (const plan of plans) if (plan) paintPlan(surface, plan);
-  return letterShapedBubbles(surface, specs, options, plans);
+  const plans = yield* planShapedPageSteps(surface, allSpecs, options, cache);
+  return finish(drawShapedPageSteps(surface, allSpecs, options, plans));
+}
+
+/**
+ * Première moitié d'un rendu : l'analyse de chaque bulle, une par étape. C'est de loin la plus longue, et elle ne fait que lire des pixels
+ * (`getPixels`) : elle peut tourner hors de la page, sans canvas ni polices. Le résultat (données simples et tableaux typés) se donne à
+ * `drawShapedPageSteps` avec les mêmes bulles et les mêmes options.
+ */
+export function planShapedPageSteps(
+  surface: Surface,
+  allSpecs: readonly ShapedBubbleSpec[],
+  options: RenderOptions = {},
+  cache?: PlanCache,
+): Generator<void, Array<ShapedPlan | undefined>> {
+  return planAll(surface, dropRedundantSpecs(allSpecs), options, cache);
+}
+
+/** Seconde moitié : efface le texte d'origine puis écrit les traductions, une bulle par étape. Ne relit pas les pixels de la page. */
+export function* drawShapedPageSteps(
+  surface: Surface,
+  allSpecs: readonly ShapedBubbleSpec[],
+  options: RenderOptions,
+  plans: ReadonlyArray<ShapedPlan | undefined>,
+): Generator<void, ShapedReport[]> {
+  for (const plan of plans) {
+    if (!plan) continue;
+    paintPlan(surface, plan);
+    yield;
+  }
+  return yield* letterSteps(surface, dropRedundantSpecs(allSpecs), options, plans);
 }
