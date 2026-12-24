@@ -552,6 +552,8 @@ export interface SolidText {
   glyph: Uint8Array;
   color: Rgb;
   score: number;
+  /** Nombre d'amas retenus (à peu près un par lettre). */
+  count: number;
   /** Liseré trouvé autour des lettres quand il se fond dans un trait du dessin de sa couleur : il n'enferme alors rien à lui seul. */
   outlineColor?: Rgb;
   outlineWidth?: number;
@@ -566,9 +568,16 @@ const MIN_INSIDE = 0.8;
 
 /**
  * Texte plein (sans liseré) posé sur le dessin : composantes d'une même couleur, à bords nets, contenues dans la boîte, d'épaisseur de
- * trait plausible, et qui la remplissent ensemble. Undefined si rien n'y ressemble (texte en dégradé, boîte posée à côté).
+ * trait plausible, et qui la remplissent ensemble. Undefined si rien n'y ressemble (texte en dégradé, boîte posée à côté). `colors` :
+ * couleurs essayées (par défaut, les dominantes de la boîte).
  */
-export function findSolidText(px: Pixels, box: PxRect, imageSides: OpenSides = CLOSED, others: readonly PxRect[] = []): SolidText | undefined {
+export function findSolidText(
+  px: Pixels,
+  box: PxRect,
+  imageSides: OpenSides = CLOSED,
+  others: readonly PxRect[] = [],
+  colors: readonly Rgb[] = dominantColors(px, box),
+): SolidText | undefined {
   const { width: w, height: h } = px;
   const n = w * h;
   const slackX = 0.15 * box.width + 3;
@@ -577,11 +586,12 @@ export function findSolidText(px: Pixels, box: PxRect, imageSides: OpenSides = C
   const maxDepth = Math.max(4, 0.2 * Math.min(box.width, box.height));
   let best: SolidText | undefined;
   let bestRank = 0;
-  for (const color of dominantColors(px, box)) {
+  for (const color of colors) {
     const like = new Uint8Array(n);
     for (let i = 0; i < n; i++) like[i] = colorDistance(at(px, i), color) <= SOLID_TOL ? 1 : 0;
     const seen = new Uint8Array(n);
     const glyph = new Uint8Array(n);
+    let count = 0;
     let area = 0, sharpSum = 0, sharpN = 0;
     let x0 = w, y0 = h, x1 = -1, y1 = -1;
     let depth: Float32Array | undefined;
@@ -625,6 +635,7 @@ export function findSolidText(px: Pixels, box: PxRect, imageSides: OpenSides = C
       sharpN += localN;
       for (const p of pixels) glyph[p] = 1;
       area += pixels.length;
+      count++;
       x0 = Math.min(x0, cx0);
       y0 = Math.min(y0, cy0);
       x1 = Math.max(x1, cx1);
@@ -642,7 +653,7 @@ export function findSolidText(px: Pixels, box: PxRect, imageSides: OpenSides = C
     const rank = Math.min(1, 2 * score) * sharp * Math.min(1, area / (0.08 * box.width * box.height));
     if (rank <= bestRank) continue;
     bestRank = rank;
-    best = { glyph, color, score };
+    best = { glyph, color, score, count };
   }
   if (!best) return undefined;
   const rim = findRim(px, best.glyph, best.color, Math.min(24, Math.max(4, 0.1 * Math.min(box.width, box.height))));
@@ -748,6 +759,8 @@ export function measureGlow(px: Pixels, glyph: Uint8Array, maxRadius: number): G
   while (radius < R && gap(radius + 1) >= 4 && gap(radius + 1) <= gap(radius) + 3) radius++;
   // Un halo s'éteint avant la limite ; un écart qui dure est une différence de décor (gouttière d'un côté, dessin de l'autre).
   if (radius >= R && gap(R) > 0.25 * near) return { radius: 0 };
+  // Et il faiblit en s'éloignant : une couleur constante qui cesse d'un coup est le fond d'un cadre (écran, étiquette), à ne pas effacer.
+  if (radius >= 8 && gap(Math.round(0.7 * radius)) >= 0.9 * near) return { radius: 0 };
   return { radius, color: { r: quantile(3, 0, 0.5), g: quantile(3, 1, 0.5), b: quantile(3, 2, 0.5) } };
 }
 

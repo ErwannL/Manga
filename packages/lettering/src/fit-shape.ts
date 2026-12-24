@@ -19,6 +19,8 @@ export interface ShapeFitInput {
   fontSize?: number;
   /** Langue du texte (BCP-47) : césure par mots (thaï, khmer, japonais…) et par graphème. */
   lang?: string;
+  /** Garde les retours à la ligne du texte (fenêtre de statut, liste, lettre) ; sinon ce sont des espaces. */
+  keepBreaks?: boolean;
 }
 
 export interface PlacedLine {
@@ -45,14 +47,18 @@ interface Token {
   text: string;
   /** Collé au précédent (après un trait d'union) : pas d'espace entre les deux. */
   glue: boolean;
+  /** Commence une nouvelle ligne (retour à la ligne voulu). */
+  hard?: boolean;
 }
 
 /**
  * Découpe en unités de césure : coupure aux espaces ordinaires et après les traits d'union
  * (« peut-être » → « peut- » / « être »). Les espaces insécables (U+00A0, U+202F) ne coupent pas :
- * « bon ! » et « Quoi ? » restent d'un bloc. Les retours à la ligne du texte source sont des espaces.
+ * « bon ! » et « Quoi ? » restent d'un bloc. Les retours à la ligne du texte source sont des espaces, sauf avec `keepBreaks`.
  */
-export function tokenize(text: string, lang?: string): Token[] {
+export function tokenize(text: string, lang?: string, keepBreaks = false): Token[] {
+  if (keepBreaks)
+    return text.split(/\s*[\r\n]+\s*/).flatMap((line, i) => tokenize(line, lang).map((t, k) => (i > 0 && k === 0 ? { ...t, hard: true } : t)));
   const out: Token[] = [];
   // Typographie française : espace insécable avant « ? ! : ; » et autour des guillemets (jamais de ligne qui commence par « ? »).
   const tight = isSpacelessLang(lang) ? text : text.replace(/[ \t]+([?!:;»])/g, '\u00A0$1').replace(/(«)[ \t]+/g, '$1\u00A0');
@@ -72,6 +78,10 @@ function wrapLimited(tokens: readonly Token[], limits: readonly number[], measur
   const lines: string[] = [];
   let line = '';
   for (const tok of tokens) {
+    if (tok.hard && line !== '') {
+      lines.push(line);
+      line = '';
+    }
     const limit = limits[lines.length];
     if (limit === undefined) return undefined;
     const candidate = line === '' ? tok.text : `${line}${tok.glue ? '' : ' '}${tok.text}`;
@@ -191,7 +201,7 @@ function fallback(input: ShapeFitInput, lineHeight: number): ShapeFitResult {
  */
 export function fitInShape(input: ShapeFitInput): ShapeFitResult {
   const lineHeight = input.lineHeight ?? DEFAULT_LINE_HEIGHT;
-  const tokens = tokenize(input.text, input.lang);
+  const tokens = tokenize(input.text, input.lang, input.keepBreaks);
   if (tokens.length === 0) return { fontSize: input.minFont ?? SHAPE_MIN_FONT, lines: [], lineHeightPx: 0, fits: true };
 
   if (input.fontSize !== undefined && input.fontSize > 0) {

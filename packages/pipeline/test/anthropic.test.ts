@@ -332,6 +332,8 @@ describe('qualité de rendu : style de bulle et prompt de traduction (carte 243)
     const system = systemText(client.calls[0]);
     for (const word of ['bubble', 'narration', 'sfx', 'free_text', 'jagged', 'cloud', 'whisper', 'robotic', 'demonic', 'thought', 'shout', 'text_box', 'fill', 'ink']) expect(system).toContain(word);
     expect(system).toContain('…');
+    // Fenêtre de statut, liste, lettre : une ligne par élément ; une phrase coupée par la bulle reste d'un seul tenant.
+    expect(system).toContain('("Nom : X\\nNiveau : 3")');
   });
 
   it('le prompt de traduction impose un français naturel, le registre oral, la ponctuation et interdit le calque', async () => {
@@ -346,6 +348,7 @@ describe('qualité de rendu : style de bulle et prompt de traduction (carte 243)
     expect(system).toContain('« Ceci ne sent pas bon. »');
     expect(system).toMatch(/calque littéral/);
     expect(system).toMatch(/registre/);
+    expect(system).toContain('garde le même nombre de lignes, une pour une, séparées par \\n');
     expect(system).toMatch(/oral/);
     expect(system).toContain('points de suspension (…)');
     expect(system).toContain('« !? »');
