@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BUBBLE_SHAPES, BUBBLE_STYLES, TEXT_KINDS, TEXT_ORIENTATIONS, VOICES } from '@manga/shared';
 import type { BubbleStyle, TextKind, Voice } from '@manga/shared';
-import { normalizeLangTag, toKnownLang } from '../langs.js';
+import { langFromScript, normalizeLangTag, toKnownLang } from '../langs.js';
 import type { Bubble, BubbleDetector, OcrEngine, OcrResult, Page, StageOptions } from '../types.js';
 import {
   DEFAULT_MODEL,
@@ -34,7 +34,8 @@ const DEFAULT_CONFIDENCE = 0.95;
  * la bulle, `textBox` = boîte serrée du texte.
  */
 const regionSchema = z.object({
-  id: z.string().min(1),
+  /** Absent ou illisible : numéroté par `readVisionOutput`. */
+  id: z.coerce.string().min(1).optional().catch(undefined),
   bbox: box,
   textBox: box.optional().catch(undefined),
   polygon: z.array(z.object({ x: unit, y: unit })).min(3).optional().catch(undefined),
@@ -46,19 +47,22 @@ const regionSchema = z.object({
   fill: hex.optional().catch(undefined),
   ink: hex.optional().catch(undefined),
   orientation: lenientEnum(TEXT_ORIENTATIONS),
-  text: z.string(),
-  /** Langue lue : toute étiquette est acceptée (une langue inattendue, `fr` par exemple, ne fait pas échouer la page). */
-  lang: z.unknown().transform(normalizeLangTag),
+  text: z.union([z.string(), z.number().transform(String)]),
+  /**
+   * Langue lue : toute étiquette est acceptée (une langue inattendue, `fr` par exemple, ne fait pas échouer la page). Le modèle oublie
+   * parfois de l'écrire, pour une région ou pour toute la page : la réplique compte quand même (`und`).
+   */
+  lang: z.unknown().optional().transform(normalizeLangTag),
   confidence: unit.catch(DEFAULT_CONFIDENCE),
 });
 
 export interface VisionOutput {
-  bubbles: Array<z.infer<typeof regionSchema>>;
+  bubbles: Array<z.infer<typeof regionSchema> & { id: string }>;
 }
 
 /**
- * Lit la sortie du modèle région par région : une région inexploitable est laissée de côté sans perdre les autres, un
- * identifiant répété est renommé. Aucune région exploitable alors qu'il y en avait : `PipelineOutputError`.
+ * Lit la sortie du modèle région par région : une région inexploitable (sans texte ou sans boîte) est laissée de côté sans perdre les
+ * autres, un identifiant absent ou répété est remplacé. Aucune région exploitable alors qu'il y en avait : `PipelineOutputError`.
  */
 export function readVisionOutput(raw: unknown, frame?: Size): VisionOutput {
   const list = z.object({ bubbles: z.array(z.unknown()) }).safeParse(normalizeVisionRaw(raw, frame));
@@ -72,8 +76,9 @@ export function readVisionOutput(raw: unknown, frame?: Size): VisionOutput {
       problem ??= region.error.message;
       continue;
     }
-    let { id } = region.data;
-    for (let n = 2; ids.has(id); n++) id = `${region.data.id}~${n}`;
+    const wanted = region.data.id ?? `region${bubbles.length + 1}`;
+    let id = wanted;
+    for (let n = 2; ids.has(id); n++) id = `${wanted}~${n}`;
     ids.add(id);
     bubbles.push({ ...region.data, id });
   }
@@ -277,6 +282,8 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
   async recognize(page: Page, bubbles: Bubble[], options?: StageOptions): Promise<OcrResult[]> {
     const out = await this.analyze(page, options?.signal);
     const wanted = new Set(bubbles.map((b) => b.id));
+    // Langue des autres textes de la page, pour ceux dont ni l'étiquette ni l'écriture ne disent rien (« … », idéogrammes seuls).
+    const around = out.bubbles.map((b) => toKnownLang(b.lang) ?? langFromScript(b.text)).find((l) => l !== undefined);
     return out.bubbles
       .filter((b) => wanted.has(b.id))
       .map((b): OcrResult => {
@@ -284,8 +291,9 @@ export class AnthropicVisionAdapter implements BubbleDetector, OcrEngine {
         return {
           bubbleId: b.id,
           text: b.text,
-          // Langue hors liste : la langue de la page (indice) tient lieu de `sourceLang`, la langue lue est conservée dans `detectedLang`.
-          sourceLang: known ?? page.sourceLang ?? 'ja',
+          // Langue hors liste ou absente : l'indice de la page, puis l'écriture, tiennent lieu de `sourceLang` ; la langue lue est conservée
+          // dans `detectedLang`.
+          sourceLang: known ?? page.sourceLang ?? langFromScript(b.text) ?? around ?? 'ja',
           detectedLang: b.lang,
           confidence: b.confidence,
         };

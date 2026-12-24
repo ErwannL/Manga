@@ -116,6 +116,14 @@ describe('régions redondantes', () => {
     expect(out.map((s) => s.partial === true)).toEqual([false, true, true, false]);
   });
 
+  it('petite bulle posée au coin d’une grande : son texte est ailleurs, elle est gardée', () => {
+    const big = { ...spec(box(0.1, 0.1, 0.6, 0.4), 'Tu viens avec moi ?', '나랑 같이 갈래?'), textBox: box(0.2, 0.2, 0.4, 0.2) };
+    const small = { ...spec(box(0.55, 0.38, 0.14, 0.1), 'Non.', '아니'), textBox: box(0.61, 0.41, 0.05, 0.03) };
+    const same = { ...small, textBox: box(0.5, 0.35, 0.05, 0.03) };
+    expect(dropRedundantSpecs([big, small])[1]?.partial).toBeUndefined();
+    expect(dropRedundantSpecs([big, same])[1]?.partial).toBe(true);
+  });
+
   it('une traduction identique au texte d’origine (logo, marque) n’est ni effacée ni redessinée', () => {
     const logo = spec(box(0.1, 0.1, 0.2, 0.1), 'UFC', 'UFC');
     expect(dropRedundantSpecs([logo])[0]?.partial).toBe(true);
