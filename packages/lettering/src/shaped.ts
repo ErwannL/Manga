@@ -2,7 +2,7 @@ import { luminance, textColorFor } from './background.js';
 import { relToPx } from './geometry.js';
 import { fitInShape } from './fit-shape.js';
 import type { ShapeFitResult } from './fit-shape.js';
-import { contourDarkness, frameLineMask, glyphFallback, glyphFallbackPatch, inkResidue, interiorPatch, interiorTextShape, locateInterior, opaqueInteriorPatch, translucentPatch } from './interior.js';
+import { analyzeInterior, contourDarkness, frameLineMask, glyphFallback, glyphFallbackPatch, inkResidue, interiorPatch, interiorTextShape, locateInterior, opaqueInteriorPatch, translucentPatch } from './interior.js';
 import type { PaintPatch } from './interior.js';
 import { kindFromStyle, textLookFor, voiceFromStyle } from './look.js';
 import type { TextLook } from './look.js';
@@ -12,6 +12,8 @@ import { analyzeOnArt, drawnPatch, inpaintResidual, onArtPatch, panelBounds, pic
 import { floodComponent } from './pixelops.js';
 import type { RenderOptions } from './render.js';
 import { insetShape, shapeBounds, shapeFromBubble } from './shape.js';
+import { shareBubble, touchingBubbles } from './shared-bubble.js';
+import type { BubbleBoxes } from './shared-bubble.js';
 import type { MaskShape, Shape } from './shape.js';
 import type { LetterKind, LetterShape, LetterStyle, LetterVoice, PxRect, RelBox, RelPoint, Rgb, Surface, TextStyle } from './types.js';
 
@@ -274,8 +276,12 @@ function maskFitsInk(shape: MaskShape, ink: PxRect): boolean {
   return rowsWide >= 0.8 * ink.height;
 }
 
+/** Cœur d'une bulle (70 % centraux de sa boîte) : là où est le texte quand le modèle ne l'a pas dit. */
+const coreOf = (surface: Surface, box: PxRect): PxRect =>
+  clampRect({ x: box.x + box.width * 0.15, y: box.y + box.height * 0.15, width: box.width * 0.7, height: box.height * 0.7 }, surface.width, surface.height) ?? box;
+
 /** Zones de nettoyage et de texte d'une bulle, ou undefined si sa bbox est vide. */
-export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, options: RenderOptions = {}, others: readonly PxRect[] = [], exclude: readonly PxRect[] = []): ShapedPlan | undefined {
+export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, options: RenderOptions = {}, others: readonly PxRect[] = [], exclude: readonly PxRect[] = [], neighbours: readonly BubbleBoxes[] = []): ShapedPlan | undefined {
   const { width: W, height: H } = surface;
   const bboxPx = relToPx(spec.bbox, W, H);
   if (!bboxPx) return undefined;
@@ -307,13 +313,17 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
     return Math.max(byArea, ext.height / lines / 1.05);
   };
   // Point de départ de la recherche des glyphes : boîte serrée du modèle ; sinon le cœur de la bulle (les pixels font le reste).
-  const core = clampRect({ x: bboxPx.x + bboxPx.width * 0.15, y: bboxPx.y + bboxPx.height * 0.15, width: bboxPx.width * 0.7, height: bboxPx.height * 0.7 }, W, H) ?? bboxPx;
+  const core = coreOf(surface, bboxPx);
   const seed = textPx && textPx.width >= 3 && textPx.height >= 3 ? textPx : framed ? core : bboxPx;
 
   const barrier = kind === 'narration' || shapeHint === 'rect' ? 'rect' : 'ellipse';
   const base = { seed, bbox: bboxPx, barrier, hint: parseHex(spec.fill) } as const;
   // Boîte du modèle parfois décalée (jusqu'à une demi-hauteur) : on cherche le vrai amas de glyphes autour d'elle.
-  const located = framed ? locateInterior(surface, base, { chars, others, exclude }) : undefined;
+  // Une voisine dans la même zone de fond (pas de trait entre les deux) : la bulle est cherchée dans sa part de cette zone.
+  const share = framed && neighbours.length > 0 ? shareBubble(surface, { bbox: bboxPx, text: seed }, neighbours, base.hint) : undefined;
+  const shared = share && { ...base, seed: share.text, bbox: share.bbox, share };
+  const own = shared && analyzeInterior(surface, { ...shared, closedOnly: true });
+  const located = own && shared ? { analysis: own, input: shared, dy: 0 } : framed ? locateInterior(surface, base, { chars, others, exclude }) : undefined;
   // « Bulle » annoncée par le modèle, mais sans contour, et trop serrée autour du texte pour en être une : du texte posé sur le dessin.
   const noBubble = framed && !spec.polygon && located?.analysis.closure !== 'closed' && textPx !== undefined && (barrier === 'ellipse' ? overflowsOval(textPx, bboxPx) : kind === 'free_text');
   if (framed && !noBubble) {
@@ -332,7 +342,9 @@ export function planShapedBubble(surface: Surface, spec: ShapedBubbleSpec, optio
         const veil = translucentPatch(an);
         patch = inkResidue(an, veil) <= TRANSLUCENT_MAX_RESIDUE ? veil : opaqueInteriorPatch(an);
       }
-      const textShape = interiorTextShape(an.interior, an.rect);
+      const inscribed = interiorTextShape(an.interior, an.rect);
+      // Bulle entaillée par sa voisine : les lignes restent centrées comme celles du texte d'origine.
+      const textShape = inscribed && an.mine ? { ...inscribed, axisX: an.ink.x + an.ink.width / 2 } : inscribed;
       const ink = an.ink;
       const fallbackShape = insetShape(bubbleShape, Math.round(Math.min(bboxPx.width, bboxPx.height) * 0.08));
       const maskRect = patchBounds(patch);
@@ -785,11 +797,14 @@ function* planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options:
       }
     });
     const box = boxes[i];
+    const boxesOf = (j: number): BubbleBoxes | undefined => boxes[j] && { bbox: boxes[j], text: tight[j] ?? coreOf(surface, boxes[j]) };
+    const own = boxesOf(i);
+    const neighbours = own ? touchingBubbles(own, specs.flatMap((_, j) => (j === i ? [] : (boxesOf(j) ?? [])))) : [];
     const pad = box ? Math.max(NEIGHBOUR_REACH, Math.round(NEIGHBOUR_SHARE * Math.max(box.width, box.height))) : 0;
     const reach = box && growRect(box, pad, pad);
     const close = (r: PxRect): boolean => reach !== undefined && intersectRect(r, reach) !== undefined;
     const key = JSON.stringify([s.bbox, s.polygon, s.textBox, s.kind, s.style, s.shape, s.voice, s.fill, s.sourceText, s.partial, options.sfxPolicy, options.signText]);
-    const near = JSON.stringify([others.filter(close), exclude.filter(close)]);
+    const near = JSON.stringify([others.filter(close), exclude.filter(close), neighbours]);
     const all = JSON.stringify([others, exclude]);
     used.add(key);
     const known = cache?.get(key, near, all);
@@ -797,7 +812,7 @@ function* planAll(surface: Surface, specs: readonly ShapedBubbleSpec[], options:
       plans.push(known.plan);
       continue;
     }
-    const plan = planShapedBubble(surface, s, options, others, exclude);
+    const plan = planShapedBubble(surface, s, options, others, exclude, neighbours);
     cache?.set(key, near, all, plan);
     plans.push(plan);
     yield;

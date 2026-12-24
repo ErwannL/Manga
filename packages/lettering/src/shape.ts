@@ -20,6 +20,8 @@ export interface MaskShape {
   height: number;
   data: Uint8Array;
   pivotX: number;
+  /** Forme entaillée d'un côté (bulle qui en touche une autre) : colonne sur laquelle centrer les lignes autant que possible, plutôt qu'au milieu de leur corde. */
+  axisX?: number;
 }
 
 export interface Bounds {

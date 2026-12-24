@@ -35,6 +35,8 @@ export interface InteriorAnalysis {
   ink: PxRect;
   /** `closed` : contour fermé ; `bounded` : contour ouvert, intérieur borné par la forme de la boîte du modèle. */
   closure: 'closed' | 'bounded';
+  /** Zone partagée avec une bulle voisine : 1 = pixel de cette bulle, 0 = de la voisine. Le partage n'a pas de trait. */
+  mine?: Uint8Array;
 }
 
 export interface InteriorInput {
@@ -55,6 +57,8 @@ export interface InteriorInput {
   closedOnly?: boolean;
   /** Couleur de fond trouvée : `false` arrête l'analyse avant l'affinage des glyphes (résultat `undefined`). */
   accept?: (fill: Rgb) => boolean;
+  /** Part de cette bulle dans une zone qu'elle partage avec des voisines (`shareBubble`) : rien n'est cherché ni effacé au-delà. */
+  share?: { rect: PxRect; mine: Uint8Array };
 }
 
 const inEllipse = (box: PxRect, x: number, y: number, scale: number): boolean => {
@@ -64,7 +68,7 @@ const inEllipse = (box: PxRect, x: number, y: number, scale: number): boolean =>
 };
 
 /** Seaux de couleur les plus fréquents (16 niveaux par canal) d'une zone : couleurs candidates du fond. */
-function candidateColors(px: Pixels, inRegion: Uint8Array, max: number): Rgb[] {
+export function candidateColors(px: Pixels, inRegion: Uint8Array, max: number): Rgb[] {
   const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
   let total = 0;
   for (let i = 0; i < px.width * px.height; i++) {
@@ -96,7 +100,7 @@ function candidateColors(px: Pixels, inRegion: Uint8Array, max: number): Rgb[] {
 }
 
 /** 1 sur les pixels à plus de `tol` de la couleur `c` (plus grand écart par canal). */
-function farFrom(px: Pixels, c: Rgb, tol: number): Uint8Array {
+export function farFrom(px: Pixels, c: Rgb, tol: number): Uint8Array {
   const { data } = px;
   const out = new Uint8Array(px.width * px.height);
   for (let i = 0, o = 0; i < out.length; i++, o += 4)
@@ -177,6 +181,7 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   for (let y = seedY0; y < seedY1; y++) inSeed.fill(1, y * w + seedX0, y * w + seedX1);
   const seedCount = sr.width * sr.height;
   if (seedCount < 9) return undefined;
+  const mine = input.share && shareIn(input.share, win);
 
   const cands = candidateColors(px, inSeed, 3);
   if (input.hint && cands.every((c) => colorDistance(c, input.hint!) > 24)) cands.push(input.hint);
@@ -284,7 +289,7 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
         // Les lignes de texte débordent souvent de l'ellipse inscrite (coins) : la boîte du texte, un peu élargie, fait aussi partie de l'intérieur.
         if (!inside && !(x >= seedBox.x0 && x <= seedBox.x1 && y >= seedBox.y0 && y <= seedBox.y1)) continue;
       }
-      passable[i] = 1;
+      passable[i] = mine ? mine[i]! : 1;
     }
     // Une érosion de moins d'un pixel ne retire rien : k = 0 et k = 1 partent des mêmes composantes.
     let whole: Parts | undefined;
@@ -376,6 +381,7 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   // Contour ouvert : l'intérieur n'est que la forme de la boîte du modèle ; les caractères qui en dépassent (bord de ligne, ligne
   // en dessous) sont repris par proximité des glyphes déjà trouvés.
   adoptNearbyInk(px, w, h, chosen.interior, chosen.fill, tol, (i, scale) => insideBox(i, scale), chosen.closure === 'bounded' ? 1.2 : 0.93);
+  if (mine) keepOnly(mine, chosen.interior);
 
   // Glyphes : pixels de l'intérieur qui s'écartent du fond, puis affinage (ponctuation, glyphes collés au contour, halo).
   const glyph0 = farFrom(px, chosen.fill, tol);
@@ -383,7 +389,9 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   const seedW = { x: input.seed.x - win.x, y: input.seed.y - win.y, width: input.seed.width, height: input.seed.height };
   const refined = refineGlyphs({ pixels: px, interior: chosen.interior, glyph: glyph0, fill: chosen.fill, seed: seedW });
   const glyph = refined.glyph;
-  trimUnsealedGlyphs({ pixels: px, interior: chosen.interior, glyph, fill: chosen.fill }, w, h);
+  // Une zone partagée est fermée par construction : il n'y a pas de décor à y retirer.
+  if (mine) keepOnly(mine, glyph, refined.halo, refined.reach);
+  else trimUnsealedGlyphs({ pixels: px, interior: chosen.interior, glyph, fill: chosen.fill }, w, h);
   let gx0 = w;
   let gy0 = h;
   let gx1 = -1;
@@ -401,7 +409,24 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
   for (let x = 0; x < w; x++) if ((cols[x] ?? 0) >= 2) { gx0 = Math.min(gx0, x); gx1 = Math.max(gx1, x); }
   if (gx1 < 0 || gy1 < 0) return undefined;
   const ink = { x: win.x + gx0, y: win.y + gy0, width: gx1 - gx0 + 1, height: gy1 - gy0 + 1 };
-  return { rect: win, pixels: px, interior: chosen.interior, glyph, halo: refined.halo, reach: refined.reach, fill: chosen.fill, ink, closure: chosen.closure };
+  return { rect: win, pixels: px, interior: chosen.interior, glyph, halo: refined.halo, reach: refined.reach, fill: chosen.fill, ink, closure: chosen.closure, ...(mine ? { mine } : {}) };
+}
+
+/** Part d'une bulle ramenée à la fenêtre `win` ; rien ne lui revient hors de la fenêtre du partage. */
+function shareIn(share: { rect: PxRect; mine: Uint8Array }, win: PxRect): Uint8Array {
+  const out = new Uint8Array(win.width * win.height);
+  const common = intersectRect(share.rect, win);
+  if (!common) return out;
+  for (let y = common.y; y < common.y + common.height; y++) {
+    const from = (y - share.rect.y) * share.rect.width + common.x - share.rect.x;
+    out.set(share.mine.subarray(from, from + common.width), (y - win.y) * win.width + common.x - win.x);
+  }
+  return out;
+}
+
+/** Met à 0 les pixels des masques qui sont hors de `area`. */
+function keepOnly(area: Uint8Array, ...masks: Uint8Array[]): void {
+  for (const mask of masks) for (let i = 0; i < mask.length; i++) if (!area[i]) mask[i] = 0;
 }
 
 /**
@@ -442,6 +467,8 @@ export function sealNecks(interior: Uint8Array, inSeed: Uint8Array, w: number, h
 
 const SEAL_MARGIN = 14;
 const SEAL_MIN_LEAK = 25;
+/** Dilatation (px) qui joint les lettres d'un mot, points des i compris. */
+export const WORD_JOIN = 3;
 
 /**
  * Retire des glyphes ceux des lignes où l'intérieur n'est pas fermé par un trait sombre. Une bulle dont le contour se confond avec
@@ -510,10 +537,20 @@ export function trimUnsealedGlyphs(an: { pixels: Pixels; interior: Uint8Array; g
   for (let r = best.a; r <= best.b; r++) if ((mass[r] ?? 0) > 0) inside.push(mass[r]!);
   inside.sort((a, b) => a - b);
   const median = inside[inside.length >> 1] ?? 0;
-  for (let r = 0; r < h; r++) {
-    if (r >= lo && r <= hi) continue;
-    if ((mass[r] ?? 0) > 0.4 * median) continue;
-    for (let x = 0; x < w; x++) an.glyph[r * w + x] = 0;
+  const dropped = new Uint8Array(h);
+  for (let r = 0; r < h; r++) if ((r < lo || r > hi) && (mass[r] ?? 0) > 0 && mass[r]! <= 0.4 * median) dropped[r] = 1;
+  if (!dropped.includes(1)) return;
+  // Le haut des lettres montantes, les points des i et le bas des descendantes sont des lignes clairsemées aussi : un mot (amas joints) dont
+  // l'essentiel est gardé l'est en entier, sinon ces bouts resteraient sur la page, en taches sombres.
+  const words = dilate3(an.glyph, w, h, WORD_JOIN);
+  const seen = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    if (!words[i] || seen[i]) continue;
+    const strokes = floodComponent(words, w, h, i, seen).pixels.filter((p) => an.glyph[p]);
+    let lost = 0;
+    for (const p of strokes) lost += dropped[Math.floor(p / w)]!;
+    if (lost <= 0.5 * strokes.length) continue;
+    for (const p of strokes) if (dropped[Math.floor(p / w)]) an.glyph[p] = 0;
   }
 }
 
@@ -1011,7 +1048,7 @@ export function contourDarkness(an: InteriorAnalysis): number {
   let total = 0;
   let dark = 0;
   for (let i = 0; i < w * h; i++) {
-    if (!ring[i] || an.interior[i]) continue;
+    if (!ring[i] || an.interior[i] || (an.mine && !an.mine[i])) continue;
     const x = i % w;
     const y = (i - x) / w;
     // Le bord de la fenêtre n'est pas un contour.
