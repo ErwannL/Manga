@@ -156,8 +156,12 @@ function layoutAt(input: ShapeFitInput, tokens: readonly Token[], size: number, 
     const finalLines = lines;
     return finalLines.map((text, i) => {
       const slot = placed[i]!;
+      const width = measure(text);
+      const middle = (slot.left + slot.right) / 2;
+      const { shape } = input;
+      const centerX = shape.kind === 'mask' && shape.axisX !== undefined && width < widthOf(slot) ? Math.min(slot.right - width / 2, Math.max(slot.left + width / 2, shape.axisX)) : middle;
       // L'espace insécable n'a servi qu'à ne pas couper : la ligne est dessinée avec une espace ordinaire (même chasse).
-      return { text: text.replaceAll('\u00A0', ' '), centerX: (slot.left + slot.right) / 2, top: slot.top, width: measure(text) };
+      return { text: text.replaceAll('\u00A0', ' '), centerX, top: slot.top, width };
     });
   }
   return undefined;

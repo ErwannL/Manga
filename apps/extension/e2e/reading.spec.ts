@@ -175,6 +175,20 @@ const driftAfterScroll = (page: Page): Promise<number[]> =>
   );
 const panel = (page: Page): Locator => page.locator('[data-manga-batch] .panel');
 
+/**
+ * Lit le chapitre comme un lecteur : chaque page attendue montre sa traduction quand elle arrive à l'écran, et aucune
+ * autre n'en a. Sans défiler, le compte dépendait du hasard : les textes d'une page loin de l'écran ne sont posés qu'à son
+ * approche, donc ceux d'une traduction arrivée après le passage du parcours manquaient.
+ */
+async function expectReadable(page: Page, ranks: readonly number[]): Promise<void> {
+  for (const rank of ranks) {
+    await page.locator(`#page-${rank}`).evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    await expect(bubbles(page).filter({ hasText: new RegExp(`^Page ${rank}$`) })).toBeVisible();
+  }
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await expect(bubbles(page)).toHaveCount(ranks.length);
+}
+
 test('le bandeau cache la page, tout le chapitre se traduit sans défiler, puis retour au début et bonne lecture', async () => {
   let openGate = (): void => undefined;
   gate = new Promise((r) => (openGate = r));
@@ -251,7 +265,7 @@ test('quota épuisé en route : le bandeau le dit et laisse lire ce qui est trad
   await expect(veil.locator('.note')).toContainText('Quota de pages épuisé');
   await veil.getByRole('button', { name: 'Lire ce qui est traduit' }).click();
   await expect(veil).toHaveCount(0);
-  await expect(bubbles(page)).toHaveCount(10);
+  await expectReadable(page, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   await page.close();
 });
 
@@ -270,7 +284,7 @@ test('une image cassée et une traduction en échec ne retiennent pas le lecteur
   await expect(veil.locator('.title')).toHaveText('Bonne lecture !', { timeout: 60_000 });
   await expect(veil.locator('.note')).toHaveText('1 image est restée dans sa langue d’origine.');
   await expect(veil).toHaveCount(0);
-  await expect(bubbles(page)).toHaveCount(4);
+  await expectReadable(page, [1, 2, 4, 6]);
   await page.close();
 });
 
