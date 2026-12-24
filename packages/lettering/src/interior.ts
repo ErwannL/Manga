@@ -293,7 +293,9 @@ export function analyzeInterior(surface: Surface, input: InteriorInput): Interio
       const { runs, parts } = found;
       const best = parts[0];
       if (!best || best.leak) return undefined;
-      const kept = parts.filter((c) => !c.leak && (c === best || c.overlap >= Math.max(20, 0.02 * seedCount) || splitPart(c, runs)));
+      // Une part qui entoure la meilleure de tous côtés est le dehors (page de la couleur de la bulle, vue en entier) : elle engloberait le trait.
+      const outside = (c: Part): boolean => c.x0 < best.x0 && c.y0 < best.y0 && c.x1 > best.x1 && c.y1 > best.y1;
+      const kept = parts.filter((c) => !c.leak && !outside(c) && (c === best || c.overlap >= Math.max(20, 0.02 * seedCount) || splitPart(c, runs)));
       // La suite ne regarde que le cadre de ces composantes (dilatation et un pixel de bord compris), bien plus petit que la fenêtre.
       const cx0 = Math.max(0, Math.min(...kept.map((c) => c.x0)) - k - 1);
       const cy0 = Math.max(0, Math.min(...kept.map((c) => c.y0)) - k - 1);
@@ -515,6 +517,11 @@ export function trimUnsealedGlyphs(an: { pixels: Pixels; interior: Uint8Array; g
   }
 }
 
+/** Demi-épaisseur (px) à partir de laquelle une longue plage écartée du fond est un aplat du dessin, pas un trait de cadre. */
+const ART_HALF_THICKNESS = 6;
+/** Part du pourtour d'un amas faite d'un tel aplat au-delà de laquelle l'amas est un morceau du dessin. */
+const ART_RING_SHARE = 0.2;
+
 /** Longueur minimale (px) d'une plage sombre continue pour être un trait de cadre (et non le trait d'un glyphe). */
 const FRAME_RUN = 70;
 
@@ -561,6 +568,10 @@ export function adoptNearbyInk(px: Pixels, w: number, h: number, interior: Uint8
   const lines = frameLineMask(w, h, nonFill);
   // Les traits de cadre sont ôtés de l'encre : un glyphe qui les touche redevient un amas isolé de la taille d'un caractère.
   for (let i = 0; i < n; i++) if (nonFill[i] && !lines[i]) ink[i] = 1;
+  // Un aplat du dessin (décor sombre ou coloré autour de la bulle) donne lui aussi de longues plages, mais épaisses. Les coins qu'il en
+  // reste contre une bulle ovale ont la taille d'un caractère : ils ne sont pas du texte, contrairement à ce qui touche un trait fin.
+  const solid = dilateDisk(erodeDisk(nonFill, w, h, ART_HALF_THICKNESS, true), w, h, ART_HALF_THICKNESS + 1);
+  const art = (i: number): boolean => lines[i] === 1 && solid[i] === 1;
   const joined = dilate3(ink, w, h, 1);
   const seen = new Uint8Array(n);
   interface C { pixels: number[]; x0: number; y0: number; x1: number; y1: number; inside: number; depth: number }
@@ -613,14 +624,19 @@ export function adoptNearbyInk(px: Pixels, w: number, h: number, interior: Uint8
       let ringN = 0;
       let ringFill = 0;
       let ringText = 0;
+      let ringArt = 0;
       for (let y = Math.max(0, c.y0 - 4); y <= Math.min(h - 1, c.y1 + 4); y++)
         for (let x = Math.max(0, c.x0 - 4); x <= Math.min(w - 1, c.x1 + 4); x++) {
           if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) continue;
-          if (lines[y * w + x]) continue;
+          if (lines[y * w + x]) {
+            if (art(y * w + x)) ringArt++;
+            continue;
+          }
           ringN++;
           if (near(y * w + x)) ringFill++;
           if (ink[y * w + x] && (interior[y * w + x] || adoptedPx[y * w + x])) ringText++;
         }
+      if (ringArt > ART_RING_SHARE * (ringN + ringArt)) continue;
       if (ringN === 0 || (ringFill < 0.5 * ringN && !(ringText >= 6 && c.depth >= 0.9 * refDepth))) continue;
       adopted.add(c);
       for (const p of c.pixels) adoptedPx[p] = 1;
@@ -945,8 +961,16 @@ const INK_SIDE_MARGIN = 0.05;
 
 const shiftRect = (r: PxRect, dy: number): PxRect => ({ x: r.x, y: r.y + dy, width: r.width, height: r.height });
 
-/** Nombre d'amas d'encre (composantes jointes par 1 px) des glyphes d'une analyse. */
-function glyphClusters(an: InteriorAnalysis): number {
+/** Un amas allongé compte au plus pour ce nombre de caractères (un trait n'est pas une phrase). */
+const MAX_JOINED_CHARS = 12;
+/** En dessous de ce nombre d'amas, ce ne sont pas les mots d'une phrase mais un morceau du dessin. */
+const JOINED_MIN_CLUSTERS = 3;
+
+/**
+ * Nombre d'amas d'encre (composantes jointes par 1 px) des glyphes d'une analyse. `joined` : les caractères d'un petit texte se touchent, un
+ * amas compte alors pour autant de caractères qu'il est plus large que haut (ou l'inverse, à la verticale).
+ */
+function glyphClusters(an: InteriorAnalysis, joinedChars = false): number {
   const w = an.rect.width;
   const h = an.rect.height;
   const joined = dilate3(an.glyph, w, h, 1);
@@ -955,7 +979,23 @@ function glyphClusters(an: InteriorAnalysis): number {
   for (let i = 0; i < w * h; i++) {
     if (!joined[i] || seen[i]) continue;
     const comp = floodComponent(joined, w, h, i, seen);
-    if (comp.pixels.length >= 6) count++;
+    if (comp.pixels.length < 6) continue;
+    if (!joinedChars) {
+      count++;
+      continue;
+    }
+    let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (const p of comp.pixels) {
+      const x = p % w;
+      const y = (p - x) / w;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    const long = Math.max(x1 - x0, y1 - y0) + 1;
+    const short = Math.min(x1 - x0, y1 - y0) + 1;
+    count += Math.min(MAX_JOINED_CHARS, Math.max(1, Math.round(long / short)));
   }
   return count;
 }
@@ -1073,7 +1113,7 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
   const step = Math.max(12, Math.round(input.bbox.height * 0.2));
   const fillFits = (fill: Rgb): boolean => !input.hint || colorDistance(fill, input.hint) <= 45;
   /** Écart de logarithme au nombre de caractères attendu, ou undefined si l'analyse n'est pas plausible (pas du texte de cette bulle). */
-  const plausible = (an: InteriorAnalysis, countChars = true): number | undefined => {
+  const plausible = (an: InteriorAnalysis, countChars = true, joinedChars = false): number | undefined => {
     // Le fond a la couleur annoncée par le modèle (une zone de peau ou de décor claire n'est pas une bulle blanche).
     if (!fillFits(an.fill)) return undefined;
     // Entourée d'un trait sombre : une zone claire du dessin (peau, mur) n'a pas de contour.
@@ -1081,13 +1121,15 @@ export function locateInterior(surface: Surface, input: InteriorInput, options: 
     // L'amas de glyphes a une taille qui compte face à la bulle.
     if (boxArea(an.ink) < 0.05 * boxArea(input.bbox)) return undefined;
     if (chars > 0 && countChars) {
-      const r = glyphClusters(an) / chars;
+      const clusters = glyphClusters(an);
+      const r = (joinedChars && clusters >= JOINED_MIN_CLUSTERS && clusters < 0.25 * chars ? glyphClusters(an, true) : clusters) / chars;
       if (r < 0.25 || r > 8) return undefined;
       return 0.3 * Math.abs(Math.log(r));
     }
     return 0;
   };
-  if (first && first.closure === 'closed' && plausible(first) !== undefined) return { analysis: excludeOtherBubbles(first, exclude), input, dy: 0 };
+  // Les caractères joints ne comptent qu'à la boîte du modèle : la recherche décalée y prendrait des morceaux de trame pour des mots.
+  if (first && first.closure === 'closed' && plausible(first, true, true) !== undefined) return { analysis: excludeOtherBubbles(first, exclude), input, dy: 0 };
   // Contour ouvert mais texte plausible bien à l'intérieur de la boîte du modèle (à distance de ses bords) : la boîte est bien
   // calée, la recherche décalée (une dizaine d'analyses complètes, l'essentiel du temps de rendu) ne trouverait rien de mieux.
   if (first && plausible(first, false) !== undefined) {

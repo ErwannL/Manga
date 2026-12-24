@@ -66,7 +66,7 @@ describe('memoryVersion', () => {
     const v = await memoryVersion(memory, 's');
     expect(v).toBe(sha({ pipeline: NO_SERIES_MEMORY_VERSION, ...body }));
     // Avec une autre version de pipeline (suffixe incrémenté), l'empreinte serait différente.
-    expect(v).not.toBe(sha({ pipeline: 'no-series-memory:v3', ...body }));
+    expect(v).not.toBe(sha({ pipeline: `${NO_SERIES_MEMORY_VERSION}-suivante`, ...body }));
     expect(v).not.toBe(sha(body));
   });
 

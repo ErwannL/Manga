@@ -7,6 +7,7 @@ import { dilate3, dilateDisk, distanceToZero, floodComponent, inpaintHarmonic, t
 import { inpaintTextured } from './texture.js';
 import { inpaintPatches } from './patchmatch.js';
 import { dominantColors, findOutlinedText, findSolidText, measureGlow } from './drawn-text.js';
+import type { SolidText } from './drawn-text.js';
 import type { PaintPatch } from './interior.js';
 import type { Pixels, PxRect, Rgb, Surface } from './types.js';
 
@@ -325,7 +326,7 @@ function descreen(px: Pixels): Pixels {
  * Lettres reconnues à leur construction (voir `drawn-text.ts`) : seules elles sont effacées, même quand le dessin voisin a leur couleur et
  * même si la boîte du modèle est décalée ou trop large. Undefined si rien n'y ressemble : l'analyse par écart au fond prend le relais.
  */
-function analyzeDrawn(surface: Surface, ext: PxRect, exclude: readonly PxRect[]): OnArtAnalysis | undefined {
+function analyzeDrawn(surface: Surface, ext: PxRect, exclude: readonly PxRect[], hints: OnArtHints): OnArtAnalysis | undefined {
   const { width: SW, height: SH } = surface;
   const pad = Math.round(0.25 * Math.max(ext.width, ext.height)) + 8;
   const win = clampRect(growRect(ext, pad, pad), SW, SH);
@@ -336,11 +337,19 @@ function analyzeDrawn(surface: Surface, ext: PxRect, exclude: readonly PxRect[])
   const local = { x: box.x - win.x, y: box.y - win.y, width: box.width, height: box.height };
   const sides = { left: win.x === 0, top: win.y === 0, right: win.x + win.width >= SW, bottom: win.y + win.height >= SH };
   const others = exclude.map((r) => ({ x: r.x - win.x, y: r.y - win.y, width: r.width, height: r.height }));
-  const outlined = findOutlinedText(wide, local, sides, others, wide === raw ? undefined : dominantColors(raw, local, 2));
-  const solid = outlined ? undefined : findSolidText(wide, local, sides, others);
+  let outlined = findOutlinedText(wide, local, sides, others, wide === raw ? undefined : dominantColors(raw, local, 2));
+  let solid = outlined ? undefined : findSolidText(wide, local, sides, others);
+  // Petites lettres, trame : le liseré seul, ou un trait du dessin, passe pour le texte. Des lettres de l'encre vue par le modèle, en nombre
+  // plausible et qui remplissent aussi bien la boîte, l'emportent.
+  const inked = outlined && wide === raw ? undefined : findInkedText(raw, local, sides, others, hints);
+  const sharp = inked !== undefined && inked.score >= INKED_MIN_SCORE && inked.score >= 0.85 * (outlined?.score ?? solid?.score ?? 0);
+  if (sharp) [outlined, solid] = [undefined, inked];
   const glyphs = outlined?.glyph ?? solid?.glyph;
-  const outlineColor = outlined?.outlineColor ?? solid?.outlineColor;
   if (!glyphs) return undefined;
+  let fillColor = outlined?.fillColor ?? solid!.color;
+  let outlineColor = outlined?.outlineColor ?? solid?.outlineColor;
+  if (wide !== raw && !sharp) [fillColor, outlineColor] = trueColors(raw, wide, glyphs, outlined?.core, fillColor, outlineColor, hints.ink);
+  adoptMarks(raw, local, glyphs, fillColor, others);
   const glow = measureGlow(wide, glyphs, glowReach(surface));
   let x0 = win.width, y0 = win.height, x1 = -1, y1 = -1;
   for (let y = 0; y < win.height; y++)
@@ -367,7 +376,7 @@ function analyzeDrawn(surface: Surface, ext: PxRect, exclude: readonly PxRect[])
     pixels: px,
     glyph,
     erase,
-    fillColor: outlined?.fillColor ?? solid!.color,
+    fillColor,
     ...(outlineColor ? { outlineColor } : {}),
     angle: estimateTilt(glyph, w, h),
     smooth: edgeDensity < SMOOTH_EDGE_DENSITY,
@@ -380,6 +389,128 @@ function analyzeDrawn(surface: Surface, ext: PxRect, exclude: readonly PxRect[])
   };
 }
 
+/** Ce que le modèle a lu d'un texte : son encre, et son nombre de caractères sans les espaces. */
+export interface OnArtHints {
+  ink?: Rgb | undefined;
+  chars?: number | undefined;
+}
+
+/** Recouvrement minimal avec la boîte du modèle pour préférer les lettres de l'encre annoncée. */
+const INKED_MIN_SCORE = 0.5;
+/** Écart maximal entre l'encre annoncée et celle des pixels. */
+const INK_HINT_TOL = 90;
+/** Nombre d'amas par caractère au-delà duquel ce n'est plus un texte mais une trame ; en deçà, un trait du dessin. */
+const INKED_CLUSTERS = { min: 0.3, max: 2.5 };
+
+/** Lettres de l'encre annoncée par le modèle, cherchées sur l'image telle quelle ; undefined si leur nombre ne va pas avec le texte lu. */
+function findInkedText(raw: Pixels, box: PxRect, sides: Parameters<typeof findSolidText>[2], others: readonly PxRect[], hints: OnArtHints): SolidText | undefined {
+  const { ink, chars = 0 } = hints;
+  if (!ink || chars < 2) return undefined;
+  const colors = dominantColors(raw, box)
+    .filter((c) => colorDistance(c, ink) <= INK_HINT_TOL)
+    .sort((a, b) => colorDistance(a, ink) - colorDistance(b, ink))
+    .slice(0, 2);
+  const found = colors.length > 0 ? findSolidText(raw, box, sides, others, colors) : undefined;
+  return found && found.count >= INKED_CLUSTERS.min * chars && found.count <= INKED_CLUSTERS.max * chars ? found : undefined;
+}
+
+/** Part minimale des pixels d'une lettre (ou de son liseré) qui ont une couleur pour qu'elle soit la sienne. */
+const TRUE_COLOR_SHARE = 0.12;
+
+/**
+ * Couleurs réelles des lettres trouvées sur une copie détramée : la moyenne y mélange l'encre, le liseré et la trame (un blanc devient gris,
+ * un noir devient brun). Relues sur l'image : le remplissage est la couleur des lettres la plus proche de l'encre vue par le modèle, sinon la
+ * plus éloignée du dehors ; le liseré est la plus présente parmi celles qui tranchent avec le remplissage.
+ */
+function trueColors(raw: Pixels, wide: Pixels, glyphs: Uint8Array, core: Uint8Array | undefined, fill: Rgb, outline: Rgb | undefined, ink?: Rgb): [Rgb, Rgb | undefined] {
+  const { width: w, height: h } = raw;
+  const n = w * h;
+  const inner = core ?? new Uint8Array(n);
+  if (!core) for (let i = 0; i < n; i++) inner[i] = glyphs[i] && (!outline || colorDistance(rgbAt(wide, i), fill) < colorDistance(rgbAt(wide, i), outline)) ? 1 : 0;
+  const near = dilate3(glyphs, w, h, 2);
+  const ring = dilate3(glyphs, w, h, 5);
+  for (let i = 0; i < n; i++) if (near[i]) ring[i] = 0;
+  const around = outline ?? sampleMedianColor(wide, (x, y) => ring[y * w + x] === 1);
+  const farthest = (): Rgb | undefined => colorsOf(raw, inner).sort((a, b) => colorDistance(b, around) - colorDistance(a, around))[0];
+  const trueFill = (ink && nearestTo(raw, inner, ink)) ?? farthest() ?? fill;
+  if (!outline) return [trueFill, undefined];
+  const rim = new Uint8Array(n);
+  for (let i = 0; i < n; i++) rim[i] = glyphs[i] && !inner[i] ? 1 : 0;
+  return [trueFill, colorsOf(raw, rim).find((c) => colorDistance(c, trueFill) > 90) ?? outline];
+}
+
+/** Moyenne du dixième des pixels d'une zone les plus proches d'une couleur (traits fins : le reste est de l'anti-crénelage) ; undefined s'ils en sont loin. */
+function nearestTo(px: Pixels, mask: Uint8Array, target: Rgb): Rgb | undefined {
+  const all: Array<{ c: Rgb; d: number }> = [];
+  for (let i = 0; i < mask.length; i++) if (mask[i]) all.push({ c: rgbAt(px, i), d: colorDistance(rgbAt(px, i), target) });
+  const kept = all.sort((a, b) => a.d - b.d).slice(0, Math.max(4, Math.round(all.length / 10)));
+  if (kept.length === 0 || kept[kept.length - 1]!.d > INK_HINT_TOL) return undefined;
+  const mean = (k: 'r' | 'g' | 'b'): number => Math.round(kept.reduce((s, e) => s + e.c[k], 0) / kept.length);
+  return { r: mean('r'), g: mean('g'), b: mean('b') };
+}
+
+/** Couleurs d'une zone qui en couvrent chacune au moins `TRUE_COLOR_SHARE`, la plus présente d'abord. */
+function colorsOf(px: Pixels, mask: Uint8Array): Rgb[] {
+  const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
+  let total = 0;
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue;
+    total++;
+    const c = rgbAt(px, i);
+    const key = ((c.r >> 5) << 6) | ((c.g >> 5) << 3) | (c.b >> 5);
+    const k = buckets.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
+    buckets.set(key, { n: k.n + 1, r: k.r + c.r, g: k.g + c.g, b: k.b + c.b });
+  }
+  return [...buckets.values()]
+    .filter((k) => k.n >= TRUE_COLOR_SHARE * total)
+    .sort((a, b) => b.n - a.n)
+    .map((k) => ({ r: Math.round(k.r / k.n), g: Math.round(k.g / k.n), b: Math.round(k.b / k.n) }));
+}
+
+/** Écart à la couleur des lettres et nombre maximal de petits signes repris ; au-delà, c'est une trame ou un motif du dessin. */
+const MARK_TOL = 48;
+const MAX_MARKS = 10;
+
+/**
+ * Ajoute aux lettres trouvées les petits signes de leur couleur restés dans la boîte du modèle (points de suspension, astérisques, points
+ * sur les i) : trop petits pour être reconnus comme des lettres, ils resteraient à côté de la traduction.
+ */
+function adoptMarks(px: Pixels, box: PxRect, glyphs: Uint8Array, fill: Rgb, others: readonly PxRect[]): void {
+  const { width: w, height: h } = px;
+  const x0 = Math.max(0, box.x - 3);
+  const y0 = Math.max(0, box.y - 3);
+  const x1 = Math.min(w, box.x + box.width + 3);
+  const y1 = Math.min(h, box.y + box.height + 3);
+  const ink = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!glyphs[y * w + x] && colorDistance(rgbAt(px, y * w + x), fill) <= MARK_TOL) ink[y * w + x] = 1;
+  const seen = new Uint8Array(w * h);
+  // Ce qui touche déjà une lettre en fait partie (bord anti-crénelé) et ne compte pas comme un signe.
+  const edge = dilate3(glyphs, w, h, 1);
+  const marks: Int32Array[] = [];
+  let count = 0;
+  const maxSide = Math.max(6, 0.45 * Math.min(box.height, box.width));
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const i = y * w + x;
+      if (!ink[i] || seen[i]) continue;
+      const { pixels } = floodComponent(ink, w, h, i, seen);
+      let [a, b, c, d] = [w, h, -1, -1];
+      for (const p of pixels) {
+        const px0 = p % w;
+        const py0 = (p - px0) / w;
+        a = Math.min(a, px0);
+        c = Math.max(c, px0);
+        b = Math.min(b, py0);
+        d = Math.max(d, py0);
+      }
+      if (pixels.length < 2 || a < x0 || b < y0 || c >= x1 || d >= y1 || c - a >= maxSide || d - b >= maxSide) continue;
+      if (others.some((r) => (a + c) / 2 >= r.x && (a + c) / 2 < r.x + r.width && (b + d) / 2 >= r.y && (b + d) / 2 < r.y + r.height)) continue;
+      marks.push(pixels);
+      if (!pixels.some((p) => edge[p]) && ++count > MAX_MARKS) return;
+    }
+  for (const m of marks) for (const p of m) glyphs[p] = 1;
+}
+
 /** Marge (px) effacée autour des lettres reconnues : anti-crénelage et artefacts de compression. */
 const DRAWN_MARGIN = 3.5;
 
@@ -387,8 +518,8 @@ const DRAWN_MARGIN = 3.5;
  * Analyse un texte sur le dessin : `ext` est sa boîte (modèle ou pixels), `exclude` celles des autres textes de la page. Undefined si aucun
  * glyphe n'est trouvé.
  */
-export function analyzeOnArt(surface: Surface, ext: PxRect, exclude: readonly PxRect[] = []): OnArtAnalysis | undefined {
-  return analyzeDrawn(surface, ext, exclude) ?? analyzeByContrast(surface, ext);
+export function analyzeOnArt(surface: Surface, ext: PxRect, exclude: readonly PxRect[] = [], hints: OnArtHints = {}): OnArtAnalysis | undefined {
+  return analyzeDrawn(surface, ext, exclude, hints) ?? analyzeByContrast(surface, ext);
 }
 
 /** Repli : glyphes = pixels écartés du fond estimé, de la couleur d'une des deux encres dominantes. */
@@ -937,8 +1068,9 @@ const MAX_FRAME_THICKNESS = 14;
 /**
  * Bornes de la case qui contient `ink` : depuis chaque bord des glyphes, on cherche vers l'extérieur le premier trait de cadre (colonne ou
  * ligne sombre et neutre sur au moins 85 % de l'étendue du texte), sinon le bord de l'image. Le texte redessiné reste dedans.
+ * `darkGround` : le sombre qui touche le texte est son fond (nuit, ombre), pas un cadre.
  */
-export function panelBounds(surface: Surface, ink: PxRect): PanelBounds {
+export function panelBounds(surface: Surface, ink: PxRect, darkGround = false): PanelBounds {
   const { width: W, height: H } = surface;
   const reach = Math.max(ink.width, ink.height);
   const area = clampRect(growRect(ink, reach, reach), W, H);
@@ -969,7 +1101,7 @@ export function panelBounds(surface: Surface, ink: PxRect): PanelBounds {
         if (!isFrame(u)) break;
         run++;
       }
-      if (run <= MAX_FRAME_THICKNESS) return v;
+      if (run <= MAX_FRAME_THICKNESS && !(darkGround && v === from)) return v;
       v += step * (run - 1);
     }
     return undefined;
