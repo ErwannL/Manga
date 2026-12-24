@@ -42,13 +42,13 @@ function letters(s: MemorySurface, x: number, y: number, n: number, size = 32): 
   return { x, y, width: (n - 1) * step + w, height: size };
 }
 
-/** Deux bulles ovales sur un dessin ; `line` : le contour de la seconde passe devant la première. */
-function twoBubbles(a: PxRect, b: PxRect, line = false): MemorySurface {
+/** Deux bulles ovales de couleur `fill` sur un dessin ; `line` : le contour de la seconde passe devant la première. */
+function twoBubbles(a: PxRect, b: PxRect, line = false, fill: Rgb = PEACH): MemorySurface {
   const s = new MemorySurface(760, 760);
   each({ x: 0, y: 0, width: 760, height: 760 }, (x, y) => {
     const inside = (r: PxRect, m: number): boolean => inOval(grow(r, m), x, y);
     if (line ? inside(b, 0) && !inside(b, -4) : (inside(a, 0) || inside(b, 0)) && !inside(a, -4) && !inside(b, -4)) s.fillRect({ x, y, width: 1, height: 1 }, BLACK);
-    else if (inside(a, -4) || inside(b, -4)) s.fillRect({ x, y, width: 1, height: 1 }, PEACH);
+    else if (inside(a, -4) || inside(b, -4)) s.fillRect({ x, y, width: 1, height: 1 }, fill);
     else if (inside(a, 0)) s.fillRect({ x, y, width: 1, height: 1 }, BLACK);
     else s.fillRect({ x, y, width: 1, height: 1 }, Math.floor((x + 2 * y) / 26) % 2 === 0 ? { r: 125, g: 70, b: 80 } : { r: 90, g: 85, b: 96 });
   });
@@ -127,6 +127,26 @@ describe('partage de la zone commune', () => {
     // Les deux ovales se rejoignent vers y = 330 : la part du haut s'arrête là, celle du bas y commence.
     expect(Math.abs(mine.bbox.y + mine.bbox.height - 330)).toBeLessThanOrEqual(8);
     expect(Math.abs(theirs.bbox.y - 330)).toBeLessThanOrEqual(12);
+  });
+
+  it.each([
+    ['blanc, entre deux bulles de couleur', PEACH, { r: 255, g: 255, b: 255 }],
+    ['de la couleur des bulles', { r: 255, g: 255, b: 255 }, { r: 255, g: 255, b: 255 }],
+  ])('un jour %s n’est ni du texte ni effacé', (_name, fill, inside) => {
+    const s = twoBubbles(TOP, BOTTOM, false, fill);
+    const [a, b] = writeBoth(s);
+    // Fente de 90 px au col, cernée par le trait des deux bulles.
+    const gap: PxRect = { x: 330, y: 318, width: 90, height: 18 };
+    s.fillRect(gap, BLACK);
+    s.fillRect(grow(gap, -4), inside);
+    const before = s.getPixels(grow(gap, 1)).data;
+    const up = -30;
+    const color = fill === PEACH ? '#ffc787' : '#ffffff';
+    const specs = [spec(s, move(TOP, 0, up), move(a, 0, up), SOURCES[0]), spec(s, move(BOTTOM, 0, up), move(b, 0, up), SOURCES[1])].map((q) => ({ ...q, fill: color }));
+    const plans = cleanShapedBubbles(s, specs);
+    expect(plans.map((p) => [p.mode, p.textRect])).toEqual([['fill', a], ['fill', b]]);
+    expect(s.getPixels(grow(gap, 1)).data).toEqual(before);
+    expect(count(s, grow(a, 2), BLACK) + count(s, grow(b, 2), BLACK)).toBe(0);
   });
 
   it('rien à partager quand un trait sépare les bulles, ou quand la voisine est loin', () => {
