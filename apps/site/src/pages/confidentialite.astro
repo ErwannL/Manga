@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import LegalNotice from '../components/LegalNotice.astro';
+import { withBase } from '../lib/base';
 ---
 
 <Base title="Politique de confidentialité" description="Données collectées, finalités, durées de conservation et droits RGPD. Aucun entraînement d’IA sans accord explicite, aucun scan hébergé.">
@@ -78,7 +79,7 @@ import LegalNotice from '../components/LegalNotice.astro';
     <h2>Vos droits</h2>
     <p>
       Accès, rectification, effacement, limitation, opposition et portabilité. L’<strong>export</strong> de vos données et la
-      <strong>suppression</strong> du compte sont disponibles directement dans votre <a href="/compte/">espace compte</a>. Vous pouvez aussi
+      <strong>suppression</strong> du compte sont disponibles directement dans votre <a href={withBase('/compte/')}>espace compte</a>. Vous pouvez aussi
       écrire à <span class="placeholder">À compléter</span> et saisir la CNIL (cnil.fr).
     </p>
 

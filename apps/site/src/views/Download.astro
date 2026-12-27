@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PRODUCT_NAME } from '@manga/shared';
 import Base from '../layouts/Base.astro';
+import { withBase } from '../lib/base';
 import PageHead from '../components/PageHead.astro';
 import RichText from '../components/RichText.astro';
 import { CHROME_STORE_URL, EDGE_STORE_URL, EXTENSION_ZIP_URL } from '../lib/config';
@@ -32,10 +33,11 @@ const extensionPages = [
   { browser: 'Brave', address: 'brave://extensions' },
   { browser: 'Opera', address: 'opera://extensions' },
 ];
-const shot = (name: string): string => `/img/installation/${lang}/${name}.png`;
+const shotFile = (name: string): string => `/img/installation/${lang}/${name}.png`;
+const shot = (name: string): string => withBase(shotFile(name));
 /** Taille d'affichage d'une capture (PNG à deviceScaleFactor 2, lue dans son en-tête au build) : pas de saut de mise en page. */
 function shotSize(name: string): { width: number; height: number } {
-  const png = readFileSync(join(process.cwd(), 'public', shot(name)));
+  const png = readFileSync(join(process.cwd(), 'public', shotFile(name)));
   return { width: png.readUInt32BE(16) / 2, height: png.readUInt32BE(20) / 2 };
 }
 // Console Anthropic (achat de crédit, clés d'API).

@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import LegalNotice from '../components/LegalNotice.astro';
+import { withBase } from '../lib/base';
 import { SITE_NAME } from '../lib/nav';
 ---
 
@@ -34,7 +35,7 @@ import { SITE_NAME } from '../lib/nav';
     <h2>5. Compte</h2>
     <p>
       Vous garantissez l’exactitude de vos informations et la confidentialité de votre mot de passe. L’acceptation des CGU est enregistrée
-      (date et version) à l’inscription. Vous pouvez supprimer votre compte à tout moment depuis votre <a href="/compte/">espace compte</a>.
+      (date et version) à l’inscription. Vous pouvez supprimer votre compte à tout moment depuis votre <a href={withBase('/compte/')}>espace compte</a>.
     </p>
 
     <h2>6. Qualité des traductions</h2>

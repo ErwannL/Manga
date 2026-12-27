@@ -6,6 +6,8 @@
   la pose à sa taille, la « 540 » en fait la moitié. Ce sont donc de vrais 1x / 2x et les descripteurs srcset sont les largeurs réelles.
   `panel` est une image de fond optionnelle pour les cases de la démo (public/img/cast/panel-*.webp).
 */
+import { withBase } from '../lib/base';
+
 export type CastName = 'mascot' | 'cheer' | 'lead' | 'heroine' | 'guide' | 'presenter';
 export type CastKey = CastName | 'panel';
 
@@ -40,7 +42,7 @@ export interface CastSources {
 export function castSources(name: CastKey, manifest: CastManifest = CAST_MANIFEST): CastSources | null {
   const entry = manifest[name];
   if (!entry || entry.width <= 0 || entry.height <= 0) return null;
-  const base = `/img/cast/${name}`;
+  const base = withBase(`/img/cast/${name}`);
   const small = entry.smallWidth ?? Math.round(entry.width / 2);
   return { src: `${base}-1080.webp`, srcset: `${base}-540.webp ${small}w, ${base}-1080.webp ${entry.width}w`, width: entry.width, height: entry.height };
 }

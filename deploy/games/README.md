@@ -5,22 +5,29 @@ serveur games, à côté du portail Kalyos :
 
 | Adresse | Rôle |
 |---|---|
-| https://games.unicorn-geological.ts.net | Kalyos, portail du studio (Lumiraw y est le projet 2) |
-| https://games.unicorn-geological.ts.net:8443 | Site et API Lumiraw (Funnel Tailscale, port 8443 -> Caddy 127.0.0.1:8790) |
+| https://kalyos.unicorn-geological.ts.net | Kalyos, portail du studio (Lumiraw y est le projet 2) |
+| https://kalyos.unicorn-geological.ts.net/lumiraw/ | Site Lumiraw et son API, dans un sous-dossier de Kalyos |
+| https://games.unicorn-geological.ts.net:8443 | API des extensions déjà installées ; les pages renvoient à l'adresse du dessus |
 
-Chemin d'une requête sur le Funnel (8443) :
+Chemin d'une requête :
 
 ```
-Internet -> Funnel Tailscale -> Caddy 127.0.0.1:8790 (lumiraw.caddy)
-                                  /health /auth/* /billing/* /me /me/* /pages/* /series* /v1* /work-pages/*
-                                      -> API, lumiraw-api.service (127.0.0.1:8791) -> PostgreSQL local (base lumiraw)
-                                  le reste -> site statique /srv/lumiraw/site
+Internet -> Funnel « kalyos » (443)  -> Caddy de Kalyos 127.0.0.1:8796, /lumiraw/* (dépôt Kalyos, deploy/games/jeux/jeux.caddy) -+
+Internet -> Funnel « games » (8443) -------------------------------------------------------------------------------------------+
+  -> Caddy 127.0.0.1:8790 (lumiraw.caddy), avec ou sans /lumiraw devant :
+       /health /auth/* /billing/* /me /me/* /pages/* /series* /v1* /work-pages/*
+           -> API, lumiraw-api.service (127.0.0.1:8791) -> PostgreSQL local (base lumiraw)
+       le reste -> site statique /srv/lumiraw/site
 ```
 
-L'API est sur la **même origine** que le site : le site l'appelle sans `PUBLIC_API_URL`, le cookie de session
-(`SameSite=Strict`) fonctionne sans réglage, et l'extension téléchargeable est construite avec
-`MANGA_API_URL=https://games.unicorn-geological.ts.net:8443` (`site-games.yml`). Aucune route de l'API ne partage de
-préfixe avec une page du site.
+L'API est sur la **même origine** que le site : le site l'appelle sans `PUBLIC_API_URL`, sous `/lumiraw/`, et le cookie de session
+(`SameSite=Strict`) fonctionne sans réglage. Aucune route de l'API ne partage de préfixe avec une page du site.
+
+Kalyos, son admin et les jeux ont la même adresse, donc la même origine pour un navigateur. Son Caddy limite Lumiraw à
+`/lumiraw/` (appels, scripts, formulaires), ne lui transmet que le cookie `sid` et ne laisse ce cookie valoir que là.
+
+L'extension téléchargeable garde `MANGA_API_URL=https://games.unicorn-geological.ts.net:8443` (`site-games.yml`) : c'est l'adresse
+de celles déjà installées, et une adresse d'API n'a pas de sous-dossier. Le port 8443 reste donc ouvert.
 
 Ce que l'API fait ici : comptes (inscription, connexion du site et de l'extension), quotas, mémoire de série, export et
 suppression RGPD. Paiement fermé (aucune variable Stripe : 503 `PAYMENTS_DISABLED`, « Prix à venir » sur le site).
@@ -34,10 +41,10 @@ La mise en service complète ailleurs (Neon, Render, Vercel, Stripe…) reste ce
 
 Le CPU de games (Intel Celeron N2840, sans AVX) plante sur les binaires natifs du build Astro 7
 (« Illegal instruction »). Le workflow `.github/workflows/site-games.yml` construit donc le site à chaque push sur
-`main` (mêmes étapes que `apps/site/vercel.json`, avec `PUBLIC_SITE_URL=https://games.unicorn-geological.ts.net:8443`
-et `PUBLIC_STUDIO_URL=https://games.unicorn-geological.ts.net` pour le lien « Un projet du studio Kalyos » du pied
-de page) et pousse le résultat sur la branche **`site-games`** (fichiers statiques seulement, réécrite à chaque build :
-ne pas y travailler).
+`main` (mêmes étapes que `apps/site/vercel.json`, avec `PUBLIC_SITE_URL=https://kalyos.unicorn-geological.ts.net`,
+`PUBLIC_BASE_PATH=/lumiraw`, et `PUBLIC_STUDIO_URL` pour le lien « Un projet du studio Kalyos » du pied de page), contrôle
+qu'aucune adresse ne sort de `/lumiraw/` (`apps/site/scripts/verifie-base.mjs`) et pousse le résultat, rangé dans un dossier
+`lumiraw/`, sur la branche **`site-games`** (fichiers statiques seulement, réécrite à chaque build : ne pas y travailler).
 
 L'API suit le même principe : `.github/workflows/api-games.yml` construit les paquets utiles à chaque push sur `main`,
 les assemble avec leurs `node_modules` de production (`build-api-bundle.sh`, ~90 Mo), essaie le résultat sur une base
@@ -93,6 +100,14 @@ puis ajoute ses routes à Caddy. Relançable sans risque (base, mot de passe et 
 
 ```sh
 cd "$(mktemp -d)" && git clone -q --depth 1 https://github.com/ErwannL/Manga && sudo bash Manga/deploy/games/install-api.sh
+```
+
+### Après un changement de `lumiraw.caddy`
+
+Les mises à jour automatiques ne touchent pas à Caddy. Le script remet la configuration précédente en cas d'échec :
+
+```sh
+cd "$(mktemp -d)" && git clone -q --depth 1 -b main https://github.com/ErwannL/Manga && sudo bash Manga/deploy/games/install-caddy.sh
 ```
 
 Les testeurs qui ont installé une extension d'avant l'API (elle visait `http://localhost:3000`) retéléchargent le zip. Si la popup affiche encore « Impossible de joindre l'API » avec `http://localhost:3000` dans Paramètres › URL de l'API, y mettre `https://games.unicorn-geological.ts.net:8443` puis Enregistrer (ou supprimer l'extension et la réinstaller). Depuis la carte Orqea 386, une mise à jour de l'extension oublie d'elle-même une URL locale enregistrée.

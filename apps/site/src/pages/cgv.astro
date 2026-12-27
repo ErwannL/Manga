@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import LegalNotice from '../components/LegalNotice.astro';
+import { withBase } from '../lib/base';
 import { SITE_NAME } from '../lib/nav';
 ---
 
@@ -15,7 +16,7 @@ import { SITE_NAME } from '../lib/nav';
     <h2>1. Offres</h2>
     <p>
       Le Service est proposé en formule gratuite, en abonnement mensuel ou annuel, et en packs de crédits (pages supplémentaires). Le détail
-      des quotas figure sur la page <a href="/tarifs/">Tarifs</a>. Prix : <span class="placeholder">[Prix à définir, TTC]</span>.
+      des quotas figure sur la page <a href={withBase('/tarifs/')}>Tarifs</a>. Prix : <span class="placeholder">[Prix à définir, TTC]</span>.
     </p>
     <p>
       Il n’existe <strong>aucune offre « à vie » incluant des traductions illimitées</strong>. Toute licence à vie éventuelle ne couvrirait

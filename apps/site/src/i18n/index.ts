@@ -1,4 +1,5 @@
 import { createTranslator } from '@manga/shared';
+import { withBase } from '../lib/base';
 import type { Locale, Translator } from '@manga/shared';
 import { en } from './en.js';
 import { fr } from './fr.js';
@@ -20,14 +21,18 @@ export const DICTIONARIES: Readonly<Record<Lang, Readonly<Record<SiteKey, string
 export const siteTranslator = (lang: Lang): SiteTranslator => createTranslator<SiteKey>(DICTIONARIES, lang);
 
 /** Pages publiques traduites : une adresse par langue. Les pages légales n'existent qu'en français. */
-export const ROUTES = {
+const PAGES = {
   home: { fr: '/', en: '/en/' },
   features: { fr: '/fonctionnalites/', en: '/en/features/' },
   pricing: { fr: '/tarifs/', en: '/en/pricing/' },
   download: { fr: '/telechargement/', en: '/en/download/' },
   account: { fr: '/compte/', en: '/en/account/' },
 } as const satisfies Record<string, Record<Lang, string>>;
-export type RouteKey = keyof typeof ROUTES;
+export type RouteKey = keyof typeof PAGES;
+
+export const ROUTES = Object.fromEntries(
+  Object.entries(PAGES).map(([key, { fr, en }]) => [key, { fr: withBase(fr), en: withBase(en) }]),
+) as Record<RouteKey, Record<Lang, string>>;
 
 export const routeFor = (key: RouteKey, lang: Lang): string => ROUTES[key][lang];
 

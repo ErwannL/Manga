@@ -11,6 +11,7 @@ import { GLOSSARY, SEQUENCE, VOICE_SAMPLES, CHAPTER_COUNT } from '../lib/trial';
 import { DEMO_BUBBLES } from '../lib/demo';
 import { castSources, hasCast } from '../data/cast';
 import { FLOATERS, GREETINGS, staticGreeting } from '../data/greetings';
+import { withBase } from '../lib/base';
 import { SITE_NAME } from '../lib/nav';
 import { ROUTES, aroundSlot, richParts, siteTranslator } from '../i18n';
 import type { Lang } from '../i18n';
@@ -29,9 +30,9 @@ const total = TARGET_LANGUAGES.length;
 
 // Rognages (en pixels de la page d'origine, 600 × 900) autour de la bulle où apparaît le sabre.
 const crops = [
-  { src: '/atelier/ch1-p1.png', x: 230, y: 40, w: 340, h: 180 },
-  { src: '/atelier/ch2-p2.png', x: 34, y: 218, w: 332, h: 180 },
-  { src: '/atelier/ch3-p1.png', x: 34, y: 218, w: 332, h: 180 },
+  { src: withBase('/atelier/ch1-p1.png'), x: 230, y: 40, w: 340, h: 180 },
+  { src: withBase('/atelier/ch2-p2.png'), x: 34, y: 218, w: 332, h: 180 },
+  { src: withBase('/atelier/ch3-p1.png'), x: 34, y: 218, w: 332, h: 180 },
 ] as const;
 const cropStyle = (c: (typeof crops)[number]): string => `--x:${c.x};--y:${c.y};--w:${c.w};--h:${c.h}`;
 const split = (text: string): string[] => text.split(GLOSSARY.expected);
@@ -304,7 +305,7 @@ const [roleBefore = '', roleAfter = ''] = roleText.split(GLOSSARY.expected);
       <div class="panel oath" aria-labelledby="droits">
         <h2 id="droits">{t.t('home.oath.title')}</h2>
         <p>
-          {oathBefore}<a href="/cgu/" hreflang="fr">{t.t('home.oath.terms')}</a>{oathAfter}
+          {oathBefore}<a href={withBase('/cgu/')} hreflang="fr">{t.t('home.oath.terms')}</a>{oathAfter}
         </p>
         <p>{t.t('home.oath.p2')}</p>
       </div>

@@ -6,13 +6,15 @@ name: Site Lumiraw (serveur games)
 on:
   push:
     branches: [main]
+  pull_request:
+    paths: ['apps/site/**', 'apps/extension/**', 'packages/shared/**', 'deploy/games/**', '.github/workflows/site-games.yml']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: site-games
+  group: site-games-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -30,14 +32,18 @@ jobs:
       - name: Build (mêmes étapes que apps/site/vercel.json)
         run: npm run build -w @manga/shared && npm run package -w @manga/extension -- --site && npm run build -w @manga/site
         env:
-          PUBLIC_SITE_URL: https://games.unicorn-geological.ts.net:8443
-          PUBLIC_STUDIO_URL: https://games.unicorn-geological.ts.net
+          PUBLIC_SITE_URL: https://kalyos.unicorn-geological.ts.net
+          PUBLIC_BASE_PATH: /lumiraw
+          PUBLIC_STUDIO_URL: https://kalyos.unicorn-geological.ts.net
           # L'API est servie sur la même origine que le site (deploy/games/lumiraw.caddy) : le site l'appelle donc sans
-          # PUBLIC_API_URL, et l'extension téléchargeable vise cette adresse au lieu de http://localhost:3000.
+          # PUBLIC_API_URL. L'extension garde l'adresse qu'ont celles déjà installées.
           MANGA_API_URL: https://games.unicorn-geological.ts.net:8443
+      - name: Aucune adresse ne sort du sous-dossier
+        run: node apps/site/scripts/verifie-base.mjs apps/site/dist /lumiraw
       - name: Publier sur la branche site-games
-        working-directory: apps/site/dist
+        if: github.event_name != 'pull_request'
         run: |
+          mkdir "$RUNNER_TEMP/site" && mv apps/site/dist "$RUNNER_TEMP/site/lumiraw" && cd "$RUNNER_TEMP/site"
           git init -q -b site-games
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

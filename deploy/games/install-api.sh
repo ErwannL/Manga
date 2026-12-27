@@ -82,14 +82,5 @@ echo "5/6 Première mise en ligne (branche api-games)"
 systemctl start lumiraw-api-update.timer
 
 echo "6/6 Routes de l'API dans Caddy"
-cp "$CADDY_SITE" "$CADDY_SITE.avant-api"
-install -m 644 "$HERE/lumiraw.caddy" "$CADDY_SITE"
-# Caddy garde sa configuration en cours si la nouvelle est refusée : on remet alors l'ancienne sur le disque.
-if ! systemctl reload caddy; then
-  mv "$CADDY_SITE.avant-api" "$CADDY_SITE"
-  die "configuration Caddy refusée, ancienne remise en place (journalctl -u caddy pour le détail)"
-fi
-sleep 2
-code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/health)
-[ "$code" = 200 ] || die "l'API ne répond pas derrière Caddy (HTTP $code) : journalctl -u lumiraw-api -u caddy"
+bash "$HERE/install-caddy.sh"
 echo "install-api : API en ligne sur $SITE_ORIGIN (comptes ouverts, paiement fermé, chaque utilisateur traduit avec sa propre clé Anthropic)."
