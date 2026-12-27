@@ -3,6 +3,7 @@ import '../styles/fonts.css';
 import '../styles/global.css';
 import { LEGAL_NAV, SITE_NAME, isCurrent, mainNav } from '../lib/nav';
 import { LANGS, ROUTES, siteTranslator } from '../i18n';
+import { withBase } from '../lib/base';
 import { STUDIO_URL } from '../lib/config';
 import type { Lang, RouteKey } from '../i18n';
 
@@ -48,7 +49,7 @@ import Flag from '../components/Flag.astro';
     <meta property="og:locale" content={ogLocale(lang)} />
     {route && <meta property="og:locale:alternate" content={ogLocale(otherLang)} />}
     <meta name="theme-color" content="#1b1230" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href={withBase('/favicon.svg')} type="image/svg+xml" />
   </head>
   <body>
     <a class="skip-link" href="#contenu">{t.t('nav.skip')}</a>

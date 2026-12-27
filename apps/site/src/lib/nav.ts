@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from '@manga/shared';
+import { withBase } from './base';
 import { ROUTES, siteTranslator } from '../i18n';
 import type { Lang, RouteKey, SiteKey } from '../i18n';
 
@@ -25,10 +26,10 @@ export const MAIN_NAV: NavItem[] = mainNav('fr');
 
 /** Pages légales : françaises uniquement (les pages anglaises y renvoient avec une mention). */
 export const LEGAL_NAV: NavItem[] = [
-  { href: '/mentions-legales/', label: 'Mentions légales' },
-  { href: '/confidentialite/', label: 'Politique de confidentialité' },
-  { href: '/cgu/', label: 'CGU' },
-  { href: '/cgv/', label: 'CGV' },
+  { href: withBase('/mentions-legales/'), label: 'Mentions légales' },
+  { href: withBase('/confidentialite/'), label: 'Politique de confidentialité' },
+  { href: withBase('/cgu/'), label: 'CGU' },
+  { href: withBase('/cgv/'), label: 'CGV' },
 ];
 
 export const SITE_NAME = PRODUCT_NAME;

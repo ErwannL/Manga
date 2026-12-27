@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import { withBase } from '../lib/base';
 import PageHead from '../components/PageHead.astro';
 import {
   CREDIT_PACKS,
@@ -49,7 +50,7 @@ const [keysBefore, keysMiddle, keysAfter] = splitSlots(t.t('account.keys.intro')
           <label class="inline">
             <input type="checkbox" name="acceptTerms" required />
             <span>
-              {termsBefore}<a href="/cgu/" hreflang="fr">{t.t('account.termsLink')}</a>{termsMid}<a href="/confidentialite/" hreflang="fr">{t.t('account.privacyLink')}</a>{termsAfter}
+              {termsBefore}<a href={withBase('/cgu/')} hreflang="fr">{t.t('account.termsLink')}</a>{termsMid}<a href={withBase('/confidentialite/')} hreflang="fr">{t.t('account.privacyLink')}</a>{termsAfter}
             </span>
           </label>
           <button class="btn" type="submit">{t.t('account.register.submit')}</button>

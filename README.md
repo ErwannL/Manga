@@ -458,6 +458,7 @@ Variables de build (lues au `astro build`, publiques car embarquées dans le JS 
 |---|---|---|
 | `PUBLIC_API_URL` | vide (même origine) | URL de base de l'API (sans slash final) appelée par la page compte avec `credentials: 'include'` |
 | `PUBLIC_SITE_URL` | absente | URL publique du site, pour les URL canoniques |
+| `PUBLIC_BASE_PATH` | absente | Sous-dossier où le site est servi, sans slash final (`/lumiraw`) ; absente = à la racine |
 | `PUBLIC_EXTENSION_ZIP_URL` | `/downloads/manga-extension.zip` | lien du bouton « Télécharger le zip » |
 | `PUBLIC_CHROME_STORE_URL` / `PUBLIC_EDGE_STORE_URL` | absentes | liens des boutiques ; sans valeur, un bouton « Bientôt disponible » est affiché |
 
@@ -496,8 +497,8 @@ Points à connaître :
 
 ## Déploiement
 
-**Site vitrine en ligne sur le serveur « games »** : https://games.unicorn-geological.ts.net:8443 (Lumiraw est le projet 2 du portail Kalyos,
-https://games.unicorn-geological.ts.net). Site statique seulement, construit par GitHub Actions à chaque push sur `main` (branche `site-games`) : [`deploy/games/README.md`](deploy/games/README.md).
+**Site vitrine en ligne sur le serveur « games »** : https://kalyos.unicorn-geological.ts.net/lumiraw/ (Lumiraw est le projet 2 du portail Kalyos,
+https://kalyos.unicorn-geological.ts.net). Site statique seulement, construit par GitHub Actions à chaque push sur `main` (branche `site-games`) : [`deploy/games/README.md`](deploy/games/README.md).
 
 Architecture de production (régions UE) : **Neon** (Postgres managé, Francfort) ← **Render** (API Fastify, Francfort) ← **Vercel** (site statique) et extension navigateur. Chaque service se connecte lui-même au dépôt GitHub depuis son tableau de bord : **aucun workflow GitHub Actions ne déploie** (la CI reste lint, tests, build). Les secrets ne sont jamais committés : ils se saisissent dans les tableaux de bord.
 

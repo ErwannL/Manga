@@ -1,5 +1,8 @@
-# Site Lumiraw (statique) et son API pour le Funnel Tailscale https://games.unicorn-geological.ts.net:8443.
-# En-têtes repris de apps/site/vercel.json ; URL sans extension ni slash final (cleanUrls, trailingSlash: false).
+# Site Lumiraw (statique) et son API, derrière deux adresses :
+#  - https://kalyos.unicorn-geological.ts.net/lumiraw/ : le site et son API, dans un sous-dossier de Kalyos. La requête passe d'abord par le
+#    Caddy de Kalyos (dépôt Kalyos, deploy/games/jeux/jeux.caddy), qui sépare Lumiraw de l'admin et des jeux ;
+#  - https://games.unicorn-geological.ts.net:8443 : l'API des extensions déjà installées (MANGA_API_URL). Les pages renvoient à la première.
+# En-têtes repris de apps/site/vercel.json.
 http://:8790 {
 	bind 127.0.0.1
 	root * /srv/lumiraw/site
@@ -15,31 +18,49 @@ http://:8790 {
 		Cross-Origin-Opener-Policy same-origin
 	}
 
-	# API (lumiraw-api.service, 127.0.0.1:8791) sur la même origine que le site : le cookie de session SameSite=Strict
-	# fonctionne sans réglage et l'extension vise https://games.unicorn-geological.ts.net:8443 (MANGA_API_URL).
-	# Aucune route de l'API ne partage de préfixe avec une page du site (/me n'attrape pas /mentions-legales).
-	@api path /health /auth/* /billing/* /me /me/* /pages/* /series /series/* /v1 /v1/* /work-pages/*
-	handle @api {
-		reverse_proxy 127.0.0.1:8791 {
-			header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+	route {
+		# API (lumiraw-api.service, 127.0.0.1:8791) sur la même origine que le site : le cookie de session SameSite=Strict fonctionne sans
+		# réglage. Aucune de ses routes ne partage de préfixe avec une page du site (/me n'attrape pas /mentions-legales).
+		@api path_regexp ^(/lumiraw)?/(health|me|series|v1|(auth|billing|me|pages|series|v1|work-pages)/.*)$
+		handle @api {
+			uri strip_prefix /lumiraw
+			reverse_proxy 127.0.0.1:8791 {
+				header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+			}
 		}
-	}
 
-	handle {
-		header /_astro/* Cache-Control "public, max-age=31536000, immutable"
-		header /downloads/* Cache-Control "public, max-age=0, must-revalidate"
+		# Ancienne adresse : ses pages mènent à la nouvelle, si le site est construit pour le sous-dossier et si Kalyos le sert (sans
+		# jeux.caddy, retiré par son retour en arrière, tout reste ici). 302 et non 301 : un navigateur garde un renvoi définitif.
+		@construit file /lumiraw/index.html
+		route @construit {
+			@page {
+				method GET HEAD
+				header Accept *text/html*
+				not path /lumiraw /lumiraw/* /downloads/*
+				file {
+					root /
+					try_files /etc/caddy/sites/jeux.caddy
+				}
+			}
+			header @page Cache-Control no-store
+			redir @page https://kalyos.unicorn-geological.ts.net/lumiraw{uri} 302
+		}
 
-		@slash path_regexp slash ^(.+)/$
-		redir @slash {re.slash.1} 308
-
-		try_files {path} {path}.html {path}/index.html
-		file_server
+		# Fichiers du site, rangés dans lumiraw/ par site-games.yml ; servis aussi sans ce préfixe, pour les pages ouvertes et les
+		# téléchargements d'avant.
+		handle {
+			header /lumiraw/_astro/* Cache-Control "public, max-age=31536000, immutable"
+			@zip path /downloads/* /lumiraw/downloads/*
+			header @zip Cache-Control "public, max-age=0, must-revalidate"
+			try_files /lumiraw{path} /lumiraw{path}/index.html {path} {path}/index.html
+			file_server
+		}
 	}
 
 	handle_errors {
 		@notfound expression {err.status_code} == 404
 		handle @notfound {
-			rewrite * /404.html
+			try_files /lumiraw/404.html /404.html
 			file_server
 		}
 	}
