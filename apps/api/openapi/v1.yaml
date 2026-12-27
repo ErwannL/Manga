@@ -1,0 +1,788 @@
+openapi: 3.1.0
+info:
+  title: __PRODUCT_NAME__ — API publique éditeurs et studios
+  version: 1.0.0
+  description: |
+    API serveur à serveur pour traduire des pages de manga **dont vous détenez les droits** et gérer la mémoire
+    de série (glossaire, personnages, expressions récurrentes).
+
+    - Authentification par clé d'API (`Authorization: Bearer mk_…` ou `X-Api-Key: mk_…`), créée dans le compte
+      via `POST /me/api-keys` (la clé n'est affichée qu'une fois).
+    - Une clé agit comme son propriétaire : même quota de pages, mêmes crédits, même journal des coûts, mêmes
+      contrôles d'accès aux séries.
+    - Limite de débit par clé, annoncée par les en-têtes `X-RateLimit-*`.
+    - Aucune origine navigateur n'est autorisée par défaut (CORS) : appelez l'API depuis votre serveur.
+    - L'API ne stocke ni n'héberge les pages : les images sont traitées puis écartées. Contenus légaux uniquement.
+    Guide : `docs/api-editeurs.md`.
+  license:
+    name: Propriétaire
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: /
+    description: Serveur courant
+security:
+  - bearerApiKey: []
+  - apiKeyHeader: []
+tags:
+  - name: Traduction
+  - name: Compte
+  - name: Séries
+  - name: Personnages
+  - name: Glossaire
+  - name: Expressions
+  - name: Documentation
+paths:
+  /v1/pages/translate:
+    post:
+      tags: [Traduction]
+      operationId: translatePage
+      summary: Traduit une page
+      description: |
+        Réserve une page dans le quota du propriétaire de la clé (puis ses crédits), appelle le pipeline et journalise
+        les coûts. La page est remboursée si le pipeline échoue (502). `seriesId` applique la mémoire de série ;
+        `chapterId` fournit les 20 dernières pages du chapitre comme contexte.
+
+        Avec l'en-tête `X-Anthropic-Key`, la page est traduite avec **votre** clé Anthropic : Anthropic vous facture
+        directement, rien n'est décompté du quota (`source: own-key`). La clé sert à cette seule requête : elle n'est
+        ni stockée ni journalisée. Sans clé et sans clé configurée sur le serveur, la requête est refusée
+        (`ANTHROPIC_KEY_REQUIRED`).
+      parameters:
+        - name: X-Anthropic-Key
+          in: header
+          required: false
+          description: Votre clé d'API Anthropic (`sk-ant-…`), utilisée pour cette seule requête.
+          schema: { type: string, pattern: '^sk-ant-[A-Za-z0-9_-]{20,250}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranslateRequest'
+      responses:
+        '200':
+          description: Page traduite
+          headers:
+            X-RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            X-RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranslateResponse'
+        '400':
+          description: |
+            Entrée invalide (`VALIDATION_ERROR`, `INVALID_IMAGE`), ou problème de clé Anthropic : absente
+            (`ANTHROPIC_KEY_REQUIRED`), mal formée (`INVALID_ANTHROPIC_KEY`), refusée par Anthropic
+            (`ANTHROPIC_KEY_REJECTED`), compte Anthropic sans crédit ou limite de dépenses atteinte (`ANTHROPIC_BILLING`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '402':
+          description: Quota de pages et crédits épuisés (`QUOTA_EXCEEDED`), sans clé Anthropic de l'utilisateur
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: Côté long de l'image supérieur à `MAX_IMAGE_LONG_SIDE_PX` (4096 px par défaut) (`IMAGE_TOO_LARGE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Trop de requêtes pour la clé d'API (`RATE_LIMITED`) ou pour votre compte Anthropic (`ANTHROPIC_RATE_LIMITED`)
+          headers:
+            Retry-After:
+              description: Secondes à attendre avant de réessayer (limite de la clé d'API)
+              schema: { type: integer }
+            X-RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            X-RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '502':
+          description: Service de traduction indisponible (`PIPELINE_FAILED`) ; la page est remboursée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/usage:
+    get:
+      tags: [Compte]
+      operationId: getUsage
+      summary: Quota et coûts du propriétaire de la clé
+      responses:
+        '200':
+          description: Quota courant, coût total et derniers appels journalisés
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [quota, totalCostMicroEur, costLogs]
+                properties:
+                  quota: { $ref: '#/components/schemas/Quota' }
+                  totalCostMicroEur: { type: integer, minimum: 0, description: 1 EUR = 1 000 000 }
+                  costLogs:
+                    type: array
+                    items: { $ref: '#/components/schemas/CostLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series:
+    get:
+      tags: [Séries]
+      operationId: listSeries
+      summary: Séries accessibles (possédées, puis partagées)
+      responses:
+        '200':
+          description: Liste des séries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [series]
+                properties:
+                  series:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/Series'
+                        - type: object
+                          properties:
+                            role: { $ref: '#/components/schemas/Role' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      tags: [Séries]
+      operationId: createSeries
+      summary: Crée une série (100 maximum par compte)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SeriesInput' }
+      responses:
+        '201':
+          description: Série créée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [series]
+                properties:
+                  series: { $ref: '#/components/schemas/Series' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+    get:
+      tags: [Séries]
+      operationId: getSeries
+      summary: Détail d'une série
+      responses:
+        '200':
+          description: Série et rôle de la clé
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [series, role]
+                properties:
+                  series: { $ref: '#/components/schemas/Series' }
+                  role: { $ref: '#/components/schemas/Role' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    put:
+      tags: [Séries]
+      operationId: updateSeries
+      summary: Met à jour une série (propriétaire)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SeriesInput' }
+      responses:
+        '200':
+          description: Série mise à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [series]
+                properties:
+                  series: { $ref: '#/components/schemas/Series' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      tags: [Séries]
+      operationId: deleteSeries
+      summary: Supprime une série et ses données (propriétaire)
+      responses:
+        '204': { description: Série supprimée }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series/{id}/memory-version:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+    get:
+      tags: [Séries]
+      operationId: getSeriesMemoryVersion
+      summary: Empreinte de la mémoire de série
+      description: Change dès qu'un personnage, un terme du glossaire ou une expression change. Lecture seule.
+      responses:
+        '200':
+          description: Empreinte courante
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memoryVersion]
+                properties:
+                  memoryVersion: { type: string, description: SHA-256 hexadécimal }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series/{id}/characters:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+    get:
+      tags: [Personnages]
+      operationId: listCharacters
+      summary: Personnages de la série
+      responses:
+        '200':
+          description: Liste
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [characters]
+                properties:
+                  characters:
+                    type: array
+                    items: { $ref: '#/components/schemas/Character' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      tags: [Personnages]
+      operationId: createCharacter
+      summary: Ajoute un personnage (propriétaire ou traducteur)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CharacterInput' }
+      responses:
+        '201':
+          description: Personnage créé
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [character]
+                properties:
+                  character: { $ref: '#/components/schemas/Character' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series/{id}/characters/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+      - $ref: '#/components/parameters/ItemId'
+    put:
+      tags: [Personnages]
+      operationId: updateCharacter
+      summary: Met à jour un personnage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CharacterInput' }
+      responses:
+        '200':
+          description: Personnage mis à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [character]
+                properties:
+                  character: { $ref: '#/components/schemas/Character' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      tags: [Personnages]
+      operationId: deleteCharacter
+      summary: Supprime un personnage
+      responses:
+        '204': { description: Supprimé }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series/{id}/glossary:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+    get:
+      tags: [Glossaire]
+      operationId: listGlossary
+      summary: Glossaire de la série
+      responses:
+        '200':
+          description: Liste
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [glossary]
+                properties:
+                  glossary:
+                    type: array
+                    items: { $ref: '#/components/schemas/GlossaryEntry' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      tags: [Glossaire]
+      operationId: createGlossaryEntry
+      summary: Ajoute (ou met à jour, si le terme existe) une entrée de glossaire
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GlossaryEntryInput' }
+      responses:
+        '201':
+          description: Entrée enregistrée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entry]
+                properties:
+                  entry: { $ref: '#/components/schemas/GlossaryEntry' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series/{id}/glossary/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+      - $ref: '#/components/parameters/ItemId'
+    put:
+      tags: [Glossaire]
+      operationId: updateGlossaryEntry
+      summary: Met à jour une entrée de glossaire
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GlossaryEntryInput' }
+      responses:
+        '200':
+          description: Entrée mise à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entry]
+                properties:
+                  entry: { $ref: '#/components/schemas/GlossaryEntry' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Ce terme existe déjà dans le glossaire (`TERM_EXISTS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      tags: [Glossaire]
+      operationId: deleteGlossaryEntry
+      summary: Supprime une entrée de glossaire
+      responses:
+        '204': { description: Supprimée }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series/{id}/expressions:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+    get:
+      tags: [Expressions]
+      operationId: listExpressions
+      summary: Expressions récurrentes de la série
+      responses:
+        '200':
+          description: Liste
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expressions]
+                properties:
+                  expressions:
+                    type: array
+                    items: { $ref: '#/components/schemas/Expression' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      tags: [Expressions]
+      operationId: createExpression
+      summary: Ajoute une expression récurrente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExpressionInput' }
+      responses:
+        '201':
+          description: Expression créée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expression]
+                properties:
+                  expression: { $ref: '#/components/schemas/Expression' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/series/{id}/expressions/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+      - $ref: '#/components/parameters/ItemId'
+    put:
+      tags: [Expressions]
+      operationId: updateExpression
+      summary: Met à jour une expression récurrente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExpressionInput' }
+      responses:
+        '200':
+          description: Expression mise à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expression]
+                properties:
+                  expression: { $ref: '#/components/schemas/Expression' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      tags: [Expressions]
+      operationId: deleteExpression
+      summary: Supprime une expression récurrente
+      responses:
+        '204': { description: Supprimée }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/openapi.json:
+    get:
+      tags: [Documentation]
+      operationId: getOpenApiJson
+      summary: Cette spécification (JSON)
+      security: []
+      responses:
+        '200':
+          description: Document OpenAPI 3.1
+          content:
+            application/json:
+              schema: { type: object }
+  /v1/openapi.yaml:
+    get:
+      tags: [Documentation]
+      operationId: getOpenApiYaml
+      summary: Cette spécification (YAML)
+      security: []
+      responses:
+        '200':
+          description: Document OpenAPI 3.1
+          content:
+            application/yaml:
+              schema: { type: string }
+components:
+  securitySchemes:
+    bearerApiKey:
+      type: http
+      scheme: bearer
+      description: "Clé d'API `mk_live_…` (production) ou `mk_test_…` (environnement de test)."
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  headers:
+    RateLimitLimit:
+      description: Requêtes autorisées par fenêtre pour cette clé
+      schema: { type: integer }
+    RateLimitRemaining:
+      description: Requêtes restantes dans la fenêtre courante
+      schema: { type: integer }
+    RateLimitReset:
+      description: Secondes avant la fin de la fenêtre courante
+      schema: { type: integer }
+  parameters:
+    SeriesId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    BadRequest:
+      description: Entrée invalide (`VALIDATION_ERROR`, `INVALID_IMAGE`, `BAD_REQUEST`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Clé absente, invalide ou révoquée (`INVALID_API_KEY`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Rôle insuffisant ou plafond atteint (`FORBIDDEN`, `SERIES_LIMIT`, `SERIES_ENTRY_LIMIT`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Ressource inexistante, ou série à laquelle la clé n'a pas accès (`NOT_FOUND`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Limite de débit de la clé dépassée (`RATE_LIMITED`)
+      headers:
+        Retry-After:
+          description: Secondes à attendre avant de réessayer
+          schema: { type: integer }
+        X-RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        X-RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+        X-RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string, examples: [INVALID_API_KEY] }
+        message: { type: string }
+        issues:
+          type: array
+          description: Détails de validation (`VALIDATION_ERROR`)
+          items: { type: object }
+    Role:
+      type: string
+      enum: [owner, translator, proofreader]
+    LangMap:
+      type: object
+      description: Texte par code de langue cible (ex. `fr`, `en`)
+      additionalProperties: { type: string, minLength: 1 }
+    TranslateRequest:
+      type: object
+      required: [image]
+      properties:
+        image:
+          type: object
+          required: [mimeType, data]
+          properties:
+            mimeType: { type: string, enum: [image/png, image/jpeg, image/webp] }
+            data:
+              type: string
+              description: Image encodée en base64 brut (sans préfixe `data:`), 8 Mo décodés au maximum
+        sourceLang: { type: string, enum: [ja, ko, zh, en, fr], default: ja }
+        targetLang:
+          type: string
+          enum: [fr, en, es, pt-BR, pt-PT, de, it, nl, pl, ru, uk, tr, ar, he, fa, ur, hi, bn, mr, ta, te, gu, kn, ml, pa, ne, si, id, ms, vi, th, tl, km, lo, my, mn, ja, ko, zh-Hans, zh-Hant, sv, no, da, fi, is, cs, sk, hu, ro, bg, el, sr, hr, bs, sl, mk, sq, lt, lv, et, mt, ga, cy, ca, eu, gl, ka, hy, az, kk, uz, sw, af, zu, am, ha]
+          description: Langue cible (liste fermée, BCP-47). `fr` et `en` sont recommandées, les autres sont en bêta (qualité variable). Absente, la langue préférée du compte (`fr` par défaut) est utilisée.
+        seriesId:
+          type: string
+          format: uuid
+          description: Série dont la mémoire (glossaire, personnages, expressions) est appliquée
+        chapterId:
+          type: string
+          maxLength: 128
+          pattern: '^[\w.:-]+$'
+          description: Chapitre en cours ; les pages déjà traduites servent de contexte
+    Bubble:
+      type: object
+      required: [bbox, sourceText, translatedText]
+      properties:
+        bbox:
+          type: object
+          description: Boîte relative à l'image (0..1, origine en haut à gauche)
+          required: [x, y, w, h]
+          properties:
+            x: { type: number, minimum: 0, maximum: 1 }
+            y: { type: number, minimum: 0, maximum: 1 }
+            w: { type: number, minimum: 0, maximum: 1 }
+            h: { type: number, minimum: 0, maximum: 1 }
+        sourceText: { type: string }
+        translatedText: { type: string }
+    Warning:
+      type: object
+      required: [bubbleIndex, term, expected, locked, resolution]
+      properties:
+        bubbleIndex: { type: integer, minimum: 0 }
+        term: { type: string }
+        expected: { type: string }
+        locked: { type: boolean }
+        resolution: { type: string, enum: [warned, retranslated, replaced, unresolved] }
+    TranslateResponse:
+      type: object
+      required: [jobId, source, bubbles, quota, memoryVersion]
+      properties:
+        jobId: { type: string }
+        source:
+          type: string
+          enum: [plan, credit, own-key]
+          description: Origine de la page (quota du plan, crédit, ou votre clé Anthropic sans décompte)
+        bubbles:
+          type: array
+          items: { $ref: '#/components/schemas/Bubble' }
+        quota: { $ref: '#/components/schemas/Quota' }
+        memoryVersion:
+          type: string
+          description: >-
+            Empreinte SHA-256 (hex) de la mémoire de série utilisée ; valeur fixe `no-series-memory:v1` sans `seriesId`.
+            Sert de composante de clé aux caches clients.
+        warnings:
+          type: array
+          description: Présent uniquement quand `seriesId` est fourni
+          items: { $ref: '#/components/schemas/Warning' }
+    Quota:
+      type: object
+      required: [plan, pagesPerPeriod, pagesUsed, pagesRemaining, credits, periodStart, periodEnd]
+      properties:
+        plan: { type: string, enum: [free, monthly, annual] }
+        pagesPerPeriod: { type: integer }
+        pagesUsed: { type: integer }
+        pagesRemaining: { type: integer }
+        credits: { type: integer }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+    CostLog:
+      type: object
+      required: [id, provider, model, inputUnits, outputUnits, costMicroEur, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        provider: { type: string }
+        model: { type: string }
+        inputUnits: { type: integer }
+        outputUnits: { type: integer }
+        costMicroEur: { type: integer }
+        createdAt: { type: string, format: date-time }
+    SeriesInput:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1 }
+        sourceLang: { type: string, minLength: 2, maxLength: 16 }
+        description: { type: string }
+    Series:
+      allOf:
+        - $ref: '#/components/schemas/SeriesInput'
+        - type: object
+          required: [id]
+          properties:
+            id: { type: string, format: uuid }
+    CharacterInput:
+      type: object
+      required: [sourceName]
+      additionalProperties: false
+      properties:
+        sourceName: { type: string, minLength: 1 }
+        names: { $ref: '#/components/schemas/LangMap' }
+        aliases: { type: array, items: { type: string } }
+        gender: { type: string, enum: [male, female, other, unknown] }
+        pronouns: { type: string }
+        register: { type: string, enum: [tutoiement, vouvoiement, mixed] }
+        verbalTics: { type: array, items: { type: string } }
+        notes: { type: string }
+    Character:
+      allOf:
+        - $ref: '#/components/schemas/CharacterInput'
+        - type: object
+          required: [id, seriesId]
+          properties:
+            id: { type: string, format: uuid }
+            seriesId: { type: string, format: uuid }
+    GlossaryEntryInput:
+      type: object
+      required: [sourceTerm, translations]
+      additionalProperties: false
+      properties:
+        sourceTerm: { type: string, minLength: 1 }
+        translations: { $ref: '#/components/schemas/LangMap' }
+        category:
+          type: string
+          enum: [character, place, technique, item, organization, honorific, other]
+          default: other
+        locked: { type: boolean, default: false, description: Verrouillé, un écart est corrigé automatiquement }
+        avoid:
+          type: object
+          description: Rendus à proscrire, par langue cible
+          additionalProperties: { type: array, items: { type: string } }
+        notes: { type: string }
+    GlossaryEntry:
+      allOf:
+        - $ref: '#/components/schemas/GlossaryEntryInput'
+        - type: object
+          required: [id, seriesId]
+          properties:
+            id: { type: string, format: uuid }
+            seriesId: { type: string, format: uuid }
+    ExpressionInput:
+      type: object
+      required: [source, renderings]
+      additionalProperties: false
+      properties:
+        source: { type: string, minLength: 1 }
+        renderings: { $ref: '#/components/schemas/LangMap' }
+        examples: { type: array, items: { type: string } }
+    Expression:
+      allOf:
+        - $ref: '#/components/schemas/ExpressionInput'
+        - type: object
+          required: [id, seriesId]
+          properties:
+            id: { type: string, format: uuid }
+            seriesId: { type: string, format: uuid }
